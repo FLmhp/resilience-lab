@@ -606,7 +606,7 @@ class Ui:
         }})()"""
         self.js(expression)
 
-    def scroll_to_heading(self, heading: str, duration_ms: int = 1500, offset: int = 28) -> bool:
+    def scroll_to_heading(self, heading: str, duration_ms: int = 1500, offset: int = 84) -> bool:
         quoted = json.dumps(heading)
         target = self.js(
             f"""(() => {{
@@ -1119,6 +1119,22 @@ class Capture:
 
         self._record("benchmarks_v3", action, hold=4.5)
 
+    def reports(self) -> None:
+        """Re-record only the four report clips for the runs in session.json."""
+        self.setup()
+        runs = self.report.get("runs") or {}
+        c02 = (runs.get("c02") or {}).get("run_id")
+        c01 = (runs.get("c01") or {}).get("run_id")
+        cpu = (runs.get("cpu-load") or {}).get("run_id")
+        sensor = (runs.get("sensor-fault") or {}).get("run_id")
+        if not all((c02, c01, cpu, sensor)):
+            raise RuntimeError("session.json does not hold all four run ids")
+        self.clip_c02_report(str(c02))
+        self.clip_c01_report(str(c01))
+        self.clip_p1_report(str(cpu), "cpu_load_report_v3", "cpu-load", hold=4.5)
+        self.clip_p1_report(str(sensor), "sensor_fault_report_v3", "sensor-fault", hold=4.5)
+        self.save()
+
     # -- terminal ----------------------------------------------------------
     def terminal(self) -> dict[str, Any]:
         go = WORK / "terminal.go"
@@ -1391,7 +1407,7 @@ Start-Sleep -Seconds 8
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("setup", "all", "terminal", "qemu", "trim", "table", "stop"), nargs="?", default="all")
+    parser.add_argument("action", choices=("setup", "all", "reports", "terminal", "qemu", "trim", "table", "stop"), nargs="?", default="all")
     parser.add_argument("--keep-chrome", action="store_true", help="leave the capture Chrome running")
     args = parser.parse_args()
     if args.action == "table":
@@ -1423,6 +1439,8 @@ def main() -> int:
         elif args.action == "terminal":
             capture.terminal()
             capture.save()
+        elif args.action == "reports":
+            capture.reports()
         elif args.action == "qemu":
             capture.qemu_terminal()
             capture.save()

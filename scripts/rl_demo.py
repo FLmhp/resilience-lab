@@ -44,17 +44,17 @@ CARDS = MEDIA / "cards"
 VOICE = MEDIA / "vo"
 CAPTURES = MEDIA / "captures"
 OUT = MEDIA / "out"
-MATRIX = ROOT / "artifacts" / "matrix" / "20261206T134658Z-6b7c7edc" / "matrix.json"
+MATRIX = ROOT / "artifacts" / "matrix" / "20261206T153820Z-20b12e7f" / "matrix.json"
 FINAL_MP4 = OUT / "resiliencelab-demo.mp4"
 FINAL_SRT = OUT / "resiliencelab-demo.srt"
 ASS_FILE = OUT / "resiliencelab-demo.ass"
 CAPTURES = MEDIA / "captures_v3"
-# The manifest of the final build names its parent revision 7457a45 because the
-# FIX-010 change was uncommitted at build time.  The lead verified that every
-# hashed source in that manifest is byte-identical (LF/CRLF aside) to this
-# commit, so this is the tree that actually ran the final matrix.
-TESTED_REVISION = "2e5876b683fd00e4a885fa168c83ace6d6c7327c"
-MANIFEST_SOURCE = "7457a45c91da5b7833070e17037cfa8904ba03cb"
+# The final build was made from the committed tree, so the manifest's
+# source_revision is the tested tree; no parent revision needs explaining.
+TESTED_REVISION = "f41d9cf10e0e927ef2d651b019a359dc9fdf6a7b"
+MANIFEST_SOURCE = "f41d9cf10e0e927ef2d651b019a359dc9fdf6a7b"
+BUILD_ID = "20261206T153409Z-9498a1a7"
+MATRIX_ID = "20261206T153820Z-20b12e7f"
 
 TTS_HOME = Path(os.environ.get("LOCALAPPDATA", "")) / "ResilienceLab" / "tts"
 TTS_PYTHON = TTS_HOME / "venv" / "Scripts" / "python.exe"
@@ -114,7 +114,7 @@ SCENES: list[Scene] = [
     ]),
     Scene("06_cpu", "Live CPU-load preset", "LIVE · QNX", "LabelLive", [
         "Now two bounded fault presets, live on the same guest.",
-        "CPU load: zero deadline misses, and p95 latency about one millisecond.",
+        "CPU load: zero deadline misses, and p95 latency under two milliseconds.",
     ]),
     Scene("07_sensor", "Live sensor-fault preset", "LIVE · QNX", "LabelLive", [
         "The sensor fault degrades output to about sixteen percent, then recovers in about thirty milliseconds.",
@@ -122,9 +122,10 @@ SCENES: list[Scene] = [
     ]),
     Scene("08_qemu", "QEMU TCG target", "QEMU · TCG", "LabelQemu", [
         "This is the QEMU target: software emulation, one gigabyte, three virtual CPUs.",
-        "Its protected crash recovers in about two hundred thirty milliseconds.",
-        "Earlier, one of three attempts passed. This attempt passed first time.",
+        "Ten of ten protected crash runs passed on the fixed build.",
+        "An earlier heartbeat teardown race was root-caused and fixed in the target, not hidden by a threshold.",
         "The receipt is retained locally, with the event hash.",
+        "QEMU timing is not hardware or VMware timing.",
     ]),
     Scene("09_matrix", "Protected versus unprotected results", "STORED · MATRIX", "LabelStored", [
         "The final matrix: three rounds, twenty four passes, twenty two live QNX runs.",
@@ -132,7 +133,7 @@ SCENES: list[Scene] = [
         "Unprotected valid output: zero point two zero one, advisory. Delay misses one in ten deadlines.",
     ]),
     Scene("10_capabilities", "Capability status", "HOST-ONLY", "LabelHost", [
-        "Kernel tracing, HAM, and the resource manager are unsupported on this guest.",
+        "Kernel tracing and HAM are unsupported. The resource manager is disabled.",
         "The dashboard says so.",
     ]),
     Scene("11_benchmarks", "Observability overhead", "HOST-ONLY", "LabelHost", [
@@ -146,7 +147,7 @@ SCENES: list[Scene] = [
     Scene("13_conclusion", "Reproducibility and limits", "STORED · CARD", "LabelStored", [
         "Frozen configs, hash pinned builds, and one matrix command make this reproducible.",
         "This is a VMware guest, not a hardware real time guarantee.",
-        "Source and commands are in the repository. Licence and publication are still pending.",
+        "The source is public on GitHub under Apache two point zero, and the commands and evidence are reproducible.",
     ]),
 ]
 
@@ -517,9 +518,9 @@ def _card_architecture() -> str:
 
 def _matrix_values() -> dict[str, Any]:
     data = json.loads(MATRIX.read_text(encoding="utf-8"))
-    if data["matrix_id"] != "20261206T134658Z-6b7c7edc":
+    if data["matrix_id"] != MATRIX_ID:
         raise SystemExit(f"unexpected matrix id: {data['matrix_id']}")
-    if data["environment"]["build_id"] != "20261206T134007Z-6ce91bd9":
+    if data["environment"]["build_id"] != BUILD_ID:
         raise SystemExit(f"unexpected build id: {data['environment']['build_id']}")
     aggregates = data["aggregates"]
     rows = data["rows"]
@@ -612,7 +613,7 @@ def _card_conclusion() -> str:
         "<div class='rule'></div>"
         "<div style='font-size:24px;line-height:1.5;color:#a9b4c0'>"
         "Limits: VMware guest, not physical hardware; percentiles are not averaged; "
-        "unprotected rows are advisory; licence and publication are pending."
+        "unprotected rows are advisory. Source and evidence are public under Apache-2.0."
         "</div>"
     )
 
@@ -629,8 +630,10 @@ def _card_end() -> str:
         "</div>"
         "<div style='margin-top:30px;font-size:21px;line-height:1.7;color:#8b949e'>"
         "VMware QNX 8.0.0 x86_64 guest · 2 vCPU / 2048 MiB · SCHED_FIFO priority 10<br>"
-        "QEMU TCG target · 3 vCPU / 1 GiB · earlier session: 1 PASS of 3 C02 attempts<br>"
-        "Nothing was published or uploaded. Licence pending. No REPLAY segment or label."
+        "QEMU TCG target · 3 vCPU / 1 GiB · 10 of 10 protected C02 runs PASS on this build<br>"
+        "Earlier heartbeat teardown race was root-caused and fixed in the target<br>"
+        "Source: github.com/FLmhp/resilience-lab · Apache-2.0 · commands and evidence reproducible<br>"
+        "No REPLAY segment or label."
         "</div>"
     )
 

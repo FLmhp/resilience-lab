@@ -1,9 +1,11 @@
 # Three-minute demo storyboard (final cut)
 
 This is the storyboard of the local recorded cut:
-`artifacts/media/out/resiliencelab-demo.mp4` (166.600 s, 2:46.6, 1920x1080,
+`artifacts/media/out/resiliencelab-demo.mp4` (173.567 s, 2:53.6, 1920x1080,
 H.264/AAC, burned English captions plus an SRT sidecar). The media is
-git-ignored and has not been uploaded. Production details, exact run IDs,
+git-ignored and has not been uploaded. The source is public at
+<https://github.com/FLmhp/resilience-lab> under Apache-2.0; no YouTube upload,
+Devpost submission or release exists yet. Production details, exact run IDs,
 hashes, tool versions and the human review checklist are in
 [DEMO_PRODUCTION.md](DEMO_PRODUCTION.md).
 
@@ -29,43 +31,46 @@ back as a new run.
 
 | Time | Segment | On-screen label |
 | --- | --- | --- |
-| 00:00-00:14 | Problem: crash, late reply, undefined output; the protected path keeps a defined result | `STORED · CARD` |
-| 00:14-00:28 | Architecture: four native QNX programs, `MsgSend`/`MsgReply` with timeout, generation handoff, host-only orchestration | `STORED · CARD` |
-| 00:28-00:46 | Live C02 protected crash started from the dashboard: `fusion-crash`, protected; completed report, run `8c832b1d-c4a6-43e9-8de5-17099774a031`, recovery 190.179 ms, verdict `PASS`, valid output 1 | `LIVE · QNX` |
-| 00:46-00:58 | Live C01 unprotected contrast: same fault, no restart; valid output 0.201 and the protected-only assertion `FAIL` marked advisory; run `5952d333-280e-4398-9e16-8cc001e1f3a0` | `LIVE · QNX` |
-| 00:58-01:09 | Recovery and diagnostic timeline of the same C02 run: fault applied, fusion exited, generation 2, fallback, recovery stable | `LIVE · QNX` |
-| 01:09-01:20 | Live CPU-load preset started from the dashboard: run `e1e9707d-88a7-460d-94fe-142ea60ea440`, `PASS`, 0 deadline misses, p95 1,035 µs, jitter p99 1,320 µs, recovery 30.088 ms | `LIVE · QNX` |
-| 01:20-01:30 | Live sensor-fault preset: run `a7b7d861-9347-4f20-9089-172ab5b9b9df`, `PASS`, degraded rate 0.158, recovery 29.884 ms | `LIVE · QNX` |
-| 01:30-01:49 | QEMU TCG target: real `qemu-bringup`, real C02 `PASS` (run `ddda8a88-5332-4516-844f-2b3d9fcd3ef7`, recovery 229.651 ms), receipt with event hash, then `qemu-stop`. Caption and final card state the earlier session result: 1 PASS of 3 attempts | `QEMU · TCG` |
-| 01:49-02:07 | Final matrix 20261206T134658Z-6b7c7edc: 3 rounds, 24/24 PASS, 22 live QNX runs; C02 median 189.956 ms [189.36, 190.306]; C01 valid output 0.201; D01 miss rate 0.101 | `STORED · MATRIX` |
-| 02:07-02:14 | Capability status: kernel tracing and HAM unsupported; CPU-load and sensor-fault experiments enabled; resource manager disabled/blocked | `HOST-ONLY` |
-| 02:14-02:22 | Observability overhead: 40 runs, five configurations, every 95% bootstrap interval includes zero; no overhead claimed | `HOST-ONLY` |
-| 02:22-02:30 | Dependency graph and rule-based diagnosis for the live C02 run, citing real event IDs | `LIVE · ANALYSIS` |
-| 02:30-02:46 | Reproducibility, limits, final matrix/build/tested-tree IDs, QEMU attempt result and licence-pending end card | `STORED · CARD` |
+| 00:00.0-00:13.9 | Problem: crash, late reply, undefined output; the protected path keeps a defined result | `STORED · CARD` |
+| 00:13.9-00:28.2 | Architecture: four native QNX programs, `MsgSend`/`MsgReply` with timeout, generation handoff, host-only orchestration | `STORED · CARD` |
+| 00:28.2-00:46.0 | Live C02 protected crash started from the dashboard: `fusion-crash`, protected; completed report, run `10607e8b-ba3d-4a9d-b39e-aaafba834413`, recovery 190.405 ms, verdict `PASS`, valid output 1 | `LIVE · QNX` |
+| 00:46.0-00:58.3 | Live C01 unprotected contrast: same fault, no restart; valid output 0.2 and the protected-only assertion `FAIL` marked advisory; run `6b7dd51d-aba4-4375-b598-e10e19ec1c3d` | `LIVE · QNX` |
+| 00:58.3-01:08.8 | Recovery and diagnostic timeline of the same C02 run: fault applied, fusion exited, generation 2, fallback, recovery stable | `LIVE · QNX` |
+| 01:08.8-01:19.7 | Live CPU-load preset started from the dashboard: run `361264da-8f80-4c02-82a4-35047c003fd1`, `PASS`, 0 deadline misses, p95 1,497 µs, jitter p99 1,739 µs, recovery 29.968 ms | `LIVE · QNX` |
+| 01:19.7-01:30.5 | Live sensor-fault preset: run `1447194b-4f6b-4140-8223-5d69be24e990`, `PASS`, degraded rate 0.159, recovery 30.504 ms | `LIVE · QNX` |
+| 01:30.5-01:54.2 | QEMU TCG target: real `qemu-bringup`, real C02 `PASS` (run `2131f930-3d38-4d5d-9ecb-728e7401dae5`, recovery 230.411 ms), receipt with event hash, then `qemu-stop`. Caption and end card state 10 of 10 protected C02 runs on the fixed build and name the earlier heartbeat teardown race | `QEMU · TCG` |
+| 01:54.2-02:12.0 | Final matrix 20261206T153820Z-20b12e7f: 3 rounds, 24/24 PASS, 22 live QNX runs; C02 median 190.375 ms [189.513, 190.556]; C01 valid output 0.201; D01 miss rate 0.101 | `STORED · MATRIX` |
+| 02:12.0-02:20.2 | Capability status: kernel tracing and HAM unsupported; CPU-load and sensor-fault experiments enabled; resource manager disabled | `HOST-ONLY` |
+| 02:20.2-02:27.5 | Observability overhead: 40 runs, five configurations, every 95% bootstrap interval includes zero; no overhead claimed | `HOST-ONLY` |
+| 02:27.5-02:36.0 | Dependency graph and rule-based diagnosis for the live C02 run, citing real event IDs | `LIVE · ANALYSIS` |
+| 02:36.0-02:53.6 | Reproducibility, limits, public-source/Apache-2.0 statement, final matrix/build/tested-tree IDs, QEMU 10-of-10 result and end card | `STORED · CARD` |
 
 ## Live evidence shown
 
 | Item | Value |
 | --- | --- |
-| C02 protected run | `8c832b1d-c4a6-43e9-8de5-17099774a031` · `COMPLETED`/`PASS`/`LIVE` · recovery **190.179 ms** · 2,643 events · valid output 1 |
-| C01 unprotected run | `5952d333-280e-4398-9e16-8cc001e1f3a0` · `COMPLETED`, host verdict `PASS`; protected-only valid-output assertion `FAIL` and marked `ADVISORY` · valid output 0.201 · 2,489 events |
-| CPU-load preset | `e1e9707d-88a7-460d-94fe-142ea60ea440` · `COMPLETED`/`PASS` · 2,649 events · recovery 30.088 ms · p95 1,035 µs · jitter p99 1,320 µs |
-| Sensor-fault preset | `a7b7d861-9347-4f20-9089-172ab5b9b9df` · `COMPLETED`/`PASS` · 2,645 events · degraded rate 0.158 · recovery 29.884 ms |
-| QEMU C02 (filmed) | `ddda8a88-5332-4516-844f-2b3d9fcd3ef7` · `PASS` · recovery **229.651 ms** · 2,632 events · events sha256 `924a88628dc144b9f37b4009b84d01cd853b9264a1d2e286cce489974ccbb149` · attempt 1 of 1 |
-| QEMU earlier session | run `73d28e6f-e735-4928-b1fb-3af4bb5c608b` passed on attempt 3 of 3 (recovery 190.624 ms); attempts 1 and 2 ended with `C02 supervisor exited with status 2` (run-incomplete under TCG timing). The final card and narration say **1 PASS of 3 attempts** |
-| Final matrix | `20261206T134658Z-6b7c7edc` · manifest SHA-256 `3622e5a066416ef220ab885689eb4bf84828732ff77d2b543b07d288be5739f2` · build `20261206T134007Z-6ce91bd9` · tested tree `2e5876b683fd00e4a885fa168c83ace6d6c7327c` |
+| C02 protected run | `10607e8b-ba3d-4a9d-b39e-aaafba834413` · `COMPLETED`/`PASS`/`LIVE` · recovery **190.405 ms** · 2,644 events · valid output 1 · events sha256 `e335e474586c6dcd72b495b678037abc1e0916bf10a19a1bf6155a62b867a105` |
+| C01 unprotected run | `6b7dd51d-aba4-4375-b598-e10e19ec1c3d` · `COMPLETED`, host verdict `PASS`; protected-only valid-output assertion `FAIL` and marked `ADVISORY` · valid output 0.2 · 2,489 events |
+| CPU-load preset | `361264da-8f80-4c02-82a4-35047c003fd1` · `COMPLETED`/`PASS` · 2,649 events · recovery 29.968 ms · p95 1,497 µs · jitter p99 1,739 µs |
+| Sensor-fault preset | `1447194b-4f6b-4140-8223-5d69be24e990` · `COMPLETED`/`PASS` · 2,645 events · degraded rate 0.159 · recovery 30.504 ms |
+| QEMU C02 (filmed) | `2131f930-3d38-4d5d-9ecb-728e7401dae5` · `PASS` · recovery **230.411 ms** · 2,632 events · events sha256 `c1d2caa3f91cda8a8110ad1e314cda6616e4972cba4560d2d2ac2d59a72d7310` · attempt 1 of up to 3 |
+| QEMU reliability series | 10 of 10 protected C02 runs `PASS` on build `20261206T153409Z-9498a1a7` (512 MiB `/data` image), recovery min 189.737 / median 229.441 / max 231.535 ms; receipts under `artifacts/qemu/reliability/final-series-20261206T153409Z-9498a1a7-512mib/` |
+| Earlier QEMU session | the previous build passed 1 of 3 attempts (`73d28e6f-e735-4928-b1fb-3af4bb5c608b`, 190.624 ms) because of the Fusion heartbeat teardown race; FIX-011 fixed it in the target, and the current cut states 10 of 10 on the fixed build |
+| Final matrix | `20261206T153820Z-20b12e7f` · manifest SHA-256 `42e1d6e15e22f782fc7274ba65debf567be465a374b099a553d4b83219ffc377` · build `20261206T153409Z-9498a1a7` · tested tree `f41d9cf10e0e927ef2d651b019a359dc9fdf6a7b` |
 
-The final build manifest records `source_revision` `7457a45c91da5b7833070e17037cfa8904ba03cb` (the parent) because the FIX-010 change was uncommitted at build time. The lead verified that all 29 hashed sources in the manifest equal the files in commit `2e5876b6` (LF/CRLF aside); the video and this storyboard name that tested tree, not a different source.
+The final build was made from the committed tree, so the manifest's
+`source_revision` `f41d9cf1` is the tested tree; no parent-revision caveat is
+needed.
 
 ## Final matrix numbers used by the chart
 
 Read from
-`artifacts/matrix/20261206T134658Z-6b7c7edc/matrix.json`:
+`artifacts/matrix/20261206T153820Z-20b12e7f/matrix.json`:
 
 - 3 rounds, 24 entries, 24 `PASS`, 22 live QNX runs.
-- C02 recovery median 189.956 ms `[189.36, 190.306]`.
-- C01 valid output 0.201 `[0.201, 0.201]`.
-- D01 deadline miss rate 0.101; D01 valid output 0.915.
+- C02 recovery median 190.375 ms `[189.513, 190.556]`.
+- C01 valid output 0.201 `[0.2, 0.201]`.
+- D01 deadline miss rate 0.101; D01 valid output 0.916.
 - B01/B02/C02/D02 valid output 1.
 
 ## Timing and cuts actually used
@@ -73,9 +78,9 @@ Read from
 - All dashboard footage is the real UI at native 1920x1080, captured from a
   1440x810 CSS viewport at device scale 1.3333 and recorded as exactly
   1920x1080 physical pixels. No clip is upscaled.
-- The C02 start clip is trimmed at 4.55 s, before the run page's start-time
-  `INCOMPLETE EVIDENCE` snapshot; the completed report follows. The C01 start
-  clip ends on `Starting...`.
+- The C02/C01 start clips are trimmed at 4.77 s, before the run page's
+  start-time `INCOMPLETE EVIDENCE` snapshot; the completed report follows. The
+  C01 start clip ends on the Start control.
 - Slow/fast views are stated in `DEMO_PRODUCTION.md`: C01 report 1.55×,
   CPU/sensor reports 1.35×, QEMU PASS line 0.5×, capabilities 1.2×, benchmarks
   1.6×, diagnosis 1.45×. Captions carry narration only.
@@ -83,18 +88,24 @@ Read from
   stay readable; the receipt is held at 1×.
 - The timeline clip is a static hold; every rendered descendant stays inside
   `.timeline` (1,303 checked, 0 violations at ±0.5 px).
+- The four report clips were re-recorded once with the corrected scroll offset
+  so section headings are not hidden under the sticky header; they show the
+  same completed runs.
 
 ## Not claimed
 
 - No hardware real-time guarantee: the VMware guest is 2 vCPU / 2,048 MiB.
 - QEMU is software emulation (TCG), 3 vCPU / 1 GiB; its timing is not hardware
-  or VMware timing. The earlier QEMU session passed 1 of 3 attempts, and that
-  is stated on screen.
+  or VMware timing. The 10-of-10 series is a reliability result on one build,
+  not a guarantee for other hosts.
 - The C01 report shows a host `PASS` with a protected-only assertion `FAIL`
   marked advisory; it is not presented as protected acceptance.
-- Kernel tracing, HAM and the native resource manager are described as
-  blocked/unsupported.
-- Nothing was published or uploaded. The repository licence is pending.
+- Kernel tracing and HAM are described as unsupported and the resource manager
+  as disabled; no synthetic capability is claimed.
+- The benchmark view is the stored P1-07 receipt from an earlier build, shown
+  as stored evidence, not a new run.
+- This video has not been uploaded, and no release, YouTube URL or Devpost
+  submission exists yet. Uploading is a human action.
 
 ## Human review before upload
 
@@ -102,4 +113,4 @@ Follow the checklist in
 [DEMO_PRODUCTION.md](DEMO_PRODUCTION.md#human-review-checklist-before-any-upload).
 At minimum: watch with sound, verify every number against `SUMMARY.md` and the
 acceptance reports, inspect the dashboard/terminal frames for private data, and
-complete the licence/publication approval. Uploading is a human action.
+confirm the public-source/Apache-2.0 wording before publishing.

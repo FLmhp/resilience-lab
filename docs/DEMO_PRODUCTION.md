@@ -1,8 +1,10 @@
 # Demo video production record
 
-Local, English, 2:46.6 demo of ResilienceLab built from real runs on the
-project-owned VMware QNX 8.0 guest plus one real QEMU TCG segment. Nothing here
-was uploaded, published or submitted.
+Local, English, 2:53.6 demo of ResilienceLab built from real runs on the
+project-owned VMware QNX 8.0 guest plus one real QEMU TCG segment. The source
+repository is public at <https://github.com/FLmhp/resilience-lab> under
+Apache-2.0; this video itself has not been uploaded and no release, YouTube
+upload or Devpost submission exists yet.
 
 ## Final outputs
 
@@ -11,11 +13,17 @@ was uploaded, published or submitted.
 | Video | `artifacts/media/out/resiliencelab-demo.mp4` (git-ignored) |
 | Captions (sidecar) | `artifacts/media/out/resiliencelab-demo.srt` (git-ignored) |
 | Burned captions | `artifacts/media/out/resiliencelab-demo.ass` (build input, git-ignored) |
-| Duration | **166.600 s** (2:46.6), within the 160-175 s target and under the 180 s hard limit |
-| Video | H.264 High, level 5.0, 1920x1080, 30 fps, yuv420p; dashboard/terminal sources are native 1920x1080 and are **not** rescaled in compose |
-| Audio | AAC-LC, 48 kHz, mono, 143 kbit/s; `loudnorm` to **-16.7 LUFS** integrated, LRA 2.4 LU, true peak -1.4 dBFS |
-| `sha256` MP4 | `8479ac625ea9df2c7bbd92610e441d17072f732c2ba9555212a7657317043cc3` |
-| `sha256` SRT | `adc89303cde405389016045a576197ec4de5406b8975cdd3533b66240fb1359f` |
+| Duration | **173.567 s** (2:53.6), within the 160-175 s target and under the 180 s hard limit |
+| Video | H.264 High, level 5.0, 1920x1080, 30 fps, yuv420p, 733 kbit/s; dashboard/terminal sources are native 1920x1080 and are **not** rescaled in compose |
+| Audio | AAC-LC, 48 kHz, mono, 143 kbit/s; `loudnorm` to **-16.8 LUFS** integrated, LRA 2.3 LU, true peak -1.4 dBFS |
+| Size | 19,209,856 bytes |
+| `sha256` MP4 | `1165ab96340a55d5535203c97c9b8ef287c2e586847b3c9a2c9f540e1773f876` |
+| `sha256` SRT | `7faba1f0096f04de3efcf1ed63d9931662690c35b26e35209c6a0dc52d9f4a91` |
+
+The previous cut (matrix `20261206T134658Z-6b7c7edc`) is retained under
+`artifacts/media/superseded-6b7c7edc/` (its `out/`, `cards/`, `captures_v3/`,
+`voice.json` and `manifest.json`). It was not deleted and is not used by this
+cut.
 
 `artifacts/media/` is excluded by `.gitignore`. Only `scripts/rl_demo.py`,
 `scripts/rl_demo_capture.py`, `scripts/rl_demo_tts.py` and the documentation are
@@ -25,9 +33,8 @@ tracked from this work.
 
 The narration is synthetic, generated locally and offline by Kokoro-82M v1.0
 (Apache-2.0 model) through `kokoro-onnx` (MIT). It is not a recording or a clone
-of a person. The earlier cut used `af_heart` at speed 1.04; this cut uses the
-softer, darker **`af_sky`** at **0.94**, with 0.32 s lead-in, 0.24 s between
-sentences and 0.40 s scene tail.
+of a person. This cut keeps the softer, darker **`af_sky`** at **0.94**, with
+0.32 s lead-in, 0.24 s between sentences and 0.40 s scene tail.
 
 Voice choice was made from the five installed Kokoro English voices, not from
 an external service. Measured over the stock sample text:
@@ -36,14 +43,13 @@ an external service. Measured over the stock sample text:
 | --- | --- | --- | --- |
 | `af_sky` (used) | 152.9 Hz | 1,073 Hz | 0.0917 |
 | `af_nicole` | 157.9 Hz | 2,004 Hz | 0.1085 |
-| `af_heart` (previous) | 198.3 Hz | 1,532 Hz | 0.1119 |
+| `af_heart` (older cut) | 198.3 Hz | 1,532 Hz | 0.1119 |
 | `af_sarah` | 199.2 Hz | 1,869 Hz | 0.1309 |
 | `af_bella` | 206.9 Hz | 1,552 Hz | 0.1298 |
 
 `af_sky` has the lowest median pitch, lowest spectral centroid and lowest RMS of
-the installed set, which matches the requested softer/warmer delivery. The
-0.94 rate and short pauses replace the earlier brisk 1.04 read. The text was
-shortened and re-paced for the new timing; "NDJSON" is spoken as "event log".
+the installed set, which matches the requested softer/warmer delivery. The text
+was re-paced for this cut; "NDJSON" is spoken as "event log".
 
 | Component | Detail |
 | --- | --- |
@@ -57,7 +63,7 @@ shortened and re-paced for the new timing; "NDJSON" is spoken as "event log".
 The model files and the venv are not redistributed. No untrusted software was
 installed for this cut.
 
-## Captured clips (current source)
+## Captured clips (current cut)
 
 All clips are 1920x1080 at 30 fps, captured from a 1440x810 CSS viewport at
 `--force-device-scale-factor=1.3333`, i.e. exactly 1920x1080 physical pixels.
@@ -66,34 +72,38 @@ default API base `http://127.0.0.1:8000`; no rebuild during capture.
 
 | Clip | Duration (s) | Evidence |
 | --- | --- | --- |
-| `artifacts/media/captures_v3/c02_start_v3_clean.mp4` | 4.567 | Scenarios selection for `fusion-crash`/protected; trimmed at 4.55 s **before** the `INCOMPLETE EVIDENCE` start snapshot |
-| `artifacts/media/captures_v3/c02_report_v3.mp4` | 15.567 | C02 report: PASS, recovery 190.179 ms, valid output 1, assertions PASS |
-| `artifacts/media/captures_v3/c02_timeline_v3.mp4` | 11.067 | Full Target Timeline, static hold, containment measured |
-| `artifacts/media/captures_v3/c02_diagnosis_v3.mp4` | 12.567 | Dependency graph and rule-based diagnosis for the same C02 run |
-| `artifacts/media/captures_v3/c01_start_v3_clean.mp4` | 4.800 | `fusion-crash`/unprotected, ends on `Starting...` |
-| `artifacts/media/captures_v3/c01_report_v3.mp4` | 15.567 | C01 advisory report: host PASS, valid output 0.201, protected-only assertion FAIL marked advisory |
-| `artifacts/media/captures_v3/cpu_load_start_v3_clean.mp4` | 4.567 | Scenarios selection for `cpu-load`/protected |
-| `artifacts/media/captures_v3/cpu_load_report_v3.mp4` | 16.067 | CPU-load report: PASS, recovery 30.088 ms, p95 1,035 µs, jitter p99 1,320 µs |
-| `artifacts/media/captures_v3/sensor_fault_start_v3_clean.mp4` | 4.567 | Scenarios selection for `sensor-fault`/protected |
-| `artifacts/media/captures_v3/sensor_fault_report_v3.mp4` | 16.067 | Sensor-fault report: PASS, degraded 0.158, recovery 29.884 ms |
-| `artifacts/media/captures_v3/capabilities_v3.mp4` | 17.567 | Real Capabilities view: trace/HAM unsupported, CPU/sensor enabled, resource manager disabled |
-| `artifacts/media/captures_v3/benchmarks_v3.mp4` | 18.600 | Real Benchmarks view: 40-run receipt, all 95% intervals include zero |
-| `artifacts/media/captures_v3/qemu_bringup_v3.mp4` | 43.133 | Real `.\scripts\rl.ps1 qemu-bringup`, TCG boot and PASS lines |
-| `artifacts/media/captures_v3/qemu_c02_v3.mp4` | 29.133 | Real `qemu-c02` attempt and PASS line |
-| `artifacts/media/captures_v3/qemu_receipt_v3.mp4` | 7.033 | Parsed real `artifacts/qemu/qemu-c02.json` receipt |
-| `artifacts/media/captures_v3/qemu_stop_v3.mp4` | 7.533 | Real `qemu-stop` |
+| `c02_start_v3_clean.mp4` | 4.800 | Scenarios selection for `fusion-crash`/protected; trimmed at 4.77 s **before** the `INCOMPLETE EVIDENCE` start snapshot |
+| `c02_report_v3.mp4` | 15.567 | C02 report: PASS, recovery 190.405 ms, valid output 1, assertions PASS |
+| `c02_timeline_v3.mp4` | 11.067 | Full Target Timeline, static hold, containment measured |
+| `c02_diagnosis_v3.mp4` | 12.567 | Dependency graph and rule-based diagnosis for the same C02 run |
+| `c01_start_v3_clean.mp4` | 4.800 | `fusion-crash`/unprotected, ends on the Start control |
+| `c01_report_v3.mp4` | 15.567 | C01 advisory report: host PASS, valid output 0.2, protected-only assertion FAIL marked advisory |
+| `cpu_load_start_v3_clean.mp4` | 4.567 | Scenarios selection for `cpu-load`/protected |
+| `cpu_load_report_v3.mp4` | 16.100 | CPU-load report: PASS, recovery 29.968 ms, p95 1,497 µs, jitter p99 1,739 µs |
+| `sensor_fault_start_v3_clean.mp4` | 4.567 | Scenarios selection for `sensor-fault`/protected |
+| `sensor_fault_report_v3.mp4` | 16.067 | Sensor-fault report: PASS, degraded rate 0.159, recovery 30.504 ms |
+| `capabilities_v3.mp4` | 17.567 | Real Capabilities view: trace/HAM unsupported, CPU/sensor enabled, resource manager disabled |
+| `benchmarks_v3.mp4` | 18.567 | Real Benchmarks view: 40-run receipt, all 95% intervals include zero |
+| `qemu_bringup_v3.mp4` | 38.133 | Real `.\scripts\rl.ps1 qemu-bringup`, TCG boot and PASS lines |
+| `qemu_c02_v3.mp4` | 29.600 | Real `qemu-c02` attempt and PASS line |
+| `qemu_receipt_v3.mp4` | 7.033 | Parsed real `artifacts/qemu/qemu-c02.json` receipt |
+| `qemu_stop_v3.mp4` | 7.533 | Real `qemu-stop` |
 
 Raw start clips without `_clean` are retained for traceability and are not used
-in the cut.
+in the cut. The four report clips were re-recorded once after the first compose:
+the dashboard's sticky header hid section headings at the original scroll
+offset, so `scroll_to_heading` now stops 84 CSS px below the top and the
+`reports` capture action re-filmed the same four completed runs. Their run IDs
+and values did not change.
 
 ## Live runs shown
 
 | Use | Run ID | Result |
 | --- | --- | --- |
-| C02 protected crash | `8c832b1d-c4a6-43e9-8de5-17099774a031` | `COMPLETED`, `PASS`, `LIVE`, recovery **190.179 ms**, 0 deadline misses, valid output 1, 2,643 events |
-| C01 unprotected crash | `5952d333-280e-4398-9e16-8cc001e1f3a0` | `COMPLETED`, host verdict `PASS`; protected-only `control.valid_output_rate >= 0.99` assertion `FAIL` marked `ADVISORY`; valid output 0.201, 2,489 events |
-| CPU-load preset | `e1e9707d-88a7-460d-94fe-142ea60ea440` | `COMPLETED`, `PASS`, 2,649 events, recovery 30.088 ms, p95 1,035 µs, jitter p99 1,320 µs |
-| Sensor-fault preset | `a7b7d861-9347-4f20-9089-172ab5b9b9df` | `COMPLETED`, `PASS`, 2,645 events, degraded rate 0.158, recovery 29.884 ms |
+| C02 protected crash | `10607e8b-ba3d-4a9d-b39e-aaafba834413` | `COMPLETED`, `PASS`, `LIVE`, recovery **190.405 ms**, 0 deadline misses, valid output 1, 2,644 events, events `sha256` `e335e474586c6dcd72b495b678037abc1e0916bf10a19a1bf6155a62b867a105` |
+| C01 unprotected crash | `6b7dd51d-aba4-4375-b598-e10e19ec1c3d` | `COMPLETED`, host verdict `PASS`; protected-only `control.valid_output_rate >= 0.99` assertion `FAIL` marked `ADVISORY`; valid output 0.2, 2,489 events, events `sha256` `444e4d3b11d8da4f591d91018c7e740d94dbe1ef79d13b9966d3b62e1e9dcb38` |
+| CPU-load preset | `361264da-8f80-4c02-82a4-35047c003fd1` | `COMPLETED`, `PASS`, 2,649 events, recovery 29.968 ms, p95 1,497 µs, jitter p99 1,739 µs, events `sha256` `7b90e9bec68428d2179e73c0a8715070aca1e723093b336713cff16e91d087d4` |
+| Sensor-fault preset | `1447194b-4f6b-4140-8223-5d69be24e990` | `COMPLETED`, `PASS`, 2,645 events, degraded rate 0.159, recovery 30.504 ms, events `sha256` `06d13d4351f668833272c46cbed9279de4cfe4cc926ef0c5ba04393292ab362e` |
 
 All four were started from the real Scenarios view through the real Host API on
 `127.0.0.1:8000` during this capture. The CPU-load and sensor-fault presets were
@@ -105,45 +115,48 @@ The QEMU target was brought up with `scripts/rl.py qemu-bringup` (module
 `scripts/rl_qemu.py`), its C02 case was run, the receipt was displayed, and the
 target was stopped with `qemu-stop`. QEMU is real software emulation:
 
-- QEMU emulator version 11.1.0, accelerator `tcg`, 3 vCPU, 1,024 MiB.
-- Filmed run: `ddda8a88-5332-4516-844f-2b3d9fcd3ef7`, `PASS`, recovery
-  **229.651 ms**, 2,632 events, events sha256
-  `924a88628dc144b9f37b4009b84d01cd853b9264a1d2e286cce489974ccbb149`,
-  attempt 1 of 1.
-- Earlier session: attempt 1 `FAIL` (`C02 supervisor exited with status 2`),
-  attempt 2 `FAIL` (same), attempt 3 `PASS`, run
-  `73d28e6f-e735-4928-b1fb-3af4bb5c608b`, recovery 190.624 ms. That earlier
-  session is **1 PASS of 3 attempts** and is stated in the narration and final
-  card.
+- QEMU emulator version 11.1.0, accelerator `tcg`, 3 vCPU, 1,024 MiB; the
+  project image has a 512 MiB `/data`.
+- Filmed run: `2131f930-3d38-4d5d-9ecb-728e7401dae5`, `PASS`, recovery
+  **230.411 ms**, 2,632 events, events `sha256`
+  `c1d2caa3f91cda8a8110ad1e314cda6616e4972cba4560d2d2ac2d59a72d7310`,
+  attempt 1 of up to 3.
+- Reliability series on the same build: 10 of 10 protected C02 runs passed
+  (`artifacts/qemu/reliability/final-series-20261206T153409Z-9498a1a7-512mib/attempt-01..10.json`),
+  recovery min **189.737**, median **229.441**, max **231.535** ms. That series
+  is the source of the on-screen "10 of 10" claim; the filmed run above is a
+  separate, later PASS and is not counted as a success rate.
+- Earlier teardown race: the previous build's session passed 1 of 3 attempts
+  (`qemu-c02-r1.json`/`qemu-c02-r2.json` `FAIL`, `qemu-c02-r3.json` PASS, run
+  `73d28e6f-e735-4928-b1fb-3af4bb5c608b`, 190.624 ms
+  on build `20261206T134007Z-6ce91bd9`). Root cause was the Fusion heartbeat
+  teardown race (FIX-011): Fusion stopped its 50 ms heartbeat before telemetry
+  stop, the supervisor saw three missed pulses and SIGKILLed generation 2 at the
+  common close. It was fixed in the target; no threshold was changed to mask it.
+  The current cut states **10 of 10 on the fixed build** and names that root
+  cause in one phrase.
 
-Two further production attempts were also made while fixing terminal
-legibility: `dc8cd5a0-ca6f-456b-a8cb-083f33b7e51e` (PASS, 229.802 ms, attempt
-2 of 2) and `ac1af44b-9bab-42c7-8dcb-e2bf2c76cd54` (PASS, 189.410 ms, attempt 1
-of 1). Their clips were superseded by the final `ddda8a88` take; their logs are
-retained under `artifacts/env/` and the `dc8cd5a0` receipt remains in
-`artifacts/qemu/`. The final cut does not claim that
-QEMU timing is hardware or VMware timing.
+The final cut does not claim that QEMU timing is hardware or VMware timing.
 
 ## Final matrix and build provenance
 
-Read from `artifacts/matrix/20261206T134658Z-6b7c7edc/matrix.json`
-(`MANIFEST.sha256` sha256 `3622e5a066416ef220ab885689eb4bf84828732ff77d2b543b07d288be5739f2`):
+Read from `artifacts/matrix/20261206T153820Z-20b12e7f/matrix.json`
+(`MANIFEST.sha256` sha256
+`42e1d6e15e22f782fc7274ba65debf567be465a374b099a553d4b83219ffc377`):
 
-- Build `20261206T134007Z-6ce91bd9`, 3 rounds, 24 entries, 24 `PASS`, 22 live
-  QNX runs.
-- C02 recovery median **189.956 ms** `[189.360, 190.306]`.
-- C01 valid output **0.201** `[0.201, 0.201]`.
-- D01 deadline miss rate **0.101**, valid output 0.915.
+- Build `20261206T153409Z-9498a1a7`; manifest `source_revision`
+  `f41d9cf10e0e927ef2d651b019a359dc9fdf6a7b`; built from the committed tree
+  (`git status --short` empty before `target-build`; only `rl-fusion` differs
+  from the previous build, the FIX-011 heartbeat-teardown fix).
+- 3 rounds, 24 entries, 24 `PASS`, 22 live QNX runs.
+- C02 recovery median **190.375 ms** `[189.513, 190.556]`.
+- C01 valid output **0.201** `[0.2, 0.201]`.
+- D01 deadline miss rate **0.101**, valid output 0.916.
 - B01/B02/C02/D02 valid output 1.
 
-The build manifest records `source_revision`
-`7457a45c91da5b7833070e17037cfa8904ba03cb` (the parent) because FIX-010 was
-uncommitted at build time. The lead verified that all 29 hashed sources in the
-manifest sha256 equal the files in commit
-`2e5876b683fd00e4a885fa168c83ace6d6c7327c` (LF or CRLF form). The tested code is
-therefore commit **2e5876b6**, which is what the matrix card, end card and this
-record name. The manifest source field is retained above for traceability and is
-not presented as the tested tree.
+Because the build was made from the committed tree, the manifest's
+`source_revision` is the tested tree; no parent-revision caveat is needed. The
+matrix card, end card and this record name `f41d9cf1`.
 
 ## Timeline overflow measurement
 
@@ -167,13 +180,14 @@ check as required and aborts the recording if it fails.
 ## Capture and compose settings
 
 - Chrome 158.0.8127.108 with a dedicated temporary profile
-  (`%TEMP%\rl-demo-capture-v3`), `--app`, no browser chrome in frame.
+  (`%TEMP%\rl-demo-capture-v3`, cleared before this capture), `--app`, no
+  browser chrome in frame.
 - `ffmpeg -f lavfi -i ddagrab=output_idx=0:framerate=30:video_size=1920x1080`
   plus `hwdownload,format=bgra,format=yuv420p`; `libx264 -preset veryfast
   -crf 12` intermediate. The Chrome render widget is aligned to (0,0) and its
   content size is checked to be exactly 1920x1080.
-- Terminal: classic `conhost.exe`, Consolas 23-28 px, window content exactly
-  1920x1080, no title bar or private path.
+- Terminal: classic `conhost.exe`, Consolas 23 px for the QEMU scene, window
+  content exactly 1920x1080, no title bar or private path.
 - Compose: native 1920x1080 clips skip the scale/pad filter entirely; cards
   are rendered at 1920x1080 and are not rescaled; intermediate and caption
   passes use `libx264 -preset slow -crf 12`; final audio AAC 160 kbit/s.
@@ -193,6 +207,9 @@ check as required and aborts the recording if it fails.
 # 2. Live dashboard clips, P1 presets, QEMU TCG segment, timeline checks
 .\.venv\Scripts\python.exe scripts\rl_demo_capture.py all
 
+# 2b. Optional: re-record only the four report clips for the stored run IDs
+.\.venv\Scripts\python.exe scripts\rl_demo_capture.py reports
+
 # 3. Voice, cards, composition and verification
 .\.venv\Scripts\python.exe scripts\rl_demo.py voice
 .\.venv\Scripts\python.exe scripts\rl_demo.py cards
@@ -202,42 +219,51 @@ check as required and aborts the recording if it fails.
 
 `qemu` can also be captured alone with
 `python scripts/rl_demo_capture.py qemu`; the method always calls `qemu-stop`
-in a `finally` block, even if capture fails.
+in a `finally` block, even if capture fails. QEMU and the Host API/dashboard
+were stopped after the capture.
 
 ## Verification actually run
 
 ```
 python scripts/rl_demo.py verify
-# duration: 166.600 s
+# duration: 173.567 s
 # video: h264 1920x1080 @ 30/1
 # audio: aac 48000 Hz 1 ch
 # CHECK PASS: duration, resolution, codecs
 ```
 
-`ffprobe` stream details: H.264 High/5.0, yuv420p, 30/1, 785 kbit/s video;
+`ffprobe` stream details: H.264 High/5.0, yuv420p, 30/1, 733 kbit/s video;
 AAC-LC 48 kHz mono 143 kbit/s. Loudness from
-`ffmpeg -af ebur128=peak=true`: **-16.7 LUFS** integrated, 2.4 LU range, true
+`ffmpeg -af ebur128=peak=true`: **-16.8 LUFS** integrated, 2.3 LU range, true
 peak **-1.4 dBFS**.
 
-Frame inspection: 17 stills were extracted from the final MP4 (each scene,
+Frame inspection: 18 stills were extracted from the final MP4 (each scene,
 both timeline views, the C02/C01 reports, the CPU and sensor reports, QEMU
-bring-up/PASS/receipt, capabilities, benchmarks, diagnosis and the end card); at
-least 12 were inspected in detail at 1920x1080. The first pass found three defects
-that were fixed and re-rendered:
+bring-up/PASS/receipt/stop, capabilities, benchmarks, diagnosis, conclusion and
+end card); 18 were inspected at 1920x1080. Defects found and fixed during this
+cut:
 
-1. The C02 start clip showed the run page's start-time `INCOMPLETE EVIDENCE`
-   banner; it was re-trimmed at 4.55 s before that snapshot.
-2. Captions overlapped card footer lines and carried cut/speed notes; card
-   footers were removed and captions now carry narration only.
-3. The QEMU terminal line was clipped at 26 px; it was re-recorded at 23 px and
-   the complete PASS line/receipt are visible.
+1. The first compose failed because `qemu_bringup_v3.mp4` is 38.133 s and the
+   stored manifest started its segment at 38.5 s, producing an empty segment.
+   The manifest was retimed to start at 32.8 s, which shows the command and the
+   full PASS block.
+2. The first report clips put the `Metrics` heading under the dashboard's
+   sticky header (clipped at the top). `scroll_to_heading` now uses an 84 px
+   offset, and the four report clips were re-recorded.
+3. The capability narration said the resource manager was "unsupported"; the
+   dashboard shows it as `DISABLED`. The narration now says kernel tracing and
+   HAM are unsupported and the resource manager is disabled.
+4. The QEMU narration/end card were updated from "1 PASS of 3" to 10 of 10 on
+   the fixed build, naming the heartbeat teardown race and keeping the
+   TCG-not-hardware caveat. Every licence/publication placeholder line was
+   replaced with the public repository and Apache-2.0 statement.
 
 Final frames show no timeline overflow, no clipped terminal text, no browser
 chrome, no window title bar, no username, no guest IP, no token and no
 unrelated window. The QEMU receipt on screen shows run
-`ddda8a88-5332-4516-844f-2b3d9fcd3ef7`, recovery `229.651`, `PASS`, 2,632
-events and its event hash. The end card states the earlier QEMU session's
-**1 PASS of 3 attempts** and the tested tree.
+`2131f930-3d38-4d5d-9ecb-728e7401dae5`, recovery `230.411`, `PASS`, 2,632
+events and its event hash. The end card states the public source, Apache-2.0,
+10 of 10 protected QEMU C02 runs on this build and the tested tree.
 
 ## Tool versions
 
@@ -250,9 +276,9 @@ events and its event hash. The end card states the earlier QEMU session's
 | Host API | project CPython 3.12.13, `scripts/rl.py serve --port 8000` |
 | Voice | Kokoro-82M v1.0 `af_sky` via `kokoro-onnx`, local ONNX, speed 0.94 |
 | Screen capture | `ffmpeg -f lavfi -i ddagrab` (Desktop Duplication API), 1920x1080 at 30 fps, region 0,0; x264 CRF 12 intermediate; no upscaling |
-| Terminal capture | `conhost.exe` classic console, 23 px for QEMU and 28 px for the old smoke clip, 1920x1080 ddagrab |
+| Terminal capture | `conhost.exe` classic console, 23 px for QEMU, 1920x1080 ddagrab |
 | Capture driver | `scripts/rl_demo_capture.py` (CDP-driven real dashboard, ffmpeg, timeline measurement JSON) |
-| QEMU | QEMU emulator 11.1.0, accelerator `tcg`, 3 vCPU, 1,024 MiB |
+| QEMU | QEMU emulator 11.1.0, accelerator `tcg`, 3 vCPU, 1,024 MiB, 512 MiB `/data` |
 | VMware guest | QNX 8.0.0 x86_64, 2 vCPU, 2,048 MiB |
 
 The browser was driven through the real dashboard with a dedicated temporary
@@ -264,44 +290,47 @@ personal profile were used.
 - [ ] Watch the whole file once with sound; confirm the synthetic `af_sky`
       voice and outline-only captions are intelligible on a normal laptop.
 - [ ] Confirm the on-screen numbers match this record, the matrix `SUMMARY.md`
-      and the acceptance reports: C02 190.179 ms (live) / 189.956 ms (matrix),
-      C01 0.201, CPU recovery 30.088 ms, sensor degraded 0.158, QEMU 229.651 ms
-      and the earlier 1-of-3 QEMU session.
+      and the acceptance reports: C02 190.405 ms live / 190.375 ms matrix,
+      C01 0.2, CPU recovery 29.968 ms (p95 1,497 µs), sensor degraded 0.159,
+      QEMU filmed run 230.411 ms and the 10-of-10 series.
 - [ ] Confirm every segment carries `LIVE · QNX`, `LIVE · ANALYSIS`,
       `QEMU · TCG`, `HOST-ONLY`, `STORED · MATRIX` or `STORED · CARD`, and that
       no REPLAY label appears.
 - [ ] Confirm the C01 advisory row is described as advisory, never as
-      protected acceptance.
-- [ ] Confirm kernel tracing, HAM and the resource manager are described as
-      blocked/unsupported.
-- [ ] Confirm the C02 start clip has no `INCOMPLETE EVIDENCE` banner and the
-      report shown is the completed evidence for run `8c832b1d...`.
+      protected acceptance, and the protected-only assertion is visibly marked
+      `FAIL`/`ADVISORY`.
+- [ ] Confirm kernel tracing and HAM are described as unsupported and the
+      resource manager as disabled.
+- [ ] Confirm no `INCOMPLETE EVIDENCE` banner appears in the start clips and
+      the reports shown belong to runs `10607e8b...`, `6b7dd51d...`,
+      `361264da...` and `1447194b...`.
 - [ ] Re-check every dashboard and terminal frame for a leaked username, IP,
       token, browser chrome or unrelated window.
 - [ ] Confirm the timeline measurement JSON still shows 1,303 descendants and
       0 violations for the clips actually used.
-- [ ] Confirm the QEMU receipt and end card both state the earlier session's
-      **1 PASS of 3 attempts**, and that the filmed run's own attempt count is
-      not presented as a success rate.
-- [ ] Confirm the tested tree is shown as `2e5876b6`, with the manifest's
-      parent `7457a45` explained honestly.
-- [ ] Choose the repository licence and complete the publication approval
-      before uploading anywhere. Nothing in this directory is published.
+- [ ] Confirm the QEMU receipt and narration state only the 10-of-10 series
+      plus the separately filmed PASS, name the heartbeat teardown race, and
+      keep the TCG-not-hardware caveat.
+- [ ] Confirm the end card shows the public repository, Apache-2.0 and tested
+      tree `f41d9cf10e0e927ef2d651b019a359dc9fdf6a7b`, with no placeholder
+      licence text or "nothing published" sentence.
+- [ ] Confirm the upload account, title, description, thumbnail and licence
+      wording before publishing. Uploading is a human action.
 
 ## Known limitations of this recording
 
 - The QEMU target is TCG software emulation, not hardware or VMware timing.
-  Its filmed C02 passed on the first attempt, while the earlier session passed
-  1 of 3 attempts; both facts are on screen.
-- The C02 start clip shows the scenario selection immediately before Start; it
-  is trimmed before the start-time `INCOMPLETE EVIDENCE` snapshot. The
-  completed report supplies the live evidence. The C01 start clip ends on
-  `Starting...`.
-- The CPU-load and sensor-fault values in this cut are from the new live runs
-  on build `20261206T134007Z-6ce91bd9`, not from the earlier P1 acceptance
-  build. Their recovery values (30.088 ms and 29.884 ms) differ from the older
-  quoted 19.7 ms/30.2 ms and are not mixed with them.
+  The 10-of-10 series and the filmed 230.411 ms PASS are real TCG results on
+  this build, not a guarantee for other hosts or future runs.
 - The VMware guest is 2 vCPU / 2,048 MiB; no hardware real-time guarantee is
   made.
-- Raw start clips still contain the start-time `INCOMPLETE EVIDENCE` tail; they
-  are retained but not used. Only the `_clean` variants are composed.
+- The C02/C01 start clips show the scenario selection immediately before Start
+  and are trimmed before the run page's start-time `INCOMPLETE EVIDENCE`
+  snapshot; the completed reports supply the live evidence.
+- The benchmark view is the stored P1-07 receipt from build
+  `20261206T084503Z-ef972fb7` (source `ab65400a`); the dashboard labels it as
+  stored evidence, and this cut does not present it as a new run.
+- The timeline clip is a static hold; its containment check passed before and
+  after recording.
+- The four report clips were re-filmed after the runs completed; they are live
+  Host API report views for the same run IDs, not new runs.
