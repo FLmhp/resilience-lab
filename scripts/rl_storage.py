@@ -581,6 +581,13 @@ def _read_twice(
         raise _Failed("guest file exceeds the storage bound")
     first = temporary / f"read-{slot}-a.bin"
     second = temporary / f"read-{slot}-b.bin"
+    # An earlier installation may have linked one of these paths into the
+    # archive. Detach the scratch names before SCP can truncate their inodes.
+    try:
+        first.unlink(missing_ok=True)
+        second.unlink(missing_ok=True)
+    except OSError as exc:
+        raise _Blocked("archive scratch files could not be reset safely") from exc
     legacy = _download(evidence, target, pin, relative, first, legacy)
     legacy = _download(evidence, target, pin, relative, second, legacy)
     first_size, first_digest = _local_info(first)

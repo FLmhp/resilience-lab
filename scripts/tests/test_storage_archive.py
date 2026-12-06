@@ -333,6 +333,44 @@ class ArchiveTests(unittest.TestCase):
             self.assertEqual(manifest["files"]["events.ndjson"]["bytes"], 5)
             self.assertEqual(verified["events.ndjson"][1], hashlib.sha256(b"five!").hexdigest())
 
+    def test_archiving_two_runs_preserves_the_first_manifest_and_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scratch = root / "scratch"
+            scratch.mkdir()
+            evidence = FakeEvidence(root)
+            target = _target(root)
+            pin = _pin()
+            other_id = "6f11832a-f470-49bf-91e2-93f4b7ff7775"
+            contents = {
+                f"runs/{RUN_ID}/events.ndjson": b"first\n",
+                f"runs/{other_id}/events.ndjson": b"second\n",
+            }
+
+            def download(_evidence, _target, _pin, relative, destination, legacy):
+                destination.write_bytes(contents[relative])
+                return legacy
+
+            with (
+                mock.patch.object(storage, "_download", side_effect=download),
+                mock.patch.object(storage, "_guard_size"),
+            ):
+                for run_id in (RUN_ID, other_id):
+                    size = len(contents[f"runs/{run_id}/events.ndjson"])
+                    storage._archive_run(
+                        evidence, target, pin,
+                        _view(run_id=run_id, files={"events.ndjson": size}), scratch,
+                    )
+            for run_id in (RUN_ID, other_id):
+                original = contents[f"runs/{run_id}/events.ndjson"]
+                archived = storage._archive_file(evidence, pin, run_id, "events.ndjson")
+                manifest = json.loads(storage._manifest_path(evidence, pin, run_id).read_bytes())
+                self.assertEqual(archived.read_bytes(), original)
+                self.assertEqual(
+                    manifest["files"]["events.ndjson"]["sha256"],
+                    hashlib.sha256(original).hexdigest(),
+                )
+
     def test_incomplete_event_log_is_archived_without_parsing(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
