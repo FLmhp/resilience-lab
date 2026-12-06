@@ -1,0 +1,137 @@
+# Changelog
+
+All notable changes to this repository are recorded here. The format follows
+Keep a Changelog. There is no released version number: the only tag is the
+local `baseline-p0-g3` snapshot, and the submission gate remains
+`BLOCKED_HUMAN_REQUIRED`.
+
+Verification labels used below:
+
+- `LIVE_QNX`: executed against the project-owned QNX 8.0 guest.
+- `HOST_ONLY`: host tests or UI checks with no guest contact.
+- `REPLAY`: recomputed from retained NDJSON, not a new live fault.
+- `NOT_RUN` / `BLOCKED`: not executed or not permitted.
+
+## [Unreleased]
+
+Changes after `baseline-p0-g3` (`a7c1aad`), grouped by kind.
+
+### Added
+
+- Evidence-cited fault causality graph over stored v1 events and reports
+  (`host/resiliencelab/causality.py`), with `GET /api/v1/runs/{id}/causality`.
+  Every node and edge cites real event ids. Verified with HOST_ONLY tests and
+  REPLAY analysis over stored runs; it is not a live fault generator.
+- Advisory run diagnosis (`host/resiliencelab/diagnostics.py`), with
+  `GET /api/v1/runs/{id}/diagnosis`. The default provider is deterministic and
+  rule-based; an external provider is only used when explicitly configured.
+  The diagnosis cannot change a stored verdict. HOST_ONLY/REPLAY coverage.
+- Serial regression batches (`host/resiliencelab/batch.py`), the strict suite
+  format under `experiments/suites/`, threshold gates, `required`/`advisory`/
+  `expected_negative` classes, baseline deltas and stable `batch-result`
+  documents. The shipped suite is `experiments/suites/p0-regression.yaml`.
+  HOST_ONLY coverage; batch results from a live backend are labelled `LIVE_QNX`
+  only when `data_mode` is exactly `live`.
+- Optional host target registry and portability notes
+  (`host/resiliencelab/targets.py`, `docs/MULTI_TARGET.md`,
+  `docs/HARDWARE_PORTABILITY.md`). This is a descriptor/validation boundary
+  only. No second VM, QEMU target or physical board was executed.
+- Bounded CPU-load and sensor-fault target scenarios
+  (`experiments/cpu-load.yaml`, `experiments/sensor-fault.yaml`,
+  `target/workloads/cpuload.cpp`, the extended fault program in
+  `target/supervisor/main.cpp`), plus host verification and UI views.
+  LIVE_QNX on build `20261206T074434Z-bbd23631`: all four P1 cases exited `0`
+  after the fixes below. Protected CPU load: 0 deadline misses, latency p95
+  1,243 us, jitter p99 1,506 us, recovery 19.7 ms. Protected sensor fault:
+  0 misses, degraded rate 0.158, recovery 30.2 ms, 0 required drops.
+  **Recorded finding:** a 50% duty-cycled `SCHED_OTHER` load produced no
+  deadline misses in either mode, so the CPU-load scenario does not separate
+  protected from unprotected behaviour; do not claim that it does.
+- Dashboard analysis, capability and batch views (`ui/`), and a native-IPC
+  fault-recovery codelab (`docs/CODELAB.md`, `codelab/`). The UI checks are
+  HOST_ONLY (typecheck, Vitest, build). The codelab was run live: `ping` 5/5,
+  `bench` 200 cycles with 0 misses, `stall` timed out and recovered, `kill`
+  returned `EBADF` then `ENOENT`, all exit `0`.
+- A bounded native 60-second watchdog diagnostic
+  (`integration --case t02-watchdog`). LIVE_QNX: the default watchdog fired
+  after 60.009870707 s of QNX monotonic time, emitted `RL_WATCHDOG_TIMEOUT`,
+  and reaped all three registered children with no survivors.
+- Public reference documentation: `docs/API_REFERENCE.md`,
+  `docs/EXPERIMENT_DSL.md`, `docs/ARCHITECTURE.md`,
+  `docs/QNX_TECHNOLOGIES.md`, `docs/REPRODUCIBILITY.md`, `SECURITY.md`,
+  `CONTRIBUTING.md`, `THIRD_PARTY_NOTICES.md` and this changelog. These are
+  documentation, not new live evidence.
+- One atomic retained-read path for guest evidence and live-run reattachment
+  (`events.raw.ndjson`, `run.json`, adoption helpers). The API process-restart
+  path was implemented, but full API restart recovery remains listed as not
+  fully verified in `docs/STATUS.md`.
+
+### Changed
+
+- The host report/analysis surface now labels provenance consistently:
+  `data_mode` is `live` or `replay`; only `live` may be `LIVE_QNX`. Report
+  export bundles carry report, integrity, causality and diagnosis sections.
+- The capability endpoint reports honest optional-feature status and reasons,
+  including `kernel_trace` (blocked), `ham` (unsupported),
+  `resource_manager` (disabled) and `multi_target` (disabled).
+- SSE resume now treats `Last-Event-ID` as the last delivered event and resumes
+  after it, while the dashboard's `last_event_id` query remains an inclusive
+  cursor. The acknowledged event is not replayed.
+- Archive downloads are isolated per run, and matrix retention accepts a fresh
+  release without weakening the retention checks.
+- Guest storage now records and pins the backing partition of a relocated
+  project directory, with admission checks and rollback material retained.
+- The public release checker scans new fixtures and the public file list; the
+  public tree was sanitised and its file list refreshed.
+
+### Fixed
+
+- CPU-load telemetry emitted a service name the host rejected
+  (`EVENT_PARSE`); the supervisor now emits the registered `cpuload` service.
+- Sensor sample caching dropped the injected-fault status, so Control logged
+  `no_sample` instead of the real reason. The upstream sensor status is now
+  forwarded and named.
+- The codelab's inverted system-message guard returned `ENOSYS` for every
+  request; it was corrected and rerun live.
+- A live-run download could interleave archive work across runs; downloads
+  are now isolated.
+- SSE resume could replay or lose the last acknowledged event; the resume path
+  was corrected and host-tested.
+
+### Tests and evidence
+
+- P1 live failures and their verbatim fixture lines were retained; regressions
+  were added without relaxing an assertion.
+- The preserved native telemetry-overflow run was independently reverified
+  `INVALID` with `ring_full` and 154 dropped Control records. This is
+  `DERIVED_REPLAY_NOT_LIVE_FAULT`; a fresh controlled overflow remains
+  `NOT_RUN`.
+- Offline mutations of one preserved real QNX log (gap, duplicate, reorder,
+  truncation, corrupt record, no terminal event) independently verified
+  `INVALID`; the unmodified run remained PASS. `REPLAY`.
+- Host tests, runner-script tests and UI checks are `HOST_ONLY`. They do not
+  establish QNX acceptance.
+
+### Known limitations and unverified work
+
+- Kernel tracing is `BLOCKED`: the guest ships `tracelogger`, but
+  `tracelogger -s 1` as the unprivileged runner failed with
+  `tracelog_start: Operation not permitted` and wrote 0 bytes. A trace
+  privilege is a guest-administrator action and was not attempted.
+- HAM is `BLOCKED/unsupported`: no HAM binaries or libraries exist in the SDK
+  target tree or guest `/system/bin`.
+- QEMU is `NOT_RUN`; physical hardware is `NOT_RUN`. The live evidence is a
+  VMware QNX 8.0.0 x86_64 guest (2 vCPU / 2048 MiB) and is not a hardware
+  real-time guarantee.
+- A fresh controlled telemetry overflow, API restart recovery, multi-client
+  SSE, a real (non-simulated) unreachable-target 503, live comparisons with
+  more than one round or two freshly executed sides, and a second live delay
+  run are not fully verified.
+- Responsive/mobile and light-theme dashboard variants were not verified.
+- No functional-safety certification is claimed.
+
+## Baseline
+
+The local tag `baseline-p0-g3` records the committed P0 snapshot and the
+historical G0-G3 evidence recheck. It is not a published release and does not
+change the `UNBORN` source revision recorded by the original T10 matrix.
