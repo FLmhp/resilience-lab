@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import re
 import shutil
 from datetime import UTC, datetime
@@ -22,6 +23,18 @@ SERVICE_ELFS = (
 )
 CONTRACT_ELF = "rl-contract-check"
 ELFS = (*PROBE_ELFS, *SERVICE_ELFS, CONTRACT_ELF)
+# Optional resource-manager artifact: built only when RL_BUILD_RESMGR=1 and
+# recorded beside (never inside) the fixed deployable file set, so the default
+# build, manifest and deploy validation stay byte-identical.
+RESMGR_ELF = "rl-sensor-resmgr"
+RESMGR_ENV = "RL_BUILD_RESMGR"
+RESMGR_MAKEFILE = "target/resmgr.mk"
+RESMGR_SOURCES = (
+    "target/resmgr/main.cpp",
+    "target/resmgr/protocol.hpp",
+    "target/resmgr/sensor_state.hpp",
+    "target/resmgr.mk",
+)
 CAPABILITIES = "scripts/target/capabilities.sh"
 CONTRACT_DATA = "contract-v1.ndjson"
 CONTRACT_FIXTURE = "tests/fixtures/contract/v1.ndjson"
@@ -66,8 +79,10 @@ def _digest(path: Path) -> str:
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def _source_hashes(root: Path) -> dict[str, str]:
+def _source_hashes(root: Path, include_resmgr: bool = False) -> dict[str, str]:
     names = (*FIXED_SOURCES, *PROBE_SOURCES, *NATIVE_SOURCES, *CONTRACT_SOURCES)
+    if include_resmgr:
+        names += RESMGR_SOURCES
     return {name: _digest(root / name) for name in names}
 
 
@@ -114,14 +129,17 @@ def build(evidence: Evidence, config: dict[str, str]) -> int:
     if not inspection.passed:
         print(f"BLOCKED: {inspection.detail}")
         return 3
+    resmgr = os.environ.get(RESMGR_ENV) == "1"
     try:
-        src = _source_hashes(root)
+        src = _source_hashes(root, resmgr)
     except OSError:
         print("FAIL: one or more required build inputs are missing or unreadable.")
         return 2
     driver, mode = ("q++.exe", "") if (sdk / BIN / "q++.exe").is_file() else ("qcc.exe", "-lang-c++")
     env = sdk_env(sdk, script)
     env.update(RL_BUILD_DIR=out.relative_to(root).as_posix(), RL_CXX_DRIVER=driver, RL_CXX_MODE=mode)
+    if resmgr:
+        env["MAKEFILES"] = RESMGR_MAKEFILE
     result = evidence.run("E04", "sdk-cross-build", cmd_action("build"), cwd=root, env=env, timeout=120,
                           command=["cmd.exe", "/d", "/v:off", "/c", "scripts/qnx-env.cmd", "build"])
     print(f"SDK build exit={result.code}; evidence={result.path}")
@@ -141,6 +159,14 @@ def build(evidence: Evidence, config: dict[str, str]) -> int:
             print(f"FAIL: not a verified QNX x86_64 ELF: {name}; evidence={result.path}")
             return 2
         paths.append(result.path)
+    if resmgr:
+        result = evidence.run("E04", f"readelf-{RESMGR_ELF}",
+                              [str(sdk / BIN / "ntox86_64-readelf.exe"), "-h", "-l", str(out / RESMGR_ELF)],
+                              cwd=root, command=["ntox86_64-readelf.exe", "-h", "-l", f"<build-dir>/{RESMGR_ELF}"])
+        if result.code != 0 or not _elf_is_qnx_x86_64(result.stdout):
+            print(f"FAIL: not a verified QNX x86_64 ELF: {RESMGR_ELF}; evidence={result.path}")
+            return 2
+        paths.append(result.path)
     shutil.copyfile(root / CAPABILITIES, out / "capabilities.sh")
     try:
         (out / CONTRACT_DATA).write_bytes(_contract_data(root / CONTRACT_FIXTURE))
@@ -148,7 +174,7 @@ def build(evidence: Evidence, config: dict[str, str]) -> int:
         print("FAIL: contract fixture is missing, oversized, or not normalized UTF-8.")
         return 2
     try:
-        current = _source_hashes(root)
+        current = _source_hashes(root, resmgr)
     except OSError:
         print("FAIL: one or more build inputs changed during the build.")
         return 2
@@ -162,9 +188,15 @@ def build(evidence: Evidence, config: dict[str, str]) -> int:
         "source_revision": rev.stdout.strip() if rev.code == 0 else "UNBORN" if rev.code == 128 else None,
         "sources": src, "files": {name: _digest(out / name) for name in ARTIFACTS}, "evidence": paths,
     }
+    if resmgr:
+        manifest["optional_files"] = {RESMGR_ELF: _digest(out / RESMGR_ELF)}
     write_json(out / "manifest.json", manifest)
     write_json(base / "latest.json", manifest)
     hashes = "\n".join(f"{name} sha256={value}" for name, value in manifest["files"].items())
+    if resmgr:
+        hashes += "\n" + "\n".join(
+            f"optional {name} sha256={value}" for name, value in manifest["optional_files"].items()
+        )
     print(f"PASS: verified QNX build {build_id}\n{hashes}")
     return 0
 
@@ -178,11 +210,20 @@ def load_build(evidence: Evidence) -> dict:
         identifier = manifest["build_id"]
         if not isinstance(identifier, str) or not BUILD_ID.fullmatch(identifier) or identifier != attempted:
             raise UnverifiedBuild("Latest build attempt has no verified manifest.")
-        if manifest["variant"] != VARIANT or manifest["sources"] != _source_hashes(evidence.root):
+        optional = manifest.get("optional_files", {})
+        if not isinstance(optional, dict) or any(
+            name != RESMGR_ELF or not isinstance(value, str) for name, value in optional.items()
+        ):
+            raise UnverifiedBuild("Optional build artifact list is invalid.")
+        if manifest["variant"] != VARIANT or manifest["sources"] != _source_hashes(
+            evidence.root, bool(optional)
+        ):
             raise UnverifiedBuild("Build inputs changed after the verified build.")
         expected = {name: _digest(base / identifier / name) for name in ARTIFACTS}
         if manifest["files"] != expected:
             raise UnverifiedBuild("One or more QNX artifacts do not match the verified build.")
+        if optional and optional != {RESMGR_ELF: _digest(base / identifier / RESMGR_ELF)}:
+            raise UnverifiedBuild("The optional QNX artifact does not match the verified build.")
     except (OSError, KeyError, TypeError, UnicodeError, json.JSONDecodeError) as exc:
         raise UnverifiedBuild("Build manifest or required build input/output is missing or invalid.") from exc
     return manifest
