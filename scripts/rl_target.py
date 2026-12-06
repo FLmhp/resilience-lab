@@ -80,6 +80,22 @@ T04_EXPERIMENT = Path("experiments/fusion-crash.yaml")
 T04_DELAY_PROTECTED_HASH = "23fb1fc9771562ab6b7ae89f26922f6b397f9dfb072e13790b2b830225de525c"
 T04_DELAY_EXPERIMENT = Path("experiments/fusion-delay.yaml")
 T04_RUNS = Path("artifacts/runs")
+# P1 bounded-fault integration cases.  They reuse the T04 supervisor marker,
+# event-download and verify_run path; only the preset/experiment differ.
+T12_CPU_PROTECTED_CASE = "t12-cpu-load-protected"
+T12_CPU_UNPROTECTED_CASE = "t12-cpu-load-unprotected"
+T12_SENSOR_PROTECTED_CASE = "t12-sensor-fault-protected"
+T12_SENSOR_UNPROTECTED_CASE = "t12-sensor-fault-unprotected"
+T12_CASES = (
+    T12_CPU_PROTECTED_CASE,
+    T12_CPU_UNPROTECTED_CASE,
+    T12_SENSOR_PROTECTED_CASE,
+    T12_SENSOR_UNPROTECTED_CASE,
+)
+T12_CPU_HASH = "4017693101e6f3e5f2da239f674f29a8df4a9b02272c79d9200d3d4859a14a4c"
+T12_CPU_EXPERIMENT = Path("experiments/cpu-load.yaml")
+T12_SENSOR_HASH = "1fed6fb7b9074d6f779e84f728fbf2b6bd570668c6bff31baccb1570d6ec0acd"
+T12_SENSOR_EXPERIMENT = Path("experiments/sensor-fault.yaml")
 T06_CASE = "t06-gateway"
 T06_GATEWAY = "rl-gateway"
 T06_GATEWAY_PORT = 8765
@@ -4450,7 +4466,9 @@ def integration(
         case: Fixed integration case name; ``t02-baseline``, ``t02-watchdog``,
             ``t03-contract``, ``t04-crash-protected``,
             ``t04-crash-unprotected``, ``t04-delay-protected``,
-            ``t04-delay-unprotected``, or ``t06-gateway``.
+            ``t04-delay-unprotected``, ``t12-cpu-load-protected``,
+            ``t12-cpu-load-unprotected``, ``t12-sensor-fault-protected``,
+            ``t12-sensor-fault-unprotected``, or ``t06-gateway``.
 
     Returns:
         ``0`` on success, ``2`` on a verification failure, ``3`` when blocked,
@@ -4498,6 +4516,46 @@ def integration(
             "fusion-delay",
             T04_DELAY_EXPERIMENT,
             T04_DELAY_PROTECTED_HASH,
+            "unprotected",
+        ),
+        T12_CPU_PROTECTED_CASE: lambda evidence, config, manifest, summary: _run_t04(
+            evidence,
+            config,
+            manifest,
+            summary,
+            "cpu-load",
+            T12_CPU_EXPERIMENT,
+            T12_CPU_HASH,
+            "protected",
+        ),
+        T12_CPU_UNPROTECTED_CASE: lambda evidence, config, manifest, summary: _run_t04(
+            evidence,
+            config,
+            manifest,
+            summary,
+            "cpu-load",
+            T12_CPU_EXPERIMENT,
+            T12_CPU_HASH,
+            "unprotected",
+        ),
+        T12_SENSOR_PROTECTED_CASE: lambda evidence, config, manifest, summary: _run_t04(
+            evidence,
+            config,
+            manifest,
+            summary,
+            "sensor-fault",
+            T12_SENSOR_EXPERIMENT,
+            T12_SENSOR_HASH,
+            "protected",
+        ),
+        T12_SENSOR_UNPROTECTED_CASE: lambda evidence, config, manifest, summary: _run_t04(
+            evidence,
+            config,
+            manifest,
+            summary,
+            "sensor-fault",
+            T12_SENSOR_EXPERIMENT,
+            T12_SENSOR_HASH,
             "unprotected",
         ),
         T06_CASE: _run_t06,

@@ -71,6 +71,9 @@ SCENARIO_FILES: Mapping[str, str] = {
     "baseline": "baseline.yaml",
     "fusion-crash": "fusion-crash.yaml",
     "fusion-delay": "fusion-delay.yaml",
+    # P1 bounded fault scenarios (additive; default experiment set unchanged).
+    "cpu-load": "cpu-load.yaml",
+    "sensor-fault": "sensor-fault.yaml",
 }
 
 
@@ -694,12 +697,25 @@ def _event_sequence_gap(events: Iterable[c.Event]) -> str | None:
 
 
 def _report_metrics(report: c.Report) -> dict[str, Any]:
-    return {
+    metrics = {
         "control.deadline_miss_rate": decimal_text(report.metrics.deadline_miss_rate),
         "control.valid_output_rate": decimal_text(report.metrics.valid_output_rate),
         "recovery.duration_ms": decimal_text(report.metrics.recovery_duration_ms),
         "telemetry.required_dropped": report.metrics.required_dropped,
     }
+    # P1 additive: expose the asserted latency/jitter/degraded/load actuals
+    # without changing the frozen Report.metrics model.
+    for name in (
+        "control.latency_p95_us",
+        "control.jitter_p99_us",
+        "control.degraded_rate",
+        "load.measured_percent",
+    ):
+        for assertion in report.assertions:
+            if assertion.metric.value == name and assertion.actual is not None:
+                metrics[name] = decimal_text(assertion.actual)
+                break
+    return metrics
 
 
 # ---------------------------------------------------------------------------

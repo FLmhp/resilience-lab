@@ -12,7 +12,14 @@ from rl_evidence import Evidence, write_json
 from rl_sdk import BIN, VARIANT, cmd_action, inspect_sdk, sdk_env
 
 PROBE_ELFS = ("hello_qnx", "cpp17_probe", "ipc_probe", "timing_probe", "priority_probe")
-SERVICE_ELFS = ("rl-sensor", "rl-fusion", "rl-control", "rl-supervisor", "rl-gateway")
+SERVICE_ELFS = (
+    "rl-sensor",
+    "rl-fusion",
+    "rl-control",
+    "rl-supervisor",
+    "rl-gateway",
+    "rl-cpuload",
+)
 CONTRACT_ELF = "rl-contract-check"
 ELFS = (*PROBE_ELFS, *SERVICE_ELFS, CONTRACT_ELF)
 CAPABILITIES = "scripts/target/capabilities.sh"
@@ -26,11 +33,13 @@ PROBE_SOURCES = tuple(
 )
 NATIVE_SOURCES = (
     "target/common/baseline.hpp",
+    "target/common/extended.hpp",
     "target/common/ipc.hpp",
     "target/common/telemetry.hpp",
     "target/common/timing.hpp",
     "target/workloads/fallback.hpp",
     "target/workloads/workload_common.hpp",
+    "target/workloads/cpuload.cpp",
     "target/workloads/sensor.cpp",
     "target/workloads/fusion.cpp",
     "target/workloads/control.cpp",

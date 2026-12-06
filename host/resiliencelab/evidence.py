@@ -7,8 +7,13 @@ sequence number, a source-summary mismatch, a dropped-telemetry counter, or an
 ambiguous restart makes the run ``INVALID``.  Behavioural violations on an
 intact log make it ``FAIL``.
 
-Two fault kinds are supported: ``process_crash`` (generation change and
-restart) and ``ipc_delay`` (bounded REPLY-phase timeout without a restart).
+Four fault kinds are supported: ``process_crash`` (generation change and
+restart), ``ipc_delay`` (bounded REPLY-phase timeout without a restart),
+``cpu_load`` (bounded registered CPU duty) and ``sensor_fault`` (bounded
+virtual-sensor stale/invalid/anomaly/delayed program).  P1 assertions are
+classified per FIX-009: protected targets are required, v1 unprotected
+comparisons are advisory, and P1 unprotected comparisons are expected
+negative controls.
 
 Usage:
     >>> evidence = verify_run(raw_bytes, "experiments/fusion-crash.yaml", "protected")
@@ -29,6 +34,7 @@ from typing import Any, Mapping
 from pydantic import ValidationError
 
 from . import contracts as c
+from . import metrics as metrics_module
 
 MAX_EVIDENCE_BYTES = 50 * 1024 * 1024
 IPC_LATENCY_MARGIN_US = 5_000
@@ -81,6 +87,7 @@ class AssertionResult:
     actual: str | None
     status: str
     advisory: bool = False
+    classification: str = ""
 
 
 @dataclass(frozen=True)
@@ -127,6 +134,8 @@ class RunEvidence:
                     "actual": result.actual,
                     "status": result.status,
                     "advisory": result.advisory,
+                    "classification": result.classification
+                    or ("advisory" if result.advisory else "required"),
                 }
                 for result in self.assertions
             ],
@@ -162,7 +171,8 @@ def _resolve_experiment(
                 f"experiment mode {experiment.run.mode.value} does not match {mode.value}"
             )
     if experiment.fault is not None and not isinstance(
-        experiment.fault, (c.CrashFault, c.DelayFault)
+        experiment.fault,
+        (c.CrashFault, c.DelayFault, c.CpuLoadFault, c.SensorFault),
     ):
         raise _ExperimentError("experiment has no supported fault")
     return experiment
@@ -1740,6 +1750,352 @@ class _Verifier:
                 "control never resumed NORMAL output after the window",
             )
 
+    # -- P1 bounded CPU-load / virtual-sensor chains ----------------------
+
+    _SENSOR_MODE_REASON = {
+        c.SensorFaultMode.STALE_TIMESTAMP: "stale_timestamp",
+        c.SensorFaultMode.INVALID_STATUS: "invalid_status",
+        c.SensorFaultMode.BOUNDED_VALUE_ANOMALY: "value_anomaly",
+        c.SensorFaultMode.DELAYED_UPDATE: "delayed_update",
+    }
+
+    def _p1_fault(self) -> None:
+        """Check the frozen P1 fault identity, schedule and bounded clear."""
+        fault = self.experiment.fault
+        assert isinstance(fault, (c.CpuLoadFault, c.SensorFault))
+        cpu = isinstance(fault, c.CpuLoadFault)
+        target = "cpuload" if cpu else "sensor"
+        expected_type = c.FaultType.CPU_LOAD if cpu else c.FaultType.SENSOR_FAULT
+        producer = c.SourceId.CPULOAD if cpu else c.SourceId.SENSOR
+        requested = self.by_kind["FAULT_REQUESTED"]
+        applied = self.by_kind["FAULT_APPLIED"]
+        cleared = self.by_kind["FAULT_CLEARED"]
+        self.fault_us = None
+        self.fault_clear_us = None
+        if len(requested) != 1 or len(applied) != 1 or len(cleared) != 1:
+            self._invalid(
+                "FAULT_EVENT_COUNT",
+                f"FAULT_REQUESTED={len(requested)} "
+                f"FAULT_APPLIED={len(applied)} FAULT_CLEARED={len(cleared)}",
+            )
+            return
+        if requested[0].source_id is not c.SourceId.SUPERVISOR:
+            self._invalid("FAULT_SOURCE", "FAULT_REQUESTED must come from supervisor")
+        requested_data = requested[0].data
+        if (
+            requested_data.fault_id != fault.id
+            or requested_data.type is not expected_type
+            or requested_data.target != target
+        ):
+            self._invalid(
+                "FAULT_MISMATCH", "FAULT_REQUESTED identity differs from the experiment"
+            )
+        for event in applied:
+            if event.source_id is not producer:
+                self._invalid(
+                    "FAULT_SOURCE",
+                    f"FAULT_APPLIED must come from {producer.value}",
+                )
+            data = event.data
+            if (
+                data.fault_id != fault.id
+                or data.type is not expected_type
+                or data.target != target
+            ):
+                self._invalid(
+                    "FAULT_MISMATCH", "FAULT_APPLIED identity differs from the experiment"
+                )
+        for event in cleared:
+            if event.source_id is not producer:
+                self._invalid(
+                    "FAULT_SOURCE",
+                    f"FAULT_CLEARED must come from {producer.value}",
+                )
+            data = event.data
+            if (
+                data.fault_id != fault.id
+                or data.type is not expected_type
+                or data.target != target
+            ):
+                self._invalid(
+                    "FAULT_MISMATCH", "FAULT_CLEARED identity differs from the experiment"
+                )
+        scheduled = self.start_us + fault.at_ms * 1000
+        applied_us = applied[0].data.actual_time_us
+        self.fault_us = applied_us
+        if applied_us < scheduled or applied_us > scheduled + 1_000_000:
+            self._invalid(
+                "FAULT_TIMING",
+                f"FAULT_APPLIED is {applied_us - scheduled} us from the schedule",
+            )
+        window_start = self.start_us + self.experiment.run.warmup_ms * 1000
+        window_end = self.start_us + self.experiment.run.duration_ms * 1000
+        if not window_start <= applied_us < window_end:
+            self._invalid("FAULT_TIMING", "FAULT_APPLIED is outside the analysis window")
+        clear_us = cleared[0].mono_us
+        self.fault_clear_us = clear_us
+        if clear_us < applied_us:
+            self._invalid("FAULT_CLEAR_TIMING", "FAULT_CLEARED precedes FAULT_APPLIED")
+            return
+        duration_us = fault.duration_ms * 1000
+        tolerance_us = max(DELAY_WINDOW_MARGIN_US, duration_us // 10)
+        if abs((clear_us - applied_us) - duration_us) > tolerance_us:
+            self._invalid(
+                "FAULT_CLEAR_TIMING",
+                f"bounded duration {clear_us - applied_us} us differs from "
+                f"{duration_us} us",
+            )
+
+    def _p1_processes(self) -> None:
+        """Require one healthy generation and no restart/recovery machinery."""
+        self._cleanup()
+        services = [c.Service.SENSOR, c.Service.FUSION, c.Service.CONTROL]
+        if isinstance(self.experiment.fault, c.CpuLoadFault):
+            services.append(c.Service.CPULOAD)
+        for service in services:
+            starts = [
+                event
+                for event in self.by_kind["PROCESS_STARTED"]
+                if event.data.service is service
+            ]
+            exits = [
+                event
+                for event in self.by_kind["PROCESS_EXITED"]
+                if event.data.service is service
+            ]
+            if len(starts) != 1 or len(exits) != 1:
+                self._invalid(
+                    "PROCESS_GENERATION_COUNT",
+                    f"{service.value} starts={len(starts)} exits={len(exits)}",
+                )
+                continue
+            if starts[0].data.generation != 1 or exits[0].data.generation != 1:
+                self._invalid(
+                    "PROCESS_GENERATION_COUNT",
+                    f"{service.value} is not generation 1",
+                )
+            if exits[0].data.exit_status != 0:
+                self._fail(
+                    "UNEXPECTED_PROCESS_EXIT",
+                    f"{service.value} exited with status {exits[0].data.exit_status}",
+                )
+        if any(
+            self.by_kind[kind]
+            for kind in ("RECOVERY_STARTED", "RECOVERY_STABLE", "RECOVERY_FAILED")
+        ):
+            self._invalid(
+                "UNEXPECTED_RECOVERY", "restart/recovery events in a bounded P1 run"
+            )
+
+    def _p1_cpu_load(self) -> None:
+        fault = self.experiment.fault
+        assert isinstance(fault, c.CpuLoadFault)
+        samples = [
+            event
+            for event in self.by_kind["CPU_LOAD"]
+            if event.source_id is c.SourceId.CPULOAD
+        ]
+        if not samples:
+            self._invalid("MISSING_LOAD_MEASUREMENT", "no CPU_LOAD telemetry sample")
+            return
+        last = max(samples, key=lambda event: (event.mono_us, event.seq))
+        data = last.data
+        if data.intensity_percent != fault.intensity_percent:
+            self._invalid(
+                "LOAD_INTENSITY_MISMATCH",
+                f"measured intensity {data.intensity_percent} != "
+                f"{fault.intensity_percent}",
+            )
+        expected = Decimal(fault.intensity_percent)
+        if abs(data.measured_percent - expected) > Decimal(20):
+            self._fail(
+                "LOAD_DUTY_OUT_OF_BOUND",
+                f"measured {data.measured_percent} percent for a "
+                f"{fault.intensity_percent} percent request",
+            )
+
+    def _p1_sensor(self) -> None:
+        fault = self.experiment.fault
+        assert isinstance(fault, c.SensorFault)
+        assert self.fault_us is not None and self.fault_clear_us is not None
+        states = [
+            event
+            for event in self.by_kind["SENSOR_FAULT"]
+            if event.source_id is c.SourceId.SENSOR
+        ]
+        ordered: list[c.SensorFaultMode] = []
+        for event in sorted(states, key=lambda item: item.mono_us):
+            mode = event.data.mode
+            if event.data.active and mode not in ordered:
+                ordered.append(mode)
+        if ordered != list(fault.modes):
+            self._invalid(
+                "SENSOR_MODE_SEQUENCE",
+                f"observed {[mode.value for mode in ordered]} "
+                f"expected {[mode.value for mode in fault.modes]}",
+            )
+        for event in states:
+            if event.data.active:
+                expected_reason = self._SENSOR_MODE_REASON[event.data.mode]
+                if event.data.reason != expected_reason:
+                    self._invalid(
+                        "SENSOR_MODE_REASON",
+                        f"{event.data.mode.value} reason is "
+                        f"{event.data.reason!r}, expected {expected_reason!r}",
+                    )
+                if not self.fault_us <= event.mono_us <= self.fault_clear_us:
+                    self._invalid(
+                        "SENSOR_STATE_TIMING",
+                        "active sensor fault state is outside the fault window",
+                    )
+        recovered = [
+            event
+            for event in states
+            if not event.data.active
+            and event.mono_us >= self.fault_clear_us
+            and event.data.reason == "recovered_valid"
+        ]
+        if not recovered:
+            self._invalid(
+                "SENSOR_NO_RECOVERY_STATE",
+                "no inactive recovered_valid SENSOR_FAULT transition",
+            )
+        active_cycles = [
+            cycle
+            for cycle in self.by_kind["CONTROL_CYCLE"]
+            if self.fault_us <= cycle.data.release_us < self.fault_clear_us
+        ]
+        if not active_cycles:
+            self._invalid("SENSOR_NO_CYCLES", "no control cycles in the fault window")
+            return
+        if self.mode is c.Mode.PROTECTED:
+            enters = [
+                event
+                for event in self.by_kind["FALLBACK_ENTER"]
+                if event.source_id is c.SourceId.CONTROL
+                and event.mono_us >= self.fault_us
+            ]
+            expected_reason = self._SENSOR_MODE_REASON[fault.modes[0]]
+            if not enters:
+                self._fail(
+                    "MISSING_FALLBACK_ENTER",
+                    "protected sensor fault never entered the fallback policy",
+                )
+            elif enters[0].data.reason != expected_reason:
+                self._invalid(
+                    "FALLBACK_REASON",
+                    f"first fallback reason {enters[0].data.reason!r} "
+                    f"expected {expected_reason!r}",
+                )
+            degraded = [
+                cycle
+                for cycle in active_cycles
+                if cycle.data.output_mode is c.OutputMode.DEGRADED
+                and cycle.data.output_valid
+            ]
+            if not degraded:
+                self._fail(
+                    "MISSING_DEGRADED_OUTPUT",
+                    "no DEGRADED valid control cycle inside the sensor fault",
+                )
+            exits = [
+                event
+                for event in self.by_kind["FALLBACK_EXIT"]
+                if event.source_id is c.SourceId.CONTROL
+                and event.mono_us >= self.fault_clear_us
+            ]
+            if not exits:
+                self._fail(
+                    "MISSING_FALLBACK_EXIT",
+                    "protected sensor fault did not leave fallback",
+                )
+        else:
+            if any(
+                self.by_kind[kind] for kind in ("FALLBACK_ENTER", "FALLBACK_EXIT")
+            ):
+                self._fail(
+                    "UNEXPECTED_FALLBACK", "unprotected run entered fallback"
+                )
+            unavailable = [
+                cycle
+                for cycle in active_cycles
+                if not cycle.data.output_valid
+                and cycle.data.output_mode is c.OutputMode.UNAVAILABLE
+            ]
+            if not unavailable:
+                self._fail(
+                    "MISSING_UNAVAILABLE_OUTPUT",
+                    "unprotected run did not expose the sensor fault",
+                )
+        resumed = [
+            cycle
+            for cycle in self.by_kind["CONTROL_CYCLE"]
+            if cycle.data.release_us >= self.fault_clear_us
+            and cycle.data.output_valid
+            and cycle.data.output_mode is c.OutputMode.NORMAL
+        ]
+        if not resumed:
+            self._fail(
+                "MISSING_RESUMED_OUTPUT",
+                "control never resumed NORMAL output after the sensor fault",
+            )
+
+    def p1_chain(self) -> None:
+        """Verify one bounded P1 CPU-load or virtual-sensor run."""
+        fault = self.experiment.fault
+        assert isinstance(fault, (c.CpuLoadFault, c.SensorFault))
+        self._p1_fault()
+        self._p1_processes()
+        if isinstance(fault, c.CpuLoadFault):
+            self._p1_cpu_load()
+        else:
+            if self.fault_us is not None and self.fault_clear_us is not None:
+                self._p1_sensor()
+
+        try:
+            computed = metrics_module.compute_metrics(self.events, self.experiment)
+        except metrics_module.MetricsError as exc:
+            self._invalid("METRICS_ERROR", str(exc))
+            return
+        for reason in computed.invalid_reasons:
+            self._invalid("METRICS_INVALID", reason)
+        for reason in computed.failure_reasons:
+            self._fail("METRICS_FAILURE", reason)
+
+        classification = metrics_module.assertion_class(self.experiment)
+        outcomes = metrics_module.evaluate_assertions(computed, self.experiment)
+        results: list[AssertionResult] = []
+        for outcome in outcomes:
+            results.append(
+                AssertionResult(
+                    metric=outcome.metric.value,
+                    op=outcome.op.value,
+                    expected=_decimal_text(outcome.expected) or "0",
+                    actual=_decimal_text(outcome.actual),
+                    status=outcome.status.value,
+                    advisory=classification is not c.AssertionClass.REQUIRED,
+                    classification=classification.value,
+                )
+            )
+            if outcome.status is c.AssertionStatus.INVALID:
+                self._invalid(
+                    "ASSERTION_INVALID",
+                    f"{outcome.metric.value} cannot be computed",
+                )
+            elif (
+                outcome.status is c.AssertionStatus.FAIL
+                and classification is c.AssertionClass.REQUIRED
+            ):
+                self._fail(
+                    "ASSERTION_FAILED",
+                    outcome.reason
+                    or f"{outcome.metric.value} breached its required target",
+                )
+        self.assertions = tuple(results)
+        self.metrics = {
+            metric.value: computed.value_for(metric) for metric in c.Metric
+        }
+
     # -- metrics and assertions ------------------------------------------
 
     def evaluate(self) -> None:
@@ -1889,11 +2245,14 @@ def verify_run(
         verifier._cycles()
         fault = experiment.fault
         delay = isinstance(fault, c.DelayFault)
+        p1 = isinstance(fault, (c.CpuLoadFault, c.SensorFault))
         exhaust = (
             isinstance(fault, c.CrashFault)
             and experiment.name == "fusion-restart-exhaust"
         )
-        if fault is None:
+        if p1:
+            verifier.p1_chain()
+        elif fault is None:
             verifier.baseline_chain()
         elif exhaust:
             verifier.restart_exhaust_chain()
@@ -1907,7 +2266,7 @@ def verify_run(
                 verifier.unprotected_delay_chain()
             else:
                 verifier.unprotected_chain()
-        if not verifier.invalid:
+        if not p1 and not verifier.invalid:
             verifier.evaluate()
     return verifier.result()
 

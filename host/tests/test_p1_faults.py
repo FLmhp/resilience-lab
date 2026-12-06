@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 
 from resiliencelab import contracts as c
+from resiliencelab.evidence import verify_run
 from resiliencelab.metrics import (
     assertion_class,
     compute_metrics,
@@ -224,6 +225,39 @@ class _Builder:
             for document in self.documents
         ]
 
+    def raw(self) -> bytes:
+        return (
+            "\n".join(
+                json.dumps(document, separators=(",", ":"))
+                for document in self.documents
+            )
+            + "\n"
+        ).encode("utf-8")
+
+    def summary(self, source: str, generation: int, mono_us: int) -> dict[str, Any]:
+        sequence = self._sequences[source] + 1
+        self.add(
+            source,
+            generation,
+            mono_us,
+            "SOURCE_SUMMARY",
+            {
+                "first_seq": 1,
+                "last_seq": sequence,
+                "produced": sequence - 1,
+                "dropped": 0,
+                "generation": generation,
+            },
+        )
+        return {
+            "source_id": source,
+            "first_seq": 1,
+            "last_seq": sequence,
+            "produced": sequence - 1,
+            "dropped": 0,
+            "generation": generation,
+        }
+
 
 def _start(builder: _Builder, experiment: c.Experiment) -> None:
     run = experiment.run
@@ -256,29 +290,36 @@ def _cycles(
     degraded_range: tuple[int, int] | None = None,
 ) -> None:
     run = experiment.run
+    unprotected = run.mode is c.Mode.UNPROTECTED
     for index in range(run.duration_ms * 1000 // run.period_us):
         release = START_US + index * run.period_us
         degraded = degraded_range is not None and degraded_range[0] <= index < degraded_range[1]
-        builder.add(
-            "control",
-            1,
-            release + 1000,
-            "CONTROL_CYCLE",
-            {
-                "cycle_index": index,
-                "release_us": release,
-                "start_us": release + 500,
-                "finish_us": release + 1000,
-                "deadline_us": release + run.deadline_us,
-                "output_mode": "DEGRADED" if degraded else "NORMAL",
-                "output_valid": True,
-                "sample_age_us": 400,
-                "speed_mm_s": 0 if degraded else 8000,
-            },
-        )
+        if degraded and unprotected:
+            mode, valid, speed, age = "UNAVAILABLE", False, 0, None
+        elif degraded:
+            mode, valid, speed, age = "DEGRADED", True, 0, 400
+        else:
+            mode, valid, speed, age = "NORMAL", True, 8000, 400
+        data: dict[str, Any] = {
+            "cycle_index": index,
+            "release_us": release,
+            "start_us": release + 500,
+            "finish_us": release + 1000,
+            "deadline_us": release + run.deadline_us,
+            "output_mode": mode,
+            "output_valid": valid,
+            "speed_mm_s": speed,
+        }
+        if age is not None:
+            data["sample_age_us"] = age
+        builder.add("control", 1, release + 1000, "CONTROL_CYCLE", data)
 
 
-def _end(builder: _Builder, experiment: c.Experiment) -> None:
+def _end(
+    builder: _Builder,
+    experiment: c.Experiment,
+    summaries: list[dict[str, Any]] | None = None,
+) -> None:
     duration_us = experiment.run.duration_ms * 1000
     builder.add(
         "supervisor",
@@ -290,7 +331,9 @@ def _end(builder: _Builder, experiment: c.Experiment) -> None:
             "end_us": START_US + duration_us + 50_000,
             "cleanup_ok": True,
             "expected_cycles": duration_us // experiment.run.period_us,
-            "source_summaries": [
+            "source_summaries": summaries
+            if summaries is not None
+            else [
                 {
                     "source_id": "control",
                     "first_seq": 1,
@@ -312,9 +355,71 @@ def _end(builder: _Builder, experiment: c.Experiment) -> None:
     )
 
 
-def cpu_load_events(experiment: c.Experiment) -> list[c.Event]:
+def _evidence_end(
+    builder: _Builder, experiment: c.Experiment, services: tuple[str, ...]
+) -> None:
+    """Close an evidence-grade stream with lifecycle, cleanup and summaries."""
+    end_us = START_US + experiment.run.duration_ms * 1000 + 50_000
+    for index, service in enumerate(services):
+        builder.add(
+            "supervisor",
+            1,
+            end_us - 3_000 + index,
+            "PROCESS_EXITED",
+            {"service": service, "generation": 1, "pid": 1_000 + index, "exit_status": 0},
+        )
+    builder.add(
+        "supervisor",
+        1,
+        end_us - 2_000,
+        "CLEANUP_RESULT",
+        {"remaining_workloads": 0, "active_faults": 0, "status": "OK"},
+    )
+    sources = [source for source in builder._sequences if source != "supervisor"]
+    summaries = [
+        builder.summary(source, 1, end_us - 1_000) for source in sources
+    ]
+    summaries.append(builder.summary("supervisor", 1, end_us - 500))
+    _end(builder, experiment, summaries)
+
+
+def _process_started(builder: _Builder, services: tuple[str, ...]) -> None:
+    for index, service in enumerate(services):
+        builder.add(
+            "supervisor",
+            1,
+            START_US + 100 + index,
+            "PROCESS_STARTED",
+            {"service": service, "generation": 1, "pid": 1_000 + index},
+        )
+
+
+def _fault_requested(builder: _Builder, experiment: c.Experiment) -> None:
+    fault = experiment.fault
+    assert isinstance(fault, (c.CpuLoadFault, c.SensorFault))
+    builder.add(
+        "supervisor",
+        1,
+        START_US + 300,
+        "FAULT_REQUESTED",
+        {
+            "fault_id": fault.id,
+            "type": fault.type,
+            "target": fault.target,
+            "reason": "fault_scheduled",
+        },
+        severity="INFO",
+    )
+
+
+def cpu_load_builder(
+    experiment: c.Experiment, *, evidence: bool = False
+) -> _Builder:
     builder = _Builder()
     _start(builder, experiment)
+    if evidence:
+        _process_started(builder, ("sensor", "fusion", "control", "cpuload"))
+        _fault_requested(builder, experiment)
     builder.add(
         "cpuload",
         1,
@@ -357,13 +462,27 @@ def cpu_load_events(experiment: c.Experiment) -> list[c.Event]:
         severity="WARN",
     )
     _cycles(builder, experiment)
-    _end(builder, experiment)
-    return builder.parsed()
+    if evidence:
+        _evidence_end(
+            builder, experiment, ("sensor", "fusion", "control", "cpuload")
+        )
+    else:
+        _end(builder, experiment)
+    return builder
 
 
-def sensor_fault_events(experiment: c.Experiment) -> list[c.Event]:
+def cpu_load_events(experiment: c.Experiment) -> list[c.Event]:
+    return cpu_load_builder(experiment).parsed()
+
+
+def sensor_fault_builder(
+    experiment: c.Experiment, *, evidence: bool = False
+) -> _Builder:
     builder = _Builder()
     _start(builder, experiment)
+    if evidence:
+        _process_started(builder, ("sensor", "fusion", "control"))
+        _fault_requested(builder, experiment)
     builder.add(
         "sensor",
         1,
@@ -378,12 +497,12 @@ def sensor_fault_events(experiment: c.Experiment) -> list[c.Event]:
         },
         severity="WARN",
     )
-    for offset, mode in enumerate(
+    for offset, (mode, reason) in enumerate(
         (
-            "stale_timestamp",
-            "invalid_status",
-            "bounded_value_anomaly",
-            "delayed_update",
+            ("stale_timestamp", "stale_timestamp"),
+            ("invalid_status", "invalid_status"),
+            ("bounded_value_anomaly", "value_anomaly"),
+            ("delayed_update", "delayed_update"),
         )
     ):
         builder.add(
@@ -395,7 +514,7 @@ def sensor_fault_events(experiment: c.Experiment) -> list[c.Event]:
                 "mode": mode,
                 "active": True,
                 "cycle_index": 20 + offset * 5,
-                "reason": mode,
+                "reason": reason,
             },
             severity="WARN",
         )
@@ -425,9 +544,33 @@ def sensor_fault_events(experiment: c.Experiment) -> list[c.Event]:
         },
         severity="WARN",
     )
+    if evidence and experiment.run.mode is c.Mode.PROTECTED:
+        builder.add(
+            "control",
+            1,
+            START_US + 200_500,
+            "FALLBACK_ENTER",
+            {"reason": "stale_timestamp", "service": "control", "cycle_index": 20},
+            severity="WARN",
+        )
+        builder.add(
+            "control",
+            1,
+            START_US + 400_500,
+            "FALLBACK_EXIT",
+            {"reason": "recovered", "service": "control", "cycle_index": 40},
+            severity="INFO",
+        )
     _cycles(builder, experiment, degraded_range=(20, 40))
-    _end(builder, experiment)
-    return builder.parsed()
+    if evidence:
+        _evidence_end(builder, experiment, ("sensor", "fusion", "control"))
+    else:
+        _end(builder, experiment)
+    return builder
+
+
+def sensor_fault_events(experiment: c.Experiment) -> list[c.Event]:
+    return sensor_fault_builder(experiment).parsed()
 
 
 # ---------------------------------------------------------------------------
@@ -469,6 +612,168 @@ def test_existing_v1_experiments_keep_frozen_hashes() -> None:
         experiment = load_yaml(relative)
         assert experiment.run.mode.value == mode
         assert c.config_hash(experiment) == expected, relative
+
+
+def test_host_scenario_repository_exposes_p1_cases() -> None:
+    from resiliencelab import orchestrator
+
+    repository = orchestrator.ScenarioRepository(ROOT)
+    scenarios = {scenario.scenario_id: scenario for scenario in repository.list()}
+    assert {"cpu-load", "sensor-fault"} <= set(scenarios)
+    assert scenarios["cpu-load"].source_path == "experiments/cpu-load.yaml"
+    assert scenarios["sensor-fault"].source_path == "experiments/sensor-fault.yaml"
+    for scenario_id in ("cpu-load", "sensor-fault"):
+        selected = repository.resolve(scenario_id, c.Mode.UNPROTECTED)
+        assert selected.experiment.run.mode is c.Mode.UNPROTECTED
+        assert c.config_hash(selected.experiment) == c.config_hash(
+            c.unprotected_comparison(repository.get(scenario_id).experiment)
+        )
+
+
+def test_p1_evidence_cpu_protected_passes_as_required() -> None:
+    experiment = cpu_load_experiment()
+    evidence = verify_run(
+        cpu_load_builder(experiment, evidence=True).raw(),
+        experiment,
+        "protected",
+    )
+    assert evidence.verdict is c.Verdict.PASS, evidence.reasons
+    assert evidence.metrics["load.measured_percent"] == "50"
+    assert evidence.assertions
+    assert {item.classification for item in evidence.assertions} == {"required"}
+    assert all(not item.advisory for item in evidence.assertions)
+
+
+def test_p1_evidence_cpu_unprotected_is_expected_negative() -> None:
+    experiment = c.unprotected_comparison(cpu_load_experiment())
+    evidence = verify_run(
+        cpu_load_builder(experiment, evidence=True).raw(),
+        experiment,
+        "unprotected",
+    )
+    assert evidence.verdict is c.Verdict.PASS, evidence.reasons
+    assert {item.classification for item in evidence.assertions} == {
+        "expected_negative"
+    }
+    assert all(item.advisory for item in evidence.assertions)
+
+
+def test_p1_evidence_sensor_protected_passes_as_required() -> None:
+    experiment = sensor_fault_experiment()
+    evidence = verify_run(
+        sensor_fault_builder(experiment, evidence=True).raw(),
+        experiment,
+        "protected",
+    )
+    assert evidence.verdict is c.Verdict.PASS, evidence.reasons
+    assert evidence.metrics["control.degraded_rate"] == "0.2"
+    assert {item.classification for item in evidence.assertions} == {"required"}
+    statuses = {item.metric: item.status for item in evidence.assertions}
+    assert statuses["control.degraded_rate"] == "PASS"
+
+
+def test_p1_evidence_sensor_unprotected_failure_is_expected_negative() -> None:
+    experiment = c.unprotected_comparison(sensor_fault_experiment())
+    evidence = verify_run(
+        sensor_fault_builder(experiment, evidence=True).raw(),
+        experiment,
+        "unprotected",
+    )
+    assert evidence.verdict is c.Verdict.PASS, evidence.reasons
+    assert {item.classification for item in evidence.assertions} == {
+        "expected_negative"
+    }
+    # The degraded-rate target is a protected-only observation.
+    degraded = next(
+        item
+        for item in evidence.assertions
+        if item.metric == "control.degraded_rate"
+    )
+    assert degraded.status == "FAIL"
+    assert degraded.advisory
+
+
+def test_p1_report_and_evidence_verdicts_agree() -> None:
+    for builder, experiment in (
+        (cpu_load_builder, cpu_load_experiment()),
+        (sensor_fault_builder, sensor_fault_experiment()),
+    ):
+        protected_builder = builder(experiment, evidence=True)
+        protected_report = build_report(
+            protected_builder.parsed(), experiment
+        )
+        protected_evidence = verify_run(
+            protected_builder.raw(), experiment, "protected"
+        )
+        assert protected_report.verdict is protected_evidence.verdict
+
+        comparison = c.unprotected_comparison(experiment)
+        negative_builder = builder(comparison, evidence=True)
+        negative_report = build_report(negative_builder.parsed(), comparison)
+        negative_evidence = verify_run(
+            negative_builder.raw(), comparison, "unprotected"
+        )
+        assert negative_report.verdict is c.Verdict.PASS
+        assert negative_evidence.verdict is c.Verdict.PASS
+        assert all(
+            item.advisory for item in negative_evidence.assertions
+        )
+        assert all(
+            item.status is not c.AssertionStatus.FAIL
+            for item in negative_report.assertions
+            if item.metric is not c.Metric.CONTROL_DEGRADED_RATE
+        )
+
+
+def test_p1_evidence_required_deadline_breach_fails() -> None:
+    experiment = cpu_load_experiment()
+    builder = cpu_load_builder(experiment, evidence=True)
+    cycle = next(doc for doc in builder.documents if doc["kind"] == "CONTROL_CYCLE")
+    cycle["data"]["finish_us"] = cycle["data"]["deadline_us"] + 1
+    cycle["mono_us"] = cycle["data"]["finish_us"]
+    evidence = verify_run(builder.raw(), experiment, "protected")
+    assert evidence.verdict is c.Verdict.FAIL
+    assert any(reason.code == "ASSERTION_FAILED" for reason in evidence.reasons)
+
+
+def test_p1_evidence_missing_load_and_nonzero_exit_are_not_pass() -> None:
+    experiment = cpu_load_experiment()
+    builder = cpu_load_builder(experiment, evidence=True)
+    builder.documents = [
+        doc for doc in builder.documents if doc["kind"] != "CPU_LOAD"
+    ]
+    missing = verify_run(builder.raw(), experiment, "protected")
+    assert missing.verdict is c.Verdict.INVALID
+
+    builder = cpu_load_builder(experiment, evidence=True)
+    exited = next(
+        doc
+        for doc in builder.documents
+        if doc["kind"] == "PROCESS_EXITED"
+        and doc["data"]["service"] == "cpuload"
+    )
+    exited["data"]["exit_status"] = 7
+    dirty = verify_run(builder.raw(), experiment, "protected")
+    assert dirty.verdict is c.Verdict.FAIL
+    assert any(
+        reason.code == "UNEXPECTED_PROCESS_EXIT" for reason in dirty.reasons
+    )
+
+
+def test_p1_evidence_sensor_mode_gap_is_invalid() -> None:
+    experiment = sensor_fault_experiment()
+    builder = sensor_fault_builder(experiment, evidence=True)
+    builder.documents = [
+        doc
+        for doc in builder.documents
+        if not (
+            doc["kind"] == "SENSOR_FAULT"
+            and doc["data"]["mode"] == "invalid_status"
+            and doc["data"]["active"]
+        )
+    ]
+    evidence = verify_run(builder.raw(), experiment, "protected")
+    assert evidence.verdict is c.Verdict.INVALID
 
 
 def test_p1_fault_bounds_are_rejected() -> None:
