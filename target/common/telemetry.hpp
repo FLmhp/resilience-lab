@@ -22,6 +22,7 @@
  */
 
 #include "baseline.hpp"
+#include "extended.hpp"
 #include "timing.hpp"
 
 #include <errno.h>
@@ -72,6 +73,8 @@ enum class EventCode : uint16_t {
     RecoveryFailed = 18,
     TelemetryDropped = 19,
     CleanupResult = 20,
+    CpuLoadSample = 21,
+    SensorFaultState = 22,
 };
 
 enum class SourceCode : uint8_t {
@@ -80,6 +83,7 @@ enum class SourceCode : uint8_t {
     Control = 3,
     Supervisor = 4,
     Gateway = 5,
+    Cpuload = 6,
 };
 
 enum class ServiceCode : uint8_t {
@@ -87,6 +91,7 @@ enum class ServiceCode : uint8_t {
     Fusion = 2,
     Control = 3,
     Supervisor = 4,
+    Cpuload = 5,
 };
 
 enum class SeverityCode : uint8_t { Info = 1, Warn = 2, Error = 3 };
@@ -103,7 +108,12 @@ enum class OutputModeCode : uint8_t { Normal = 1, Degraded = 2, Unavailable = 3 
 
 enum class RunStatusCode : uint8_t { Completed = 1, Aborted = 2, Error = 3 };
 
-enum class FaultTypeCode : uint8_t { ProcessCrash = 1, IpcDelay = 2 };
+enum class FaultTypeCode : uint8_t {
+    ProcessCrash = 1,
+    IpcDelay = 2,
+    CpuLoad = 3,
+    SensorFault = 4,
+};
 
 enum class IpcResultCode : uint8_t {
     Ok = 1,
@@ -117,6 +127,10 @@ enum class IpcResultCode : uint8_t {
     NoEndpoint = 9,
     LateReply = 10,
     DelayOverflow = 11,
+    StaleTimestamp = 12,
+    InvalidStatus = 13,
+    ValueAnomaly = 14,
+    DelayedUpdate = 15,
 };
 
 enum class ReasonCode : uint16_t {
@@ -154,6 +168,13 @@ enum class ReasonCode : uint16_t {
     CleanupFailed = 31,
     ScheduledAt4000ms = 32,
     HoldExpired = 33,
+    CpuLoadStarted = 34,
+    CpuLoadStopped = 35,
+    StaleTimestamp = 36,
+    InvalidStatus = 37,
+    ValueAnomaly = 38,
+    DelayedUpdate = 39,
+    RecoveredValid = 40,
 };
 
 inline const char* source_name(uint8_t source) {
@@ -163,6 +184,7 @@ inline const char* source_name(uint8_t source) {
     case SourceCode::Control: return "control";
     case SourceCode::Supervisor: return "supervisor";
     case SourceCode::Gateway: return "gateway";
+    case SourceCode::Cpuload: return "cpuload";
     default: return "unknown";
     }
 }
@@ -173,6 +195,7 @@ inline const char* service_name(uint8_t service) {
     case ServiceCode::Fusion: return "fusion";
     case ServiceCode::Control: return "control";
     case ServiceCode::Supervisor: return "supervisor";
+    case ServiceCode::Cpuload: return "cpuload";
     default: return "unknown";
     }
 }
@@ -199,6 +222,8 @@ inline const char* kind_name(uint16_t kind) {
     case EventCode::RecoveryFailed: return "RECOVERY_FAILED";
     case EventCode::TelemetryDropped: return "TELEMETRY_DROPPED";
     case EventCode::CleanupResult: return "CLEANUP_RESULT";
+    case EventCode::CpuLoadSample: return "CPU_LOAD";
+    case EventCode::SensorFaultState: return "SENSOR_FAULT";
     default: return "UNKNOWN";
     }
 }
@@ -245,6 +270,8 @@ inline const char* fault_type_name(uint8_t type) {
     switch (static_cast<FaultTypeCode>(type)) {
     case FaultTypeCode::ProcessCrash: return "process_crash";
     case FaultTypeCode::IpcDelay: return "ipc_delay";
+    case FaultTypeCode::CpuLoad: return "cpu_load";
+    case FaultTypeCode::SensorFault: return "sensor_fault";
     default: return "process_crash";
     }
 }
@@ -262,6 +289,10 @@ inline const char* ipc_result_name(uint8_t result) {
     case IpcResultCode::NoEndpoint: return "NO_ENDPOINT";
     case IpcResultCode::LateReply: return "LATE_REPLY";
     case IpcResultCode::DelayOverflow: return "DELAY_OVERFLOW";
+    case IpcResultCode::StaleTimestamp: return "STALE_TIMESTAMP";
+    case IpcResultCode::InvalidStatus: return "INVALID_STATUS";
+    case IpcResultCode::ValueAnomaly: return "VALUE_ANOMALY";
+    case IpcResultCode::DelayedUpdate: return "DELAYED_UPDATE";
     default: return "ERROR";
     }
 }
@@ -302,7 +333,38 @@ inline const char* reason_name(uint16_t reason) {
     case ReasonCode::CleanupFailed: return "cleanup_failed";
     case ReasonCode::ScheduledAt4000ms: return "scheduled_at_4000ms";
     case ReasonCode::HoldExpired: return "hold_expired";
+    case ReasonCode::CpuLoadStarted: return "cpu_load_started";
+    case ReasonCode::CpuLoadStopped: return "cpu_load_stopped";
+    case ReasonCode::StaleTimestamp: return "stale_timestamp";
+    case ReasonCode::InvalidStatus: return "invalid_status";
+    case ReasonCode::ValueAnomaly: return "value_anomaly";
+    case ReasonCode::DelayedUpdate: return "delayed_update";
+    case ReasonCode::RecoveredValid: return "recovered_valid";
     default: return "unknown";
+    }
+}
+
+/*
+ * FaultFields.target carries a SourceCode value.  Older events always used
+ * SourceCode::Fusion; keep that as the fallback so v1 logs re-encode to the
+ * same text.
+ */
+inline const char* fault_target_name(uint8_t target) {
+    switch (static_cast<SourceCode>(target)) {
+    case SourceCode::Sensor: return "sensor";
+    case SourceCode::Fusion: return "fusion";
+    case SourceCode::Cpuload: return "cpuload";
+    default: return "fusion";
+    }
+}
+
+inline const char* sensor_fault_mode_name(uint32_t mode) {
+    switch (static_cast<SensorFaultMode>(mode)) {
+    case SensorFaultMode::StaleTimestamp: return "stale_timestamp";
+    case SensorFaultMode::InvalidStatus: return "invalid_status";
+    case SensorFaultMode::BoundedValueAnomaly: return "bounded_value_anomaly";
+    case SensorFaultMode::DelayedUpdate: return "delayed_update";
+    default: return "invalid_status";
     }
 }
 
@@ -316,6 +378,9 @@ struct SummaryItem {
     int64_t dropped;
 };
 static_assert(sizeof(SummaryItem) == 40, "SummaryItem must stay fixed width");
+
+/* RunStartFields.reserved[0] additive flags.  Zero keeps the v1 text. */
+inline constexpr uint8_t kRunStartCpuLoad = 1u;
 
 struct RunStartFields {
     int64_t start_us;
@@ -408,6 +473,23 @@ struct CleanupFields {
     uint8_t status; /* 1 OK, 2 FAILED */
 };
 
+struct CpuLoadFields {
+    int32_t intensity_percent;
+    int32_t window_ms;
+    int64_t busy_us;
+    int64_t wall_us;
+    int32_t measured_milli_percent; /* 0..100000 (percent * 1000) */
+    int32_t reserved;
+};
+
+struct SensorFaultFields {
+    uint8_t mode;
+    uint8_t active;
+    uint16_t reason;
+    uint32_t cycle_index;
+    int32_t reserved;
+};
+
 struct RunEndFields {
     uint8_t status;
     uint8_t cleanup_ok;
@@ -440,6 +522,8 @@ union Payload {
     CleanupFields cleanup;
     RunEndFields run_end;
     SummaryFields summary;
+    CpuLoadFields cpu_load;
+    SensorFaultFields sensor_fault;
 };
 
 struct Record {
@@ -635,7 +719,17 @@ inline std::size_t encode_event(const char* run_id, const char* boot_id,
     }
 
     Writer writer(out, capacity);
-    writer.raw("{\"schema_version\":1,\"event_id\":\"");
+    /*
+     * New P1 kinds travel in an additive schema_version 2 envelope. Every
+     * historical kind keeps version 1, so a v1-only reader parses existing
+     * logs unchanged.
+     */
+    const EventCode code = static_cast<EventCode>(record.kind);
+    const bool version_two =
+        code == EventCode::CpuLoadSample ||
+        code == EventCode::SensorFaultState;
+    writer.raw(version_two ? "{\"schema_version\":2,\"event_id\":\""
+                           : "{\"schema_version\":1,\"event_id\":\"");
     writer.raw(run_id);
     writer.character('/');
     writer.raw(source_name(record.source));
@@ -688,7 +782,11 @@ inline std::size_t encode_event(const char* run_id, const char* boot_id,
         writer.raw(",\"duration_us\":");
         writer.number(fields.duration_us);
         writer.raw(",\"expected_sources\":[\"sensor\",\"fusion\","
-                   "\"control\",\"supervisor\"],\"environment_id\":\"");
+                   "\"control\",\"supervisor\"");
+        if ((fields.reserved[0] & kRunStartCpuLoad) != 0) {
+            writer.raw(",\"cpuload\"");
+        }
+        writer.raw("],\"environment_id\":\"");
         writer.raw(kEnvironmentId);
         writer.raw("\"");
         break;
@@ -758,7 +856,9 @@ inline std::size_t encode_event(const char* run_id, const char* boot_id,
         writer.raw(fields.fault_id[0] != '\0' ? fields.fault_id : "crash-1");
         writer.raw("\",\"type\":\"");
         writer.raw(fault_type_name(fields.type));
-        writer.raw("\",\"target\":\"fusion\",\"reason\":\"");
+        writer.raw("\",\"target\":\"");
+        writer.raw(fault_target_name(fields.target));
+        writer.raw("\",\"reason\":\"");
         writer.raw(reason_name(fields.reason));
         writer.raw("\"");
         if (record.kind ==
@@ -879,6 +979,40 @@ inline std::size_t encode_event(const char* run_id, const char* boot_id,
         writer.unumber(fields.active);
         writer.raw(",\"status\":\"");
         writer.raw(fields.status == 1 ? "OK" : "CLEANUP_FAILED");
+        writer.raw("\"");
+        break;
+    }
+    case EventCode::CpuLoadSample: {
+        const CpuLoadFields& fields = record.payload.cpu_load;
+        int32_t milli = fields.measured_milli_percent;
+        if (milli < 0) {
+            milli = 0;
+        }
+        if (milli > 100000) {
+            milli = 100000;
+        }
+        writer.raw("\"intensity_percent\":");
+        writer.number(fields.intensity_percent);
+        writer.raw(",\"window_ms\":");
+        writer.number(fields.window_ms);
+        writer.raw(",\"busy_us\":");
+        writer.number(fields.busy_us);
+        writer.raw(",\"wall_us\":");
+        writer.number(fields.wall_us);
+        writer.raw(",\"measured_percent\":");
+        writer.format("%d.%03d", milli / 1000, milli % 1000);
+        break;
+    }
+    case EventCode::SensorFaultState: {
+        const SensorFaultFields& fields = record.payload.sensor_fault;
+        writer.raw("\"mode\":\"");
+        writer.raw(sensor_fault_mode_name(fields.mode));
+        writer.raw("\",\"active\":");
+        writer.boolean(fields.active != 0);
+        writer.raw(",\"cycle_index\":");
+        writer.unumber(fields.cycle_index);
+        writer.raw(",\"reason\":\"");
+        writer.raw(reason_name(fields.reason));
         writer.raw("\"");
         break;
     }

@@ -35,6 +35,9 @@ inline constexpr int64_t kFusionStartupGraceNs = 1000000LL;
 std::atomic<bool> g_server_stop{false};
 std::atomic<bool> g_heartbeat_stop{false};
 std::atomic<int32_t> g_expected_peer{0};
+/* P1-02: exact reason from the last non-Ok Sensor fetch, forwarded to
+ * Control only when the cached sample is unusable.  Zero means "none". */
+std::atomic<int32_t> g_last_sensor_status{0};
 telemetry::Daemon g_telemetry;
 
 /* --------------------------------------------------------------------- */
@@ -348,6 +351,7 @@ void* fusion_server(void* argument) {
             SampleSnapshot sample{};
             const bool cache_ok = context->cache->read(&sample);
             ReplyStatus status = ReplyStatus::NoSample;
+            int32_t upstream_status = 0;
             if (cache_ok && sample.valid && sample.generation == kGeneration) {
                 const int64_t now_us = monotonic_us();
                 if (now_us >= 0 && sample.sample_time_us >= 0 &&
@@ -357,12 +361,18 @@ void* fusion_server(void* argument) {
                 } else {
                     status = ReplyStatus::Stale;
                 }
+            } else if (cache_ok && sample.generation == kGeneration) {
+                /* P1-02: the cached sample carries the injected sensor
+                 * fault; Control receives NoSample plus the exact upstream
+                 * status so its FALLBACK_ENTER names the real reason. */
+                upstream_status = static_cast<int32_t>(reply_status_for_fault(
+                    static_cast<SampleFault>(sample.injected)));
             }
             Reply reply;
             fill_reply(&reply, static_cast<uint16_t>(MessageType::FusionControl),
                        request.request_id, status,
                        cache_ok ? sample : SampleSnapshot{},
-                       context->generation);
+                       context->generation, upstream_status);
             if (g_delay_state.load(std::memory_order_acquire) == 1) {
                 const int64_t now_ns = monotonic_ns();
                 const int64_t end_ns =
@@ -757,12 +767,33 @@ int main(int argc, char** argv) {
                     fetched.sample_time_us = view.sample_time_us;
                     fetched.speed_mm_s = view.speed_mm_s;
                     fetched.generation = view.generation;
+                    g_last_sensor_status.store(0, std::memory_order_release);
                 } else {
                     cycle_error = EINVAL;
                     previous_valid = false;
+                    fetched.injected = static_cast<uint8_t>(
+                        check == SampleCheck::Stale ? SampleFault::StaleTimestamp
+                                                    : SampleFault::ValueAnomaly);
+                    g_last_sensor_status.store(
+                        static_cast<int32_t>(reply_status_for_fault(
+                            static_cast<SampleFault>(fetched.injected))),
+                        std::memory_order_release);
                 }
             } else if (structural) {
                 cycle_error = EAGAIN;
+                const ReplyStatus upstream =
+                    static_cast<ReplyStatus>(reply.status);
+                const SampleFault fault = fault_for_reply_status(upstream);
+                if (fault != SampleFault::None) {
+                    fetched.injected = static_cast<uint8_t>(fault);
+                    g_last_sensor_status.store(reply.status,
+                                               std::memory_order_release);
+                } else if (upstream == ReplyStatus::Stale) {
+                    fetched.injected =
+                        static_cast<uint8_t>(SampleFault::StaleTimestamp);
+                    g_last_sensor_status.store(reply.status,
+                                               std::memory_order_release);
+                }
             } else {
                 cycle_error = outcome.rc < 0 ? outcome.err : EPROTO;
             }
@@ -774,9 +805,11 @@ int main(int argc, char** argv) {
         }
 
         if (state != CycleState::Valid) {
+            const uint8_t injected = fetched.injected;
             std::memset(&fetched, 0, sizeof(fetched));
             fetched.valid = false;
             fetched.generation = kGeneration;
+            fetched.injected = injected;
         }
         cache.publish(fetched);
 

@@ -1,0 +1,37 @@
+schema_version: 1
+name: cpu-load
+workload: virtual_sdv
+seed: 42
+run:
+  duration_ms: 12000
+  warmup_ms: 2000
+  period_us: 10000
+  deadline_us: 10000
+  mode: protected
+  ipc_timeout_us: 3000
+  max_sample_age_us: 60000
+fault:
+  id: load-1
+  type: cpu_load
+  target: cpuload
+  at_ms: 4000
+  intensity_percent: 50
+  duration_ms: 4000
+recovery:
+  restart: false
+  max_restarts: 0
+  backoff_ms: 100
+  stable_cycles: 3
+assertions:
+  - metric: control.deadline_miss_rate
+    op: "<="
+    value: 0.02
+  - metric: control.latency_p95_us
+    op: "<="
+    value: 10000
+  - metric: control.jitter_p99_us
+    op: "<="
+    value: 10000
+  - metric: recovery.duration_ms
+    op: "<="
+    value: 200

@@ -68,7 +68,43 @@ enum class ReplyStatus : int32_t {
     Stale = 2,
     Invalid = 3,
     WrongGeneration = 4,
+    /* P1-02 additive statuses: exact injected-sensor reason carried from
+     * Sensor to Fusion to Control.  Older readers only compare against the
+     * frozen values above, so appending is backward compatible. */
+    StaleTimestamp = 5,
+    InvalidStatus = 6,
+    ValueAnomaly = 7,
+    DelayedUpdate = 8,
 };
+
+/* In-process classification of an intentionally faulty virtual sample. */
+enum class SampleFault : uint8_t {
+    None = 0,
+    StaleTimestamp = 1,
+    InvalidStatus = 2,
+    ValueAnomaly = 3,
+    DelayedUpdate = 4,
+};
+
+inline ReplyStatus reply_status_for_fault(SampleFault fault) {
+    switch (fault) {
+    case SampleFault::StaleTimestamp: return ReplyStatus::StaleTimestamp;
+    case SampleFault::InvalidStatus: return ReplyStatus::InvalidStatus;
+    case SampleFault::ValueAnomaly: return ReplyStatus::ValueAnomaly;
+    case SampleFault::DelayedUpdate: return ReplyStatus::DelayedUpdate;
+    default: return ReplyStatus::Ok;
+    }
+}
+
+inline SampleFault fault_for_reply_status(ReplyStatus status) {
+    switch (status) {
+    case ReplyStatus::StaleTimestamp: return SampleFault::StaleTimestamp;
+    case ReplyStatus::InvalidStatus: return SampleFault::InvalidStatus;
+    case ReplyStatus::ValueAnomaly: return SampleFault::ValueAnomaly;
+    case ReplyStatus::DelayedUpdate: return SampleFault::DelayedUpdate;
+    default: return SampleFault::None;
+    }
+}
 
 struct Request {
     uint32_t magic;
@@ -87,7 +123,11 @@ struct Reply {
     uint32_t generation;
     int32_t status;
     uint32_t sample_seq;
-    int32_t reserved0;
+    /* P1-02 additive: when status is NoSample because the cached sensor
+     * sample is unusable, this carries the exact injected sensor status
+     * (ReplyStatus value) so Control can name the reason.  Zero otherwise;
+     * the field keeps the frozen 48-byte wire layout and offset 32. */
+    int32_t upstream_status;
     int64_t sample_time_us;
     int32_t speed_mm_s;
     int32_t reserved1;
@@ -121,6 +161,7 @@ struct SampleSnapshot {
     int64_t sample_time_us;
     int32_t speed_mm_s;
     uint32_t generation;
+    uint8_t injected; /* rl::SampleFault; 0 for a normal sample */
 };
 
 inline const char* errno_name(int err) {
@@ -480,7 +521,8 @@ inline bool reject_system_message(rcvid_t rcvid, const Request& request,
 
 inline void fill_reply(Reply* reply, uint16_t type, uint32_t request_id,
                        ReplyStatus status, const SampleSnapshot& sample,
-                       uint32_t generation = kGeneration) {
+                       uint32_t generation = kGeneration,
+                       int32_t upstream_status = 0) {
     std::memset(reply, 0, sizeof(*reply));
     reply->magic = kProtocolMagic;
     reply->version = kProtocolVersion;
@@ -492,6 +534,7 @@ inline void fill_reply(Reply* reply, uint16_t type, uint32_t request_id,
     reply->sample_seq = sample.valid ? sample.sample_seq : 0;
     reply->sample_time_us = sample.valid ? sample.sample_time_us : 0;
     reply->speed_mm_s = sample.valid ? sample.speed_mm_s : 0;
+    reply->upstream_status = upstream_status;
 }
 
 inline bool reply_structure_ok(const Reply& reply, long received,

@@ -30,10 +30,14 @@ from pydantic import (
 )
 
 __all__ = [
+    "AssertionClass",
     "ContractError",
+    "CpuLoadFault",
     "Experiment",
     "Fault",
     "Mode",
+    "SensorFault",
+    "SensorFaultMode",
     "ProtocolMessage",
     "Report",
     "RunState",
@@ -105,6 +109,7 @@ def _strict_int_choice(allowed: tuple[int, ...]) -> BeforeValidator:
 
 
 VersionOne = Annotated[Literal[1], _strict_int(1)]
+VersionTwo = Annotated[Literal[2], _strict_int(2)]
 PeriodUs = Annotated[Literal[10000], _strict_int(10000)]
 DeadlineUs = Annotated[Literal[10000], _strict_int(10000)]
 MaxSampleAgeUs = Annotated[Literal[60000], _strict_int(60000)]
@@ -196,6 +201,8 @@ class SourceId(StrEnum):
     CONTROL = "control"
     SUPERVISOR = "supervisor"
     GATEWAY = "gateway"
+    # P1-01 additive source for the registered rl-cpuload worker.
+    CPULOAD = "cpuload"
 
 
 class Service(StrEnum):
@@ -203,6 +210,8 @@ class Service(StrEnum):
     FUSION = "fusion"
     CONTROL = "control"
     SUPERVISOR = "supervisor"
+    # P1-01 additive service for PROCESS_STARTED/PROCESS_EXITED.
+    CPULOAD = "cpuload"
 
 
 class Severity(StrEnum):
@@ -253,11 +262,42 @@ class Metric(StrEnum):
     VALID_OUTPUT_RATE = "control.valid_output_rate"
     RECOVERY_DURATION_MS = "recovery.duration_ms"
     TELEMETRY_REQUIRED_DROPPED = "telemetry.required_dropped"
+    # P1 additive, derived from the same validated events and window rules.
+    CONTROL_LATENCY_P95_US = "control.latency_p95_us"
+    CONTROL_JITTER_P99_US = "control.jitter_p99_us"
+    CONTROL_DEGRADED_RATE = "control.degraded_rate"
+    LOAD_MEASURED_PERCENT = "load.measured_percent"
 
 
 class FaultType(StrEnum):
     PROCESS_CRASH = "process_crash"
     IPC_DELAY = "ipc_delay"
+    # P1 additive fault kinds.
+    CPU_LOAD = "cpu_load"
+    SENSOR_FAULT = "sensor_fault"
+
+
+class SensorFaultMode(StrEnum):
+    """P1-02 bounded virtual-sensor fault modes (additive)."""
+
+    STALE_TIMESTAMP = "stale_timestamp"
+    INVALID_STATUS = "invalid_status"
+    BOUNDED_VALUE_ANOMALY = "bounded_value_anomaly"
+    DELAYED_UPDATE = "delayed_update"
+
+
+class AssertionClass(StrEnum):
+    """FIX-009-style acceptance classification (P1 additive).
+
+    ``required`` assertions gate protected acceptance; ``advisory`` results
+    are reported but never fail an unprotected comparison; ``expected_negative``
+    marks a negative-control comparison whose measured breaches are expected
+    observations, not product failures.
+    """
+
+    REQUIRED = "required"
+    ADVISORY = "advisory"
+    EXPECTED_NEGATIVE = "expected_negative"
 
 
 class OutputMode(StrEnum):
@@ -295,6 +335,9 @@ class EventKind(StrEnum):
     RECOVERY_FAILED = "RECOVERY_FAILED"
     TELEMETRY_DROPPED = "TELEMETRY_DROPPED"
     CLEANUP_RESULT = "CLEANUP_RESULT"
+    # P1 additive event kinds.
+    CPU_LOAD = "CPU_LOAD"
+    SENSOR_FAULT = "SENSOR_FAULT"
 
 
 class AssertionStatus(StrEnum):
@@ -312,6 +355,8 @@ VerdictValue = Annotated[Verdict, _enum_value(Verdict)]
 OpValue = Annotated[Op, _enum_value(Op)]
 MetricValue = Annotated[Metric, _enum_value(Metric)]
 FaultTypeValue = Annotated[FaultType, _enum_value(FaultType)]
+SensorFaultModeValue = Annotated[SensorFaultMode, _enum_value(SensorFaultMode)]
+AssertionClassValue = Annotated[AssertionClass, _enum_value(AssertionClass)]
 OutputModeValue = Annotated[OutputMode, _enum_value(OutputMode)]
 ServiceStateValue = Annotated[ServiceState, _enum_value(ServiceState)]
 AssertionStatusValue = Annotated[AssertionStatus, _enum_value(AssertionStatus)]
@@ -354,7 +399,45 @@ class DelayFault(_ContractModel):
     hold_ms: Annotated[int, Field(ge=1, le=2000)]
 
 
-Fault: TypeAlias = Annotated[CrashFault | DelayFault, Field(discriminator="type")]
+class CpuLoadFault(_ContractModel):
+    """P1-01 bounded, registered CPU load (additive fault variant)."""
+
+    id: Ident
+    type: Literal["cpu_load"]
+    target: Literal["cpuload"]
+    at_ms: Annotated[int, Field(ge=0, le=59_999)]
+    intensity_percent: Annotated[int, Field(ge=1, le=100)]
+    duration_ms: Annotated[int, Field(ge=1, le=30_000)]
+
+
+class SensorFault(_ContractModel):
+    """P1-02 bounded virtual-sensor fault program (additive variant).
+
+    The supervisor splits ``duration_ms`` into equal sub-windows, one per
+    listed mode, in the listed order, then returns to valid samples.
+    """
+
+    id: Ident
+    type: Literal["sensor_fault"]
+    target: Literal["sensor"]
+    at_ms: Annotated[int, Field(ge=0, le=59_999)]
+    duration_ms: Annotated[int, Field(ge=1, le=5_000)]
+    modes: Annotated[
+        list[SensorFaultModeValue], Field(min_length=1, max_length=4)
+    ]
+
+    @field_validator("modes")
+    @classmethod
+    def _unique_modes(cls, value: list[SensorFaultMode]) -> list[SensorFaultMode]:
+        if len(set(value)) != len(value):
+            raise ValueError("sensor fault modes must be unique")
+        return value
+
+
+Fault: TypeAlias = Annotated[
+    CrashFault | DelayFault | CpuLoadFault | SensorFault,
+    Field(discriminator="type"),
+]
 
 
 class RecoverySpec(_ContractModel):
@@ -410,6 +493,21 @@ class Experiment(_ContractModel):
                 if self.fault.at_ms + self.fault.hold_ms > self.run.duration_ms:
                     raise ValueError(
                         "fault at_ms + hold_ms must not exceed duration_ms"
+                    )
+            if isinstance(self.fault, (CpuLoadFault, SensorFault)):
+                if self.fault.at_ms + self.fault.duration_ms > self.run.duration_ms:
+                    raise ValueError(
+                        "fault at_ms + duration_ms must not exceed duration_ms"
+                    )
+                if self.recovery.restart or self.recovery.max_restarts != 0:
+                    raise ValueError(
+                        f"{self.fault.type} is a bounded no-restart fault"
+                    )
+            if isinstance(self.fault, SensorFault):
+                if self.fault.duration_ms < 50 * len(self.fault.modes):
+                    raise ValueError(
+                        "sensor_fault.duration_ms cannot give every mode a "
+                        "bounded 50 ms sub-window"
                     )
         return self
 
@@ -487,7 +585,7 @@ class HealthChangedData(HeartbeatData):
 class FaultEventData(_ContractModel):
     fault_id: Ident
     type: FaultTypeValue
-    target: Literal["fusion"]
+    target: Literal["fusion", "sensor", "cpuload"]
     reason: ShortText
 
 
@@ -559,6 +657,33 @@ class CleanupResultData(_ContractModel):
     remaining_workloads: NonNeg
     active_faults: NonNeg
     status: Annotated[str, Field(pattern=UPPER_CODE_RE)]
+
+
+class CpuLoadData(_ContractModel):
+    """P1-01 cumulative duty measurement from the registered worker."""
+
+    intensity_percent: Annotated[int, Field(ge=1, le=100)]
+    window_ms: Annotated[int, Field(ge=0, le=60_000)]
+    busy_us: NonNeg
+    wall_us: Positive
+    measured_percent: NumberValue
+
+    @model_validator(mode="after")
+    def _bounded_percent(self) -> CpuLoadData:
+        if not (0 <= self.measured_percent <= 100):
+            raise ValueError("measured_percent must be within 0..100")
+        if self.busy_us > self.wall_us:
+            raise ValueError("busy_us must not exceed wall_us")
+        return self
+
+
+class SensorFaultData(_ContractModel):
+    """P1-02 transition of one bounded virtual-sensor fault mode."""
+
+    mode: SensorFaultModeValue
+    active: bool
+    cycle_index: NonNeg
+    reason: ShortText
 
 
 class EventEnvelope(_ContractModel):
@@ -696,6 +821,27 @@ class CleanupResultEvent(EventEnvelope):
     data: CleanupResultData
 
 
+class EventEnvelopeV2(EventEnvelope):
+    """Additive v2 envelope used only by the new P1 event kinds.
+
+    Every historical event stays ``schema_version: 1``; a v1-only reader
+    therefore parses existing logs unchanged and simply does not know the new
+    kinds.
+    """
+
+    schema_version: VersionTwo
+
+
+class CpuLoadEvent(EventEnvelopeV2):
+    kind: Literal["CPU_LOAD"]
+    data: CpuLoadData
+
+
+class SensorFaultEvent(EventEnvelopeV2):
+    kind: Literal["SENSOR_FAULT"]
+    data: SensorFaultData
+
+
 Event: TypeAlias = Annotated[
     RunStartEvent
     | RunEndEvent
@@ -716,7 +862,9 @@ Event: TypeAlias = Annotated[
     | RecoveryStableEvent
     | RecoveryFailedEvent
     | TelemetryDroppedEvent
-    | CleanupResultEvent,
+    | CleanupResultEvent
+    | CpuLoadEvent
+    | SensorFaultEvent,
     Field(discriminator="kind"),
 ]
 

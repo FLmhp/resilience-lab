@@ -332,6 +332,170 @@
       "title": "ControlCycleEvent",
       "type": "object"
     },
+    "CpuLoadData": {
+      "additionalProperties": false,
+      "description": "P1-01 cumulative duty measurement from the registered worker.",
+      "properties": {
+        "busy_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Busy Us",
+          "type": "integer"
+        },
+        "intensity_percent": {
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Intensity Percent",
+          "type": "integer"
+        },
+        "measured_percent": {
+          "title": "Measured Percent",
+          "type": "number"
+        },
+        "wall_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Wall Us",
+          "type": "integer"
+        },
+        "window_ms": {
+          "maximum": 60000,
+          "minimum": 0,
+          "title": "Window Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "intensity_percent",
+        "window_ms",
+        "busy_us",
+        "wall_us",
+        "measured_percent"
+      ],
+      "title": "CpuLoadData",
+      "type": "object"
+    },
+    "CpuLoadEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/CpuLoadData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "CPU_LOAD",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 2,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "CpuLoadEvent",
+      "type": "object"
+    },
+    "CpuLoadFault": {
+      "additionalProperties": false,
+      "description": "P1-01 bounded, registered CPU load (additive fault variant).",
+      "properties": {
+        "at_ms": {
+          "maximum": 59999,
+          "minimum": 0,
+          "title": "At Ms",
+          "type": "integer"
+        },
+        "duration_ms": {
+          "maximum": 30000,
+          "minimum": 1,
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "intensity_percent": {
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Intensity Percent",
+          "type": "integer"
+        },
+        "target": {
+          "const": "cpuload",
+          "title": "Target",
+          "type": "string"
+        },
+        "type": {
+          "const": "cpu_load",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "target",
+        "at_ms",
+        "intensity_percent",
+        "duration_ms"
+      ],
+      "title": "CpuLoadFault",
+      "type": "object"
+    },
     "CrashFault": {
       "additionalProperties": false,
       "properties": {
@@ -609,6 +773,7 @@
             "mapping": {
               "CLEANUP_RESULT": "#/$defs/CleanupResultEvent",
               "CONTROL_CYCLE": "#/$defs/ControlCycleEvent",
+              "CPU_LOAD": "#/$defs/CpuLoadEvent",
               "CYCLE_SKIPPED": "#/$defs/CycleSkippedEvent",
               "FALLBACK_ENTER": "#/$defs/FallbackEnterEvent",
               "FALLBACK_EXIT": "#/$defs/FallbackExitEvent",
@@ -625,6 +790,7 @@
               "RECOVERY_STARTED": "#/$defs/RecoveryStartedEvent",
               "RUN_END": "#/$defs/RunEndEvent",
               "RUN_START": "#/$defs/RunStartEvent",
+              "SENSOR_FAULT": "#/$defs/SensorFaultEvent",
               "SOURCE_SUMMARY": "#/$defs/SourceSummaryEvent",
               "TELEMETRY_DROPPED": "#/$defs/TelemetryDroppedEvent"
             },
@@ -690,6 +856,12 @@
             },
             {
               "$ref": "#/$defs/CleanupResultEvent"
+            },
+            {
+              "$ref": "#/$defs/CpuLoadEvent"
+            },
+            {
+              "$ref": "#/$defs/SensorFaultEvent"
             }
           ],
           "title": "Event"
@@ -788,8 +960,10 @@
             {
               "discriminator": {
                 "mapping": {
+                  "cpu_load": "#/$defs/CpuLoadFault",
                   "ipc_delay": "#/$defs/DelayFault",
-                  "process_crash": "#/$defs/CrashFault"
+                  "process_crash": "#/$defs/CrashFault",
+                  "sensor_fault": "#/$defs/SensorFault"
                 },
                 "propertyName": "type"
               },
@@ -799,6 +973,12 @@
                 },
                 {
                   "$ref": "#/$defs/DelayFault"
+                },
+                {
+                  "$ref": "#/$defs/CpuLoadFault"
+                },
+                {
+                  "$ref": "#/$defs/SensorFault"
                 }
               ]
             },
@@ -1043,7 +1223,11 @@
           "type": "string"
         },
         "target": {
-          "const": "fusion",
+          "enum": [
+            "fusion",
+            "sensor",
+            "cpuload"
+          ],
           "title": "Target",
           "type": "string"
         },
@@ -1221,7 +1405,11 @@
           "type": "string"
         },
         "target": {
-          "const": "fusion",
+          "enum": [
+            "fusion",
+            "sensor",
+            "cpuload"
+          ],
           "title": "Target",
           "type": "string"
         },
@@ -1313,7 +1501,9 @@
     "FaultType": {
       "enum": [
         "process_crash",
-        "ipc_delay"
+        "ipc_delay",
+        "cpu_load",
+        "sensor_fault"
       ],
       "title": "FaultType",
       "type": "string"
@@ -1839,7 +2029,11 @@
         "control.deadline_miss_rate",
         "control.valid_output_rate",
         "recovery.duration_ms",
-        "telemetry.required_dropped"
+        "telemetry.required_dropped",
+        "control.latency_p95_us",
+        "control.jitter_p99_us",
+        "control.degraded_rate",
+        "load.measured_percent"
       ],
       "title": "Metric",
       "type": "string"
@@ -2777,12 +2971,182 @@
       "title": "RunState",
       "type": "string"
     },
+    "SensorFault": {
+      "additionalProperties": false,
+      "description": "P1-02 bounded virtual-sensor fault program (additive variant).\n\nThe supervisor splits ``duration_ms`` into equal sub-windows, one per\nlisted mode, in the listed order, then returns to valid samples.",
+      "properties": {
+        "at_ms": {
+          "maximum": 59999,
+          "minimum": 0,
+          "title": "At Ms",
+          "type": "integer"
+        },
+        "duration_ms": {
+          "maximum": 5000,
+          "minimum": 1,
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "modes": {
+          "items": {
+            "$ref": "#/$defs/SensorFaultMode"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "title": "Modes",
+          "type": "array"
+        },
+        "target": {
+          "const": "sensor",
+          "title": "Target",
+          "type": "string"
+        },
+        "type": {
+          "const": "sensor_fault",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "target",
+        "at_ms",
+        "duration_ms",
+        "modes"
+      ],
+      "title": "SensorFault",
+      "type": "object"
+    },
+    "SensorFaultData": {
+      "additionalProperties": false,
+      "description": "P1-02 transition of one bounded virtual-sensor fault mode.",
+      "properties": {
+        "active": {
+          "title": "Active",
+          "type": "boolean"
+        },
+        "cycle_index": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Cycle Index",
+          "type": "integer"
+        },
+        "mode": {
+          "$ref": "#/$defs/SensorFaultMode"
+        },
+        "reason": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "active",
+        "cycle_index",
+        "reason"
+      ],
+      "title": "SensorFaultData",
+      "type": "object"
+    },
+    "SensorFaultEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/SensorFaultData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "SENSOR_FAULT",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 2,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "SensorFaultEvent",
+      "type": "object"
+    },
+    "SensorFaultMode": {
+      "description": "P1-02 bounded virtual-sensor fault modes (additive).",
+      "enum": [
+        "stale_timestamp",
+        "invalid_status",
+        "bounded_value_anomaly",
+        "delayed_update"
+      ],
+      "title": "SensorFaultMode",
+      "type": "string"
+    },
     "Service": {
       "enum": [
         "sensor",
         "fusion",
         "control",
-        "supervisor"
+        "supervisor",
+        "cpuload"
       ],
       "title": "Service",
       "type": "string"
@@ -2813,7 +3177,8 @@
         "fusion",
         "control",
         "supervisor",
-        "gateway"
+        "gateway",
+        "cpuload"
       ],
       "title": "SourceId",
       "type": "string"

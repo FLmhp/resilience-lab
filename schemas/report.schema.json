@@ -31,6 +31,55 @@
       "title": "AssertionStatus",
       "type": "string"
     },
+    "CpuLoadFault": {
+      "additionalProperties": false,
+      "description": "P1-01 bounded, registered CPU load (additive fault variant).",
+      "properties": {
+        "at_ms": {
+          "maximum": 59999,
+          "minimum": 0,
+          "title": "At Ms",
+          "type": "integer"
+        },
+        "duration_ms": {
+          "maximum": 30000,
+          "minimum": 1,
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "intensity_percent": {
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Intensity Percent",
+          "type": "integer"
+        },
+        "target": {
+          "const": "cpuload",
+          "title": "Target",
+          "type": "string"
+        },
+        "type": {
+          "const": "cpu_load",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "target",
+        "at_ms",
+        "intensity_percent",
+        "duration_ms"
+      ],
+      "title": "CpuLoadFault",
+      "type": "object"
+    },
     "CrashFault": {
       "additionalProperties": false,
       "properties": {
@@ -153,8 +202,10 @@
             {
               "discriminator": {
                 "mapping": {
+                  "cpu_load": "#/$defs/CpuLoadFault",
                   "ipc_delay": "#/$defs/DelayFault",
-                  "process_crash": "#/$defs/CrashFault"
+                  "process_crash": "#/$defs/CrashFault",
+                  "sensor_fault": "#/$defs/SensorFault"
                 },
                 "propertyName": "type"
               },
@@ -164,6 +215,12 @@
                 },
                 {
                   "$ref": "#/$defs/DelayFault"
+                },
+                {
+                  "$ref": "#/$defs/CpuLoadFault"
+                },
+                {
+                  "$ref": "#/$defs/SensorFault"
                 }
               ]
             },
@@ -219,7 +276,11 @@
         "control.deadline_miss_rate",
         "control.valid_output_rate",
         "recovery.duration_ms",
-        "telemetry.required_dropped"
+        "telemetry.required_dropped",
+        "control.latency_p95_us",
+        "control.jitter_p99_us",
+        "control.degraded_rate",
+        "load.measured_percent"
       ],
       "title": "Metric",
       "type": "string"
@@ -506,6 +567,69 @@
         "ERROR"
       ],
       "title": "RunState",
+      "type": "string"
+    },
+    "SensorFault": {
+      "additionalProperties": false,
+      "description": "P1-02 bounded virtual-sensor fault program (additive variant).\n\nThe supervisor splits ``duration_ms`` into equal sub-windows, one per\nlisted mode, in the listed order, then returns to valid samples.",
+      "properties": {
+        "at_ms": {
+          "maximum": 59999,
+          "minimum": 0,
+          "title": "At Ms",
+          "type": "integer"
+        },
+        "duration_ms": {
+          "maximum": 5000,
+          "minimum": 1,
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "modes": {
+          "items": {
+            "$ref": "#/$defs/SensorFaultMode"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "title": "Modes",
+          "type": "array"
+        },
+        "target": {
+          "const": "sensor",
+          "title": "Target",
+          "type": "string"
+        },
+        "type": {
+          "const": "sensor_fault",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "target",
+        "at_ms",
+        "duration_ms",
+        "modes"
+      ],
+      "title": "SensorFault",
+      "type": "object"
+    },
+    "SensorFaultMode": {
+      "description": "P1-02 bounded virtual-sensor fault modes (additive).",
+      "enum": [
+        "stale_timestamp",
+        "invalid_status",
+        "bounded_value_anomaly",
+        "delayed_update"
+      ],
+      "title": "SensorFaultMode",
       "type": "string"
     },
     "Verdict": {

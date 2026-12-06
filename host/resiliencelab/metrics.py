@@ -36,6 +36,7 @@ __all__ = [
     "LatencySummary",
     "Metrics",
     "MetricsError",
+    "assertion_class",
     "compute_metrics",
     "decimal_text",
     "evaluate_assertions",
@@ -97,7 +98,12 @@ class LatencySummary:
 
 @dataclass(frozen=True)
 class AssertionOutcome:
-    """One experiment assertion evaluated at full precision."""
+    """One experiment assertion evaluated at full precision.
+
+    ``classification`` is the additive FIX-009-style tag: protected runs are
+    ``required``, existing unprotected comparisons are ``advisory`` and P1
+    negative-control comparisons are ``expected_negative``.
+    """
 
     metric: c.Metric
     op: c.Op
@@ -105,6 +111,7 @@ class AssertionOutcome:
     actual: Decimal | None
     status: c.AssertionStatus
     reason: str | None = None
+    classification: c.AssertionClass = c.AssertionClass.REQUIRED
 
 
 @dataclass(frozen=True)
@@ -136,6 +143,7 @@ class Metrics:
     fault_confirmed: bool
     unrecovered: bool
     cleanup_ok: bool | None
+    load_measured_percent: Decimal | None = None
     invalid_reasons: tuple[str, ...] = field(default_factory=tuple)
     failure_reasons: tuple[str, ...] = field(default_factory=tuple)
 
@@ -159,6 +167,15 @@ class Metrics:
             return (
                 None if self.required_dropped is None else Decimal(self.required_dropped)
             )
+        if metric is c.Metric.CONTROL_LATENCY_P95_US:
+            return None if self.latency.p95_us is None else Decimal(self.latency.p95_us)
+        if metric is c.Metric.CONTROL_JITTER_P99_US:
+            value = self.start_jitter_abs_us[2]
+            return None if value is None else Decimal(value)
+        if metric is c.Metric.CONTROL_DEGRADED_RATE:
+            return self.fallback_rate
+        if metric is c.Metric.LOAD_MEASURED_PERCENT:
+            return self.load_measured_percent
         raise MetricsError(f"unknown metric {metric.value!r}")
 
     def report_metrics(self) -> c.ReportMetrics:
@@ -216,6 +233,7 @@ class Metrics:
             "fault_confirmed": self.fault_confirmed,
             "unrecovered": self.unrecovered,
             "cleanup_ok": self.cleanup_ok,
+            "load.measured_percent": decimal_text(self.load_measured_percent),
             "invalid_reasons": list(self.invalid_reasons),
             "failure_reasons": list(self.failure_reasons),
         }
@@ -252,6 +270,52 @@ def _rate(numerator: int, denominator: int) -> Decimal | None:
     if denominator <= 0:
         return None
     return Decimal(numerator) / Decimal(denominator)
+
+
+def assertion_class(experiment: c.Experiment) -> c.AssertionClass:
+    """Return the FIX-009-style class for every assertion of *experiment*.
+
+    * protected runs: ``required`` (they gate acceptance);
+    * existing unprotected comparisons: ``advisory`` (reported, never fails);
+    * P1 cpu-load / sensor-fault unprotected comparisons:
+      ``expected_negative`` (a negative control whose measured breaches are
+      expected observations, never product acceptance).
+    """
+    if not isinstance(experiment, c.Experiment):
+        raise MetricsError("experiment must be a validated contracts.Experiment")
+    if experiment.run.mode is c.Mode.PROTECTED:
+        return c.AssertionClass.REQUIRED
+    if isinstance(experiment.fault, (c.CpuLoadFault, c.SensorFault)):
+        return c.AssertionClass.EXPECTED_NEGATIVE
+    return c.AssertionClass.ADVISORY
+
+
+def _stable_recovery_us(
+    cycles: Sequence[c.ControlCycleEvent], clear_us: int, stable_cycles: int
+) -> int | None:
+    """Return the finish time of the Nth consecutive healthy cycle late enough.
+
+    A healthy cycle is a completed NORMAL output with a real sample age and a
+    finish at or before its deadline.  The value returned is the elapsed time
+    from *clear_us* to that cycle's finish, never negative.
+    """
+    streak = 0
+    for event in cycles:
+        data = event.data
+        healthy = (
+            data.finish_us >= clear_us
+            and data.output_mode is c.OutputMode.NORMAL
+            and data.output_valid
+            and data.finish_us <= data.deadline_us
+            and data.sample_age_us is not None
+        )
+        if not healthy:
+            streak = 0
+            continue
+        streak += 1
+        if streak >= stable_cycles:
+            return data.finish_us - clear_us
+    return None
 
 
 def _coerce_events(events: Iterable[c.Event]) -> list[c.Event]:
@@ -574,6 +638,58 @@ def compute_metrics(
             and run.mode is c.Mode.PROTECTED
         ):
             unrecovered = True
+        elif isinstance(fault, (c.CpuLoadFault, c.SensorFault)):
+            clears = by_kind["FAULT_CLEARED"]
+            if len(clears) != 1:
+                invalid.append(
+                    f"FAULT_NOT_CLEARED: {len(clears)} FAULT_CLEARED events"
+                )
+            else:
+                clear_event = clears[0]
+                clear_data = clear_event.data
+                if (
+                    clear_data.fault_id != fault.id
+                    or clear_data.type.value != fault.type
+                    or clear_data.target != fault.target
+                ):
+                    invalid.append(
+                        "FAULT_CLEAR_MISMATCH: FAULT_CLEARED identity differs "
+                        "from the experiment"
+                    )
+                elif clear_event.mono_us < fault_us:
+                    invalid.append(
+                        "FAULT_CLEAR_TIME: FAULT_CLEARED precedes FAULT_APPLIED"
+                    )
+                else:
+                    clear_us = clear_event.mono_us
+                    tolerance_us = max(
+                        250_000, fault.duration_ms * 1000 // 10
+                    )
+                    if abs((clear_us - fault_us) - fault.duration_ms * 1000) > (
+                        tolerance_us
+                    ):
+                        invalid.append(
+                            "FAULT_CLEAR_TIMING: bounded fault duration differs "
+                            "from the experiment"
+                        )
+                    if detection_time_us is None:
+                        detection_time_us = fallback_time_us
+                    recovery_us = _stable_recovery_us(
+                        window_completed,
+                        clear_us,
+                        experiment.recovery.stable_cycles,
+                    )
+                    if recovery_us is None:
+                        unrecovered = True
+                    else:
+                        recovery_duration_ms = Decimal(recovery_us) / Decimal(1000)
+
+    # -- P1-01 measured CPU duty -----------------------------------------
+    cpu_load_events = by_kind["CPU_LOAD"]
+    load_measured_percent: Decimal | None = None
+    if cpu_load_events:
+        last_load = max(cpu_load_events, key=lambda event: (event.mono_us, event.seq))
+        load_measured_percent = last_load.data.measured_percent
 
     # -- required telemetry ----------------------------------------------
     required = set(REQUIRED_SOURCES)
@@ -637,6 +753,7 @@ def compute_metrics(
         fault_confirmed=fault_confirmed,
         unrecovered=unrecovered,
         cleanup_ok=cleanup_ok,
+        load_measured_percent=load_measured_percent,
         invalid_reasons=tuple(invalid),
         failure_reasons=tuple(failures),
     )
@@ -660,6 +777,7 @@ def evaluate_assertions(
     a ``FAIL`` (never ``0``); other missing samples are ``INVALID``.
     """
     outcomes: list[AssertionOutcome] = []
+    classification = assertion_class(experiment)
     for assertion in experiment.assertions:
         actual = metrics.value_for(assertion.metric)
         reason: str | None = None
@@ -691,6 +809,7 @@ def evaluate_assertions(
                 actual=actual,
                 status=status,
                 reason=reason,
+                classification=classification,
             )
         )
     return tuple(outcomes)

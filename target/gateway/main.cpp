@@ -100,6 +100,15 @@ constexpr const char *kDelayHashProtected =
     "23fb1fc9771562ab6b7ae89f26922f6b397f9dfb072e13790b2b830225de525c";
 constexpr const char *kDelayHashUnprotected =
     "d59e31ae5fc1278695d445c530a7e6f93cf8ecbbea71f03f03257d561f406518";
+/* P1 presets; hashes are exercised by the host contract tests. */
+constexpr const char *kCpuLoadHashProtected =
+    "4017693101e6f3e5f2da239f674f29a8df4a9b02272c79d9200d3d4859a14a4c";
+constexpr const char *kCpuLoadHashUnprotected =
+    "fb488bbbd962f44c7a9c504fed1d0bb55734a9e3c4cf48d269b20223f16e7d80";
+constexpr const char *kSensorFaultHashProtected =
+    "1fed6fb7b9074d6f779e84f728fbf2b6bd570668c6bff31baccb1570d6ec0acd";
+constexpr const char *kSensorFaultHashUnprotected =
+    "3b93a2fe3488f5c12be400b6c8b3693c2ba659e59a91b287506f8c76123924e5";
 constexpr const char *kZeroUuid =
     "00000000-0000-0000-0000-000000000000";
 constexpr const char *kCapabilities[] = {"events", "single_run", "token_auth"};
@@ -558,6 +567,10 @@ bool read_marker(const std::string &run_id, Marker *out) {
         (mode == "protected" || mode == "unprotected")) &&
       !(preset == "fusion-restart-exhaust" && mode == "protected") &&
       !(preset == "fusion-delay" &&
+        (mode == "protected" || mode == "unprotected")) &&
+      !(preset == "cpu-load" &&
+        (mode == "protected" || mode == "unprotected")) &&
+      !(preset == "sensor-fault" &&
         (mode == "protected" || mode == "unprotected"))) {
     return false;
   }
@@ -575,6 +588,13 @@ bool read_marker(const std::string &run_id, Marker *out) {
                                              : kCrashHashUnprotected)
                       : preset == "fusion-restart-exhaust"
                             ? kExhaustHashProtected
+                      : preset == "cpu-load"
+                            ? (mode == "protected" ? kCpuLoadHashProtected
+                                                   : kCpuLoadHashUnprotected)
+                      : preset == "sensor-fault"
+                            ? (mode == "protected"
+                                   ? kSensorFaultHashProtected
+                                   : kSensorFaultHashUnprotected)
                             : (mode == "protected" ? kDelayHashProtected
                                                    : kDelayHashUnprotected);
   if (lines[4] != expected_hash) {
@@ -1110,7 +1130,8 @@ SpawnResult spawn_supervisor(const std::string &run_id,
   argument_storage.push_back(preset_copy);
   if (preset_copy == "fusion-crash" || preset_copy == "fusion-delay" ||
       preset_copy == "baseline-events" ||
-      preset_copy == "fusion-restart-exhaust") {
+      preset_copy == "fusion-restart-exhaust" ||
+      preset_copy == "cpu-load" || preset_copy == "sensor-fault") {
     argument_storage.push_back("--mode");
     argument_storage.push_back(mode_copy);
   }
@@ -1131,7 +1152,8 @@ SpawnResult spawn_supervisor(const std::string &run_id,
   }
   if (preset_copy == "fusion-crash" || preset_copy == "fusion-delay" ||
       preset_copy == "baseline-events" ||
-      preset_copy == "fusion-restart-exhaust") {
+      preset_copy == "fusion-restart-exhaust" ||
+      preset_copy == "cpu-load" || preset_copy == "sensor-fault") {
     environment_storage.emplace_back("RL_EXPERIMENT_MODE=1");
   }
   std::vector<char *> environment;
@@ -1199,6 +1221,12 @@ SpawnResult spawn_supervisor(const std::string &run_id,
                                           : kCrashHashUnprotected)
              : preset == "fusion-restart-exhaust"
                    ? kExhaustHashProtected
+             : preset == "cpu-load"
+                   ? (mode == "protected" ? kCpuLoadHashProtected
+                                          : kCpuLoadHashUnprotected)
+             : preset == "sensor-fault"
+                   ? (mode == "protected" ? kSensorFaultHashProtected
+                                          : kSensorFaultHashUnprotected)
                    : (mode == "protected" ? kDelayHashProtected
                                           : kDelayHashUnprotected),
              static_cast<int>(pid),
@@ -1348,6 +1376,28 @@ const char *preset_for_config(const Json &config, const std::string &hash,
     if (hash == kDelayHashUnprotected) {
       *mode_out = "unprotected";
       return "fusion-delay";
+    }
+    return nullptr;
+  }
+  if (value == "cpu-load") {
+    if (hash == kCpuLoadHashProtected) {
+      *mode_out = "protected";
+      return "cpu-load";
+    }
+    if (hash == kCpuLoadHashUnprotected) {
+      *mode_out = "unprotected";
+      return "cpu-load";
+    }
+    return nullptr;
+  }
+  if (value == "sensor-fault") {
+    if (hash == kSensorFaultHashProtected) {
+      *mode_out = "protected";
+      return "sensor-fault";
+    }
+    if (hash == kSensorFaultHashUnprotected) {
+      *mode_out = "unprotected";
+      return "sensor-fault";
     }
     return nullptr;
   }

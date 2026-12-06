@@ -1,8 +1,9 @@
 # T02 periodic services built from the fixed native workload sources.
 
-SERVICES := rl-sensor rl-fusion rl-control rl-supervisor rl-gateway
+SERVICES := rl-sensor rl-fusion rl-control rl-cpuload rl-supervisor rl-gateway
 COMMON_HEADERS := target/common/baseline.hpp target/common/ipc.hpp
 COMMON_HEADERS += target/common/timing.hpp target/common/telemetry.hpp
+COMMON_HEADERS += target/common/extended.hpp
 COMMON_HEADERS += target/workloads/fallback.hpp
 WORKLOAD_HEADERS := $(COMMON_HEADERS) target/workloads/workload_common.hpp
 

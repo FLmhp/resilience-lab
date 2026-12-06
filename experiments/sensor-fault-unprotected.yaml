@@ -1,0 +1,38 @@
+schema_version: 1
+name: sensor-fault
+workload: virtual_sdv
+seed: 42
+run:
+  duration_ms: 12000
+  warmup_ms: 2000
+  period_us: 10000
+  deadline_us: 10000
+  mode: unprotected
+  ipc_timeout_us: 30000
+  max_sample_age_us: 60000
+fault:
+  id: sensor-1
+  type: sensor_fault
+  target: sensor
+  at_ms: 4000
+  duration_ms: 1600
+  modes:
+    - stale_timestamp
+    - invalid_status
+    - bounded_value_anomaly
+    - delayed_update
+recovery:
+  restart: false
+  max_restarts: 0
+  backoff_ms: 100
+  stable_cycles: 3
+assertions:
+  - metric: control.deadline_miss_rate
+    op: "<="
+    value: 0.01
+  - metric: control.degraded_rate
+    op: ">="
+    value: 0.10
+  - metric: telemetry.required_dropped
+    op: "=="
+    value: 0

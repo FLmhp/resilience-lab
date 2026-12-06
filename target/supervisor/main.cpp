@@ -13,6 +13,10 @@
  *       --mode protected --run-id <canonical-lowercase-uuid>
  *   RL_EXPERIMENT_MODE=1 rl-supervisor --preset fusion-delay
  *       --mode <protected|unprotected> --run-id <canonical-lowercase-uuid>
+ *   RL_EXPERIMENT_MODE=1 rl-supervisor --preset cpu-load
+ *       --mode <protected|unprotected> --run-id <canonical-lowercase-uuid>
+ *   RL_EXPERIMENT_MODE=1 rl-supervisor --preset sensor-fault
+ *       --mode <protected|unprotected> --run-id <canonical-lowercase-uuid>
  *
  * The baseline preset keeps the T02 behaviour unchanged.  The baseline-events
  * preset runs the identical workload with v1 telemetry and no fault.  The
@@ -27,6 +31,10 @@
  * The fusion-delay preset arms one bounded 30 ms REPLY delay window in the
  * registered Fusion generation from T0+4000 ms for 1000 ms, never restarts,
  * and requires Fusion's applied/cleared pulses before reporting success.
+ * The cpu-load preset starts the registered rl-cpuload worker with a frozen
+ * 50% / 4000 ms duty cycle and kills only that child at deadline + 500 ms.
+ * The sensor-fault preset runs one bounded 1600 ms Sensor program covering
+ * stale_timestamp, invalid_status, bounded_value_anomaly and delayed_update.
  * No arbitrary PID, command, path, endpoint or fault target is accepted.
  *
  * Exit codes: 0 completed run, 2 verification/runtime failure, 3 permission
@@ -55,6 +63,7 @@
 #include <unistd.h>
 
 #include "../common/baseline.hpp"
+#include "../common/extended.hpp"
 #include "../common/ipc.hpp"
 #include "../common/telemetry.hpp"
 #include "../common/timing.hpp"
@@ -154,6 +163,47 @@ constexpr const char *kDelayConfigHashProtected =
     "23fb1fc9771562ab6b7ae89f26922f6b397f9dfb072e13790b2b830225de525c";
 constexpr const char *kDelayConfigHashUnprotected =
     "d59e31ae5fc1278695d445c530a7e6f93cf8ecbbea71f03f03257d561f406518";
+
+/* P1-01 cpu-load preset (experiments/cpu-load.yaml).  Frozen 50% duty cycle
+ * for 4000 ms starting at T0+4000 ms.  The worker self-terminates at the
+ * deadline; the supervisor kills this exact child at deadline + 500 ms. */
+constexpr int64_t kCpuLoadAtNs = 4000000000LL;
+constexpr int64_t kCpuLoadDurationNs = 4000000000LL;
+constexpr int32_t kCpuLoadIntensity = 50;
+constexpr const char *kCpuLoadConfigHashProtected =
+    "4017693101e6f3e5f2da239f674f29a8df4a9b02272c79d9200d3d4859a14a4c";
+constexpr const char *kCpuLoadConfigHashUnprotected =
+    "fb488bbbd962f44c7a9c504fed1d0bb55734a9e3c4cf48d269b20223f16e7d80";
+
+/* P1-02 sensor-fault preset (experiments/sensor-fault.yaml).  One 1600 ms
+ * program splits into four 400 ms sub-windows: stale_timestamp,
+ * invalid_status, bounded_value_anomaly, delayed_update; then valid again. */
+constexpr int64_t kSensorFaultAtNs = 4000000000LL;
+constexpr int64_t kSensorFaultDurationNs = 1600000000LL;
+constexpr uint32_t kSensorFaultModes = rl::kSensorFaultAllModes;
+constexpr const char *kSensorFaultConfigHashProtected =
+    "1fed6fb7b9074d6f779e84f728fbf2b6bd570668c6bff31baccb1570d6ec0acd";
+constexpr const char *kSensorFaultConfigHashUnprotected =
+    "3b93a2fe3488f5c12be400b6c8b3693c2ba659e59a91b287506f8c76123924e5";
+
+/* Optional P1 worker plan attached to the shared experiment runner. */
+enum class ExtendedPlanKind { None = 0, CpuLoad = 1, SensorFault = 2 };
+
+struct ExtendedPlan {
+  ExtendedPlanKind kind = ExtendedPlanKind::None;
+  int64_t at_ns = 0;          /* offset from the shared T0 */
+  int64_t duration_ns = 0;
+  int32_t intensity_percent = 0;
+  uint32_t sensor_mode_mask = 0;
+  const char *fault_id = nullptr;
+};
+
+const ExperimentProfile kCpuLoadProfile = {
+    "cpu-load", kCpuLoadConfigHashProtected, kCpuLoadConfigHashUnprotected,
+    false, nullptr, 0, false};
+const ExperimentProfile kSensorFaultProfile = {
+    "sensor-fault", kSensorFaultConfigHashProtected,
+    kSensorFaultConfigHashUnprotected, false, nullptr, 0, false};
 
 constexpr uint32_t kExpectedCycles[kChildCount] = {1200u, 600u, 1200u};
 constexpr const char *kServiceNames[kChildCount] = {"sensor", "fusion", "control"};
@@ -350,7 +400,7 @@ void print_usage() {
       "usage: rl-supervisor --preset <baseline|name-check|watchdog-check> "
       "--run-id <canonical-lowercase-uuid>\n"
       "       RL_EXPERIMENT_MODE=1 rl-supervisor --preset "
-      "<fusion-crash|fusion-delay|baseline-events> "
+      "<fusion-crash|fusion-delay|baseline-events|cpu-load|sensor-fault> "
       "--mode <protected|unprotected> --run-id <canonical-lowercase-uuid>\n"
       "       RL_EXPERIMENT_MODE=1 rl-supervisor --preset "
       "fusion-restart-exhaust --mode protected "
@@ -392,7 +442,9 @@ bool parse_options(int argc, char **argv, Options *options) {
   }
   if (options->preset == "fusion-crash" ||
       options->preset == "fusion-delay" ||
-      options->preset == "baseline-events") {
+      options->preset == "baseline-events" ||
+      options->preset == "cpu-load" ||
+      options->preset == "sensor-fault") {
     return saw_mode &&
            (options->mode == "protected" || options->mode == "unprotected");
   }
@@ -527,13 +579,19 @@ int spawn_child(Child &child, const std::string &run_id, const Child *all,
   return 0;
 }
 
-Failure send_registration(Child &child, const rl::Registration &registration) {
+Failure send_registration(Child &child, const rl::Registration &registration,
+                          const void *extra = nullptr,
+                          std::size_t extra_size = 0) {
   int write_error = 0;
   Failure failure;
   if (!write_all(child.reg[1], &registration, sizeof registration,
                  &write_error)) {
     failure = failf(kExitVerify, "registration-write", "service=%s errno=%d",
                     child.name, write_error);
+  } else if (extra != nullptr && extra_size > 0 &&
+             !write_all(child.reg[1], extra, extra_size, &write_error)) {
+    failure = failf(kExitVerify, "registration-params-write",
+                    "service=%s errno=%d", child.name, write_error);
   }
   close_fd(child.reg[1]);
   return failure;
@@ -1657,7 +1715,8 @@ void print_run_line(const char *result, const std::string &run_id,
 
 int run_fusion_experiment(const std::string &run_id,
                           const std::string &mode_name,
-                          const ExperimentProfile &profile) {
+                          const ExperimentProfile &profile,
+                          const ExtendedPlan *plan = nullptr) {
   using namespace rl::telemetry;
   const bool protected_mode = mode_name == "protected";
   const int32_t mode =
@@ -1891,6 +1950,10 @@ int run_fusion_experiment(const std::string &run_id,
   run_start.payload.run_start.start_us = t0_ns / 1000;
   run_start.payload.run_start.duration_us = rl::kDurationNs / 1000;
   run_start.payload.run_start.mode = static_cast<uint8_t>(mode);
+  if (plan != nullptr && plan->kind == ExtendedPlanKind::CpuLoad) {
+    run_start.payload.run_start.reserved[0] =
+        static_cast<uint8_t>(kRunStartCpuLoad);
+  }
   std::memcpy(run_start.payload.run_start.config_hash, config_hash, 64);
   push(run_start);
   (void)collector.wait_idle(2000);
@@ -1948,7 +2011,44 @@ int run_fusion_experiment(const std::string &run_id,
     ++child_count;
   }
 
-  rl::Registration registrations[3] = {};
+  /* P1-01: the registered CPU-load worker is one additional owned child.
+   * It has no IPC endpoint or peer; the supervisor passes its frozen duty
+   * program after the Registration record. */
+  int cpu_load_index = -1;
+  rl::CpuLoadParams cpu_load_params = {};
+  if (plan != nullptr && plan->kind == ExtendedPlanKind::CpuLoad &&
+      child_count < kMaxChildren) {
+    Child &child = children[child_count];
+    child.name = "cpuload";
+    child.executable = "./rl-cpuload";
+    child.service = static_cast<uint8_t>(SourceCode::Cpuload);
+    child.generation = 1;
+    child.is_fusion = false;
+    if (!make_pipe(child.reg) || !make_pipe(child.rep) ||
+        !make_pipe(child.tel)) {
+      return finalize(false, kExitVerify, "pipe-failed");
+    }
+    const int spawn_error =
+        spawn_child(child, run_id, children, child_count + 1, child.tel[1],
+                    -1, events_fd);
+    if (spawn_error != 0) {
+      const int code = (spawn_error == EPERM || spawn_error == EACCES)
+                           ? kExitPermission
+                           : kExitVerify;
+      return finalize(false, code, "spawn-failed");
+    }
+    close_fd(child.reg[0]);
+    close_fd(child.rep[1]);
+    close_fd(child.tel[1]);
+    collector.add_child(child.tel[0], child.service, child.generation);
+    child.tel[0] = -1;
+    cpu_load_index = child_count;
+    ++child_count;
+    cpu_load_params.intensity_percent = plan->intensity_percent;
+    cpu_load_params.duration_ns = plan->duration_ns;
+  }
+
+  rl::Registration registrations[kMaxChildren] = {};
   registrations[0].t0_ns = t0_ns;
   registrations[0].upstream_pid = 0;
   registrations[0].downstream_pid = static_cast<int32_t>(children[1].pid);
@@ -1973,13 +2073,49 @@ int run_fusion_experiment(const std::string &run_id,
   registrations[2].generation = 1;
   registrations[2].reserved = rl::kRegistrationHeartbeat;
   std::memcpy(registrations[2].target_boot_id, boot_id, 36);
+
+  rl::SensorFaultParams sensor_fault_params = {};
+  bool sensor_fault_run = false;
+  if (plan != nullptr && plan->kind == ExtendedPlanKind::SensorFault) {
+    registrations[0].reserved |= rl::kRegistrationSensorFault;
+    sensor_fault_params.mode_mask = plan->sensor_mode_mask;
+    sensor_fault_params.start_ns = t0_ns + plan->at_ns;
+    sensor_fault_params.duration_ns = plan->duration_ns;
+    sensor_fault_run = true;
+  }
   for (int index = 0; index < 3; ++index) {
-    const Failure sent =
-        send_registration(children[index], registrations[index]);
+    const void *extra = nullptr;
+    std::size_t extra_size = 0;
+    if (index == 0 && sensor_fault_run) {
+      extra = &sensor_fault_params;
+      extra_size = sizeof(sensor_fault_params);
+    }
+    const Failure sent = send_registration(children[index],
+                                           registrations[index], extra,
+                                           extra_size);
     if (!sent.ok) {
       return finalize(false, sent.code, sent.reason);
     }
     push_process(children[index], false, 0);
+  }
+
+  if (cpu_load_index >= 0) {
+    rl::Registration load_registration = {};
+    load_registration.t0_ns = t0_ns + plan->at_ns;
+    load_registration.upstream_pid = 0;
+    load_registration.downstream_pid = 0;
+    load_registration.supervisor_chid = 0;
+    load_registration.mode = mode;
+    load_registration.generation = 1;
+    load_registration.reserved = rl::kRegistrationCpuLoad;
+    std::memcpy(load_registration.target_boot_id, boot_id, 36);
+    const Failure sent =
+        send_registration(children[cpu_load_index], load_registration,
+                          &cpu_load_params, sizeof(cpu_load_params));
+    if (!sent.ok) {
+      return finalize(false, sent.code, sent.reason);
+    }
+    push_process(children[cpu_load_index], false, 0);
   }
 
   if (profile.has_fault) {
@@ -1997,8 +2133,26 @@ int run_fusion_experiment(const std::string &run_id,
     push(fault_requested);
   }
 
+  if (plan != nullptr && plan->kind != ExtendedPlanKind::None) {
+    Record requested =
+        make_record(EventCode::FaultRequested, SourceCode::Supervisor, 1,
+                    SeverityCode::Info, event_mono_us());
+    requested.payload.fault.type = static_cast<uint8_t>(
+        plan->kind == ExtendedPlanKind::CpuLoad
+            ? FaultTypeCode::CpuLoad
+            : FaultTypeCode::SensorFault);
+    requested.payload.fault.target = static_cast<uint8_t>(
+        plan->kind == ExtendedPlanKind::CpuLoad ? SourceCode::Cpuload
+                                                : SourceCode::Sensor);
+    requested.payload.fault.reason =
+        static_cast<uint16_t>(ReasonCode::FaultScheduled);
+    std::memcpy(requested.payload.fault.fault_id, plan->fault_id,
+                std::strlen(plan->fault_id) + 1);
+    push(requested);
+  }
+
   const Failure ready =
-      wait_for_ready(children, 3, t0_ns, hard_deadline_ns);
+      wait_for_ready(children, child_count, t0_ns, hard_deadline_ns);
   if (!ready.ok) {
     return finalize(false, ready.code, ready.reason);
   }
@@ -2043,6 +2197,16 @@ int run_fusion_experiment(const std::string &run_id,
   int64_t exhaust_kill_due_ns = 0;
   bool exhaust_kill_done = true;
   uint32_t exhaust_killed_generation = 0;
+  /* P1-01 supervisor-enforced backstop: kill only the registered cpuload
+   * child if it is still alive after its declared self-termination +
+   * kCpuLoadKillGraceNs.  A successful run requires the worker to stop on
+   * its own, so this flag makes a forced kill a run failure. */
+  const int64_t cpu_load_kill_deadline_ns =
+      cpu_load_index >= 0
+          ? t0_ns + plan->at_ns + plan->duration_ns +
+                rl::kCpuLoadKillGraceNs
+          : 0;
+  bool cpu_load_forced = false;
 
   for (;;) {
     if (g_stop) {
@@ -2054,6 +2218,15 @@ int run_fusion_experiment(const std::string &run_id,
     }
     if (now_ns >= hard_deadline_ns) {
       return finalize(false, kExitVerify, "watchdog");
+    }
+
+    if (cpu_load_index >= 0 && !cpu_load_forced &&
+        now_ns >= cpu_load_kill_deadline_ns) {
+      Child &load_child = children[cpu_load_index];
+      if (load_child.pid > 0 && !load_child.exited && !load_child.reaped) {
+        (void)::kill(load_child.pid, SIGKILL);
+        cpu_load_forced = true;
+      }
     }
 
     if (fault.applied.load(std::memory_order_acquire) &&
@@ -2406,6 +2579,21 @@ int run_fusion_experiment(const std::string &run_id,
   }
   if (!children[0].summary_received || !children[2].summary_received) {
     structural_ok = false;
+  }
+  if (cpu_load_index >= 0) {
+    const Child &load = children[cpu_load_index];
+    if (!load.summary_received || !load.exited || !load.status_known ||
+        !WIFEXITED(load.status) || WEXITSTATUS(load.status) != 0 ||
+        load.summary.completed == 0 || cpu_load_forced) {
+      structural_ok = false;
+    }
+  }
+  if (sensor_fault_run && protected_mode) {
+    /* The documented protected policy must actually be exercised: at least
+     * one Control cycle must have produced the local fallback. */
+    if (children[2].summary.degraded == 0) {
+      structural_ok = false;
+    }
   }
   if (structural_ok) {
     return finalize(true, kExitOk, nullptr);
@@ -2995,6 +3183,26 @@ int main(int argc, char **argv) {
   }
   if (options.preset == "fusion-delay") {
     return run_fusion_delay(options.run_id, options.mode);
+  }
+  if (options.preset == "cpu-load") {
+    ExtendedPlan plan;
+    plan.kind = ExtendedPlanKind::CpuLoad;
+    plan.at_ns = kCpuLoadAtNs;
+    plan.duration_ns = kCpuLoadDurationNs;
+    plan.intensity_percent = kCpuLoadIntensity;
+    plan.fault_id = rl::kCpuLoadFaultId;
+    return run_fusion_experiment(options.run_id, options.mode,
+                                 kCpuLoadProfile, &plan);
+  }
+  if (options.preset == "sensor-fault") {
+    ExtendedPlan plan;
+    plan.kind = ExtendedPlanKind::SensorFault;
+    plan.at_ns = kSensorFaultAtNs;
+    plan.duration_ns = kSensorFaultDurationNs;
+    plan.sensor_mode_mask = kSensorFaultModes;
+    plan.fault_id = rl::kSensorFaultId;
+    return run_fusion_experiment(options.run_id, options.mode,
+                                 kSensorFaultProfile, &plan);
   }
   return run_baseline(options.run_id, BaselinePlan{});
 }

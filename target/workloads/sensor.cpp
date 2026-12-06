@@ -6,6 +6,7 @@
  */
 
 #include "workload_common.hpp"
+#include "../common/extended.hpp"
 
 #include <poll.h>
 #include <sys/neutrino.h>
@@ -75,6 +76,75 @@ void* notice_thread(void* argument) {
 
 telemetry::Daemon g_telemetry;
 
+inline void push_fault(uint32_t generation, telemetry::EventCode kind,
+                       telemetry::ReasonCode reason, bool has_actual,
+                       int64_t actual_us, int64_t mono_us) {
+    if (!g_telemetry.active()) {
+        return;
+    }
+    telemetry::Record record = telemetry::make_record(
+        kind, telemetry::SourceCode::Sensor, generation,
+        telemetry::SeverityCode::Warn, mono_us);
+    record.payload.fault.type =
+        static_cast<uint8_t>(telemetry::FaultTypeCode::SensorFault);
+    record.payload.fault.target =
+        static_cast<uint8_t>(telemetry::SourceCode::Sensor);
+    record.payload.fault.has_actual = has_actual ? 1 : 0;
+    record.payload.fault.reason = static_cast<uint16_t>(reason);
+    record.payload.fault.actual_time_us = actual_us;
+    std::memset(record.payload.fault.fault_id, 0,
+                sizeof(record.payload.fault.fault_id));
+    std::memcpy(record.payload.fault.fault_id, kSensorFaultId,
+                std::strlen(kSensorFaultId) + 1);
+    (void)g_telemetry.push(record);
+}
+
+inline void push_sensor_state(uint32_t generation, SensorFaultMode mode,
+                              bool active, uint32_t cycle_index,
+                              telemetry::ReasonCode reason, int64_t mono_us) {
+    if (!g_telemetry.active()) {
+        return;
+    }
+    telemetry::Record record = telemetry::make_record(
+        telemetry::EventCode::SensorFaultState, telemetry::SourceCode::Sensor,
+        generation, telemetry::SeverityCode::Warn, mono_us);
+    record.payload.sensor_fault.mode = static_cast<uint8_t>(mode);
+    record.payload.sensor_fault.active = active ? 1 : 0;
+    record.payload.sensor_fault.reason = static_cast<uint16_t>(reason);
+    record.payload.sensor_fault.cycle_index = cycle_index;
+    (void)g_telemetry.push(record);
+}
+
+inline telemetry::ReasonCode reason_for_mode(SensorFaultMode mode) {
+    switch (mode) {
+    case SensorFaultMode::StaleTimestamp:
+        return telemetry::ReasonCode::StaleTimestamp;
+    case SensorFaultMode::InvalidStatus:
+        return telemetry::ReasonCode::InvalidStatus;
+    case SensorFaultMode::BoundedValueAnomaly:
+        return telemetry::ReasonCode::ValueAnomaly;
+    case SensorFaultMode::DelayedUpdate:
+        return telemetry::ReasonCode::DelayedUpdate;
+    default:
+        return telemetry::ReasonCode::InvalidStatus;
+    }
+}
+
+inline SampleFault sample_fault_for_mode(SensorFaultMode mode) {
+    switch (mode) {
+    case SensorFaultMode::StaleTimestamp:
+        return SampleFault::StaleTimestamp;
+    case SensorFaultMode::InvalidStatus:
+        return SampleFault::InvalidStatus;
+    case SensorFaultMode::BoundedValueAnomaly:
+        return SampleFault::ValueAnomaly;
+    case SensorFaultMode::DelayedUpdate:
+        return SampleFault::DelayedUpdate;
+    default:
+        return SampleFault::None;
+    }
+}
+
 inline void push_skip(uint32_t generation, uint32_t index, uint32_t count,
                       telemetry::ReasonCode reason, int64_t mono_us) {
     if (!g_telemetry.active()) {
@@ -110,14 +180,23 @@ void* sensor_server(void* argument) {
             SampleSnapshot sample{};
             const bool slot_ok = context->slot->read(&sample);
             ReplyStatus status = ReplyStatus::NoSample;
-            if (slot_ok && sample.valid && sample.generation == kGeneration) {
-                const int64_t now_us = monotonic_us();
-                if (now_us >= 0 && sample.sample_time_us >= 0 &&
-                    sample.sample_time_us <= now_us &&
-                    now_us - sample.sample_time_us <= kMaxSampleAgeUs) {
-                    status = ReplyStatus::Ok;
-                } else {
-                    status = ReplyStatus::Stale;
+            if (slot_ok && sample.generation == kGeneration) {
+                const SampleFault injected =
+                    static_cast<SampleFault>(sample.injected);
+                if (injected != SampleFault::None) {
+                    /* The injected reason is reported exactly; the normal
+                     * age/value checks below remain the defence for every
+                     * non-injected sample. */
+                    status = reply_status_for_fault(injected);
+                } else if (sample.valid) {
+                    const int64_t now_us = monotonic_us();
+                    if (now_us >= 0 && sample.sample_time_us >= 0 &&
+                        sample.sample_time_us <= now_us &&
+                        now_us - sample.sample_time_us <= kMaxSampleAgeUs) {
+                        status = ReplyStatus::Ok;
+                    } else {
+                        status = ReplyStatus::Stale;
+                    }
                 }
             }
             Reply reply;
@@ -157,6 +236,50 @@ int main(int argc, char** argv) {
         (void)report_ready(EINVAL);
         return 2;
     }
+
+    /*
+     * P1-02: the supervisor attaches one fixed fault program after the
+     * normal Registration record.  The sensor still reads exactly one
+     * Registration in every v1 run; the extra record exists only when the
+     * feature flag is present.
+     */
+    SensorFaultParams fault_params;
+    std::memset(&fault_params, 0, sizeof(fault_params));
+    bool sensor_fault_run = false;
+    uint32_t fault_mode_count = 0;
+    if ((registration.reserved & kRegistrationSensorFault) != 0) {
+        if (registration.mode == kModeBaseline) {
+            (void)report_ready(EINVAL);
+            return 2;
+        }
+        const int params_error = read_all_timeout(
+            STDIN_FILENO, &fault_params, sizeof(fault_params), 1000);
+        if (params_error != 0) {
+            (void)report_ready(params_error);
+            return 2;
+        }
+        for (uint32_t mode = 0; mode < kSensorFaultMaxModes; ++mode) {
+            if ((fault_params.mode_mask & (1u << mode)) != 0) {
+                ++fault_mode_count;
+            }
+        }
+        if (fault_params.mode_mask == 0 ||
+            (fault_params.mode_mask & ~kSensorFaultAllModes) != 0 ||
+            fault_mode_count == 0 ||
+            fault_params.duration_ns <
+                static_cast<int64_t>(fault_mode_count) *
+                    kSensorFaultMinSegmentNs ||
+            fault_params.duration_ns > kSensorFaultMaxDurationNs ||
+            fault_params.start_ns < registration.t0_ns ||
+            fault_params.start_ns - registration.t0_ns > kDurationNs ||
+            fault_params.start_ns + fault_params.duration_ns >
+                registration.t0_ns + kDurationNs) {
+            (void)report_ready(EINVAL);
+            return 2;
+        }
+        sensor_fault_run = true;
+    }
+
     const uint32_t generation =
         registration.generation > 0 ? static_cast<uint32_t>(registration.generation)
                                     : static_cast<uint32_t>(kGeneration);
@@ -240,6 +363,35 @@ int main(int argc, char** argv) {
     size_t executed = 0;
     bool interrupted = false;
 
+    const int64_t fault_start_ns = fault_params.start_ns;
+    const int64_t fault_end_ns =
+        fault_params.start_ns + fault_params.duration_ns;
+    const int64_t fault_segment_ns =
+        fault_mode_count > 0
+            ? fault_params.duration_ns / static_cast<int64_t>(fault_mode_count)
+            : 0;
+    bool fault_applied = false;
+    bool fault_cleared = false;
+    bool previous_fault = false;
+    uint32_t previous_mode_index = 0;
+    bool previous_normal_valid = false;
+    SampleSnapshot previous_normal;
+    std::memset(&previous_normal, 0, sizeof(previous_normal));
+
+    auto mode_for_index = [](uint32_t wanted) -> SensorFaultMode {
+        uint32_t seen = 0;
+        for (uint32_t bit = 0; bit < kSensorFaultMaxModes; ++bit) {
+            const uint32_t mask = 1u << bit;
+            if ((kSensorFaultAllModes & mask) != 0) {
+                if (seen == wanted) {
+                    return static_cast<SensorFaultMode>(bit + 1);
+                }
+                ++seen;
+            }
+        }
+        return SensorFaultMode::InvalidStatus;
+    };
+
     for (size_t i = 0; i < kMaxCycles; ++i) {
         if (stop_requested(supervisor_pid)) {
             interrupted = true;
@@ -279,19 +431,115 @@ int main(int argc, char** argv) {
             continue;
         }
 
+        const bool in_fault =
+            sensor_fault_run && start_ns >= fault_start_ns &&
+            start_ns < fault_end_ns;
+        SensorFaultMode active_mode = SensorFaultMode::InvalidStatus;
+        uint32_t mode_index = 0;
+        if (in_fault) {
+            if (fault_segment_ns > 0) {
+                mode_index = static_cast<uint32_t>(
+                    (start_ns - fault_start_ns) / fault_segment_ns);
+            }
+            if (mode_index >= fault_mode_count) {
+                mode_index = fault_mode_count - 1;
+            }
+            active_mode = mode_for_index(mode_index);
+        }
+
+        const int64_t start_us = start_ns / 1000;
+        if (sensor_fault_run && in_fault && !fault_applied) {
+            push_fault(generation, telemetry::EventCode::FaultApplied,
+                       telemetry::ReasonCode::FaultApplied, true, start_us,
+                       start_us);
+            push_sensor_state(generation, active_mode, true,
+                              static_cast<uint32_t>(i),
+                              reason_for_mode(active_mode), start_us);
+            fault_applied = true;
+        } else if (sensor_fault_run && in_fault &&
+                   (!previous_fault || mode_index != previous_mode_index)) {
+            push_sensor_state(generation, active_mode, true,
+                              static_cast<uint32_t>(i),
+                              reason_for_mode(active_mode), start_us);
+        }
+        if (sensor_fault_run && !in_fault && fault_applied && !fault_cleared) {
+            push_fault(generation, telemetry::EventCode::FaultCleared,
+                       telemetry::ReasonCode::RecoveredValid, true, start_us,
+                       start_us);
+            push_sensor_state(generation, previous_mode_index < fault_mode_count
+                                             ? mode_for_index(previous_mode_index)
+                                             : SensorFaultMode::InvalidStatus,
+                              false, static_cast<uint32_t>(i),
+                              telemetry::ReasonCode::RecoveredValid, start_us);
+            fault_cleared = true;
+        }
+
         SampleSnapshot sample;
         std::memset(&sample, 0, sizeof(sample));
-        sample.valid = true;
-        sample.sample_seq = static_cast<uint32_t>(i);
-        sample.sample_time_us = start_ns / 1000;
-        sample.speed_mm_s = sensor_speed_mm_s(sample.sample_seq);
+        bool cycle_valid = true;
+        if (in_fault) {
+            const SampleFault injected = sample_fault_for_mode(active_mode);
+            sample.injected = static_cast<uint8_t>(injected);
+            switch (active_mode) {
+            case SensorFaultMode::StaleTimestamp:
+                sample.valid = true;
+                sample.sample_seq = static_cast<uint32_t>(i);
+                sample.sample_time_us =
+                    start_us - (kMaxSampleAgeUs + 20000);
+                sample.speed_mm_s = sensor_speed_mm_s(sample.sample_seq);
+                break;
+            case SensorFaultMode::InvalidStatus:
+                sample.valid = false;
+                sample.sample_seq = static_cast<uint32_t>(i);
+                sample.sample_time_us = start_us;
+                sample.speed_mm_s = 0;
+                cycle_valid = false;
+                break;
+            case SensorFaultMode::BoundedValueAnomaly:
+                sample.valid = true;
+                sample.sample_seq = static_cast<uint32_t>(i);
+                sample.sample_time_us = start_us;
+                /* Outside the healthy 8000..10000 mm/s envelope but still
+                 * a bounded int32 value: Control's range check rejects it. */
+                sample.speed_mm_s = kSpeedMaxMmS + 3000;
+                break;
+            case SensorFaultMode::DelayedUpdate:
+                sample.valid = true;
+                if (previous_normal_valid) {
+                    sample.sample_seq = previous_normal.sample_seq;
+                    sample.sample_time_us = previous_normal.sample_time_us;
+                    sample.speed_mm_s = previous_normal.speed_mm_s;
+                } else {
+                    sample.sample_seq = static_cast<uint32_t>(i);
+                    sample.sample_time_us = start_us - 70000;
+                    sample.speed_mm_s = sensor_speed_mm_s(sample.sample_seq);
+                }
+                break;
+            default:
+                sample.valid = true;
+                sample.sample_seq = static_cast<uint32_t>(i);
+                sample.sample_time_us = start_us;
+                sample.speed_mm_s = sensor_speed_mm_s(sample.sample_seq);
+                break;
+            }
+        } else {
+            sample.valid = true;
+            sample.sample_seq = static_cast<uint32_t>(i);
+            sample.sample_time_us = start_us;
+            sample.speed_mm_s = sensor_speed_mm_s(sample.sample_seq);
+            previous_normal = sample;
+            previous_normal_valid = true;
+        }
         sample.generation = kGeneration;
         slot.publish(sample);
+        previous_fault = in_fault;
+        previous_mode_index = mode_index;
 
         const int64_t finish_ns = monotonic_ns();
         record_cycle(&records[i], release_ns, start_ns,
-                     finish_ns >= 0 ? finish_ns : start_ns, CycleState::Valid,
-                     0, static_cast<int64_t>(sample.sample_seq),
+                     finish_ns >= 0 ? finish_ns : start_ns,
+                     cycle_valid ? CycleState::Valid : CycleState::Invalid, 0,
+                     static_cast<int64_t>(sample.sample_seq),
                      sample.sample_time_us, sample.speed_mm_s, false);
         ++executed;
     }
@@ -353,6 +601,12 @@ int main(int argc, char** argv) {
     (void)pthread_join(server_thread, nullptr);
     channel.destroy();
 
+    if (sensor_fault_run && fault_applied && !fault_cleared) {
+        const int64_t observed_us = monotonic_us();
+        const int64_t clear_us = observed_us >= 0 ? observed_us : 0;
+        push_fault(generation, telemetry::EventCode::FaultCleared,
+                   telemetry::ReasonCode::Canceled, true, clear_us, clear_us);
+    }
     g_telemetry.stop();
 
     int exit_code = interrupted ? 2 : 0;

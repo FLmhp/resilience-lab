@@ -412,6 +412,8 @@ int main(int argc, char** argv) {
             telemetry::IpcResultCode::NoEndpoint;
         int ipc_error = ENOTCONN;
         int64_t elapsed_us = 0;
+        telemetry::ReasonCode invalid_reason =
+            telemetry::ReasonCode::InvalidSample;
 
         if (coid >= 0) {
             const Request request =
@@ -459,18 +461,78 @@ int main(int argc, char** argv) {
                     static_cast<int32_t>(ReplyStatus::NoSample)) {
                     ipc_result = telemetry::IpcResultCode::NoSample;
                     ipc_error = EAGAIN;
+                    /* P1-02: Fusion forwards the exact injected Sensor
+                     * status when its cached sample is unusable. */
+                    switch (static_cast<ReplyStatus>(
+                        reply.upstream_status)) {
+                    case ReplyStatus::StaleTimestamp:
+                        ipc_result =
+                            telemetry::IpcResultCode::StaleTimestamp;
+                        invalid_reason =
+                            telemetry::ReasonCode::StaleTimestamp;
+                        break;
+                    case ReplyStatus::InvalidStatus:
+                        ipc_result =
+                            telemetry::IpcResultCode::InvalidStatus;
+                        invalid_reason =
+                            telemetry::ReasonCode::InvalidStatus;
+                        break;
+                    case ReplyStatus::ValueAnomaly:
+                        ipc_result =
+                            telemetry::IpcResultCode::ValueAnomaly;
+                        invalid_reason =
+                            telemetry::ReasonCode::ValueAnomaly;
+                        break;
+                    case ReplyStatus::DelayedUpdate:
+                        ipc_result =
+                            telemetry::IpcResultCode::DelayedUpdate;
+                        invalid_reason =
+                            telemetry::ReasonCode::DelayedUpdate;
+                        break;
+                    default:
+                        invalid_reason = telemetry::ReasonCode::NoSample;
+                        break;
+                    }
                 } else if (reply.status ==
                            static_cast<int32_t>(ReplyStatus::Stale)) {
                     ipc_result = telemetry::IpcResultCode::Stale;
                     ipc_error = EAGAIN;
+                    invalid_reason = telemetry::ReasonCode::Stale;
+                } else if (reply.status == static_cast<int32_t>(
+                                               ReplyStatus::StaleTimestamp)) {
+                    ipc_result =
+                        telemetry::IpcResultCode::StaleTimestamp;
+                    ipc_error = EAGAIN;
+                    invalid_reason = telemetry::ReasonCode::StaleTimestamp;
+                } else if (reply.status == static_cast<int32_t>(
+                                               ReplyStatus::InvalidStatus)) {
+                    ipc_result =
+                        telemetry::IpcResultCode::InvalidStatus;
+                    ipc_error = EAGAIN;
+                    invalid_reason = telemetry::ReasonCode::InvalidStatus;
+                } else if (reply.status == static_cast<int32_t>(
+                                               ReplyStatus::ValueAnomaly)) {
+                    ipc_result =
+                        telemetry::IpcResultCode::ValueAnomaly;
+                    ipc_error = EAGAIN;
+                    invalid_reason = telemetry::ReasonCode::ValueAnomaly;
+                } else if (reply.status == static_cast<int32_t>(
+                                               ReplyStatus::DelayedUpdate)) {
+                    ipc_result =
+                        telemetry::IpcResultCode::DelayedUpdate;
+                    ipc_error = EAGAIN;
+                    invalid_reason = telemetry::ReasonCode::DelayedUpdate;
                 } else if (reply.status == static_cast<int32_t>(
                                                ReplyStatus::WrongGeneration)) {
                     ipc_result =
                         telemetry::IpcResultCode::WrongGeneration;
                     ipc_error = EPROTO;
+                    invalid_reason =
+                        telemetry::ReasonCode::WrongGeneration;
                 } else {
                     ipc_result = telemetry::IpcResultCode::Error;
                     ipc_error = EPROTO;
+                    invalid_reason = telemetry::ReasonCode::InvalidSample;
                 }
                 cycle_error = ipc_error;
             } else {
@@ -505,6 +567,20 @@ int main(int argc, char** argv) {
                 } else {
                     cycle_error = EINVAL;
                     previous_valid = false;
+                    switch (check) {
+                    case SampleCheck::Stale:
+                        invalid_reason =
+                            telemetry::ReasonCode::StaleTimestamp;
+                        break;
+                    case SampleCheck::InvalidValue:
+                        invalid_reason =
+                            telemetry::ReasonCode::ValueAnomaly;
+                        break;
+                    default:
+                        invalid_reason =
+                            telemetry::ReasonCode::InvalidSample;
+                        break;
+                    }
                 }
             }
             if (outcome.rc < 0 &&
@@ -638,8 +714,20 @@ int main(int argc, char** argv) {
                     case telemetry::IpcResultCode::WrongGeneration:
                         enter_reason = telemetry::ReasonCode::WrongGeneration;
                         break;
+                    case telemetry::IpcResultCode::StaleTimestamp:
+                        enter_reason = telemetry::ReasonCode::StaleTimestamp;
+                        break;
+                    case telemetry::IpcResultCode::InvalidStatus:
+                        enter_reason = telemetry::ReasonCode::InvalidStatus;
+                        break;
+                    case telemetry::IpcResultCode::ValueAnomaly:
+                        enter_reason = telemetry::ReasonCode::ValueAnomaly;
+                        break;
+                    case telemetry::IpcResultCode::DelayedUpdate:
+                        enter_reason = telemetry::ReasonCode::DelayedUpdate;
+                        break;
                     case telemetry::IpcResultCode::Ok:
-                        enter_reason = telemetry::ReasonCode::InvalidSample;
+                        enter_reason = invalid_reason;
                         break;
                     case telemetry::IpcResultCode::Error:
                     default:
