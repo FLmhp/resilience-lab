@@ -138,6 +138,14 @@ class _StopRequested(RuntimeError):
     """Internal marker: the run was cancelled before a workload started."""
 
 
+class _AdoptionError(RuntimeError):
+    """A persisted live run could not be proven active after a host restart."""
+
+
+#: Non-terminal states that can be resumed without replaying ``START_RUN``.
+_ADOPTABLE_STATES = frozenset({c.RunState.CONNECTING, c.RunState.RUNNING})
+
+
 # ---------------------------------------------------------------------------
 # Small helpers
 
@@ -461,6 +469,8 @@ class RunSession:
         self.error_code: str | None = None
         self.events: list[c.Event] = []
         self._event_ids: set[str] = set()
+        self._event_index: dict[str, c.Event] = {}
+        self.gateway_cursor = 0
         self.report: c.Report | None = None
         self.events_sha256: str | None = None
         self.events_bytes = 0
@@ -519,15 +529,14 @@ class RunSession:
         """Append one unique gateway event; duplicates must be identical."""
         with self._lock:
             if event.event_id in self._event_ids:
-                existing = next(
-                    item for item in self.events if item.event_id == event.event_id
-                )
+                existing = self._event_index[event.event_id]
                 if _event_document(existing) != _event_document(event):
                     raise gateway.GatewayProtocolError(
                         "gateway replayed a different event with the same id"
                     )
                 return
             self._event_ids.add(event.event_id)
+            self._event_index[event.event_id] = event
             self.events.append(event)
             line = _event_line(event)
             try:
@@ -535,6 +544,21 @@ class RunSession:
                     handle.write(line)
             except OSError:
                 pass
+
+    def restore_events(self, events: Iterable[c.Event]) -> None:
+        """Load durable events without appending or rewriting the live log."""
+        with self._lock:
+            for event in events:
+                if event.run_id != self.run_id:
+                    raise ValueError("durable event belongs to a different run")
+                if event.event_id in self._event_ids:
+                    existing = self._event_index[event.event_id]
+                    if _event_document(existing) != _event_document(event):
+                        raise ValueError("durable events disagree on one event id")
+                    continue
+                self._event_ids.add(event.event_id)
+                self._event_index[event.event_id] = event
+                self.events.append(event)
 
     def stop(self) -> dict[str, Any]:
         """Request idempotent cancellation; never blocks on the worker."""
@@ -603,12 +627,15 @@ class RunSession:
             "scenario_id": self.scenario_id,
             "config_source": self.config_source,
             "config_hash": c.config_hash(self.experiment),
+            "timeout_s": self.timeout_s,
+            "gateway_cursor": self.gateway_cursor,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
             "started_at": self.started_at,
             "finished_at": self.finished_at,
             "reasons": list(self.reasons),
             "stop_requested": self.stop_requested,
+            "stop_sent": self.stop_sent,
             "error_code": self.error_code,
             "events": {
                 "count": len(self.events),
@@ -649,6 +676,21 @@ def _event_line(event: c.Event) -> bytes:
 
 def _events_bytes(events: Iterable[c.Event]) -> bytes:
     return b"".join(_event_line(event) for event in events)
+
+
+def _event_sequence_gap(events: Iterable[c.Event]) -> str | None:
+    """Return the first per-source sequence gap, if any."""
+    expected: dict[tuple[str, int], int] = {}
+    for event in events:
+        key = (event.source_id.value, event.generation)
+        wanted = expected.get(key, 1)
+        if event.seq != wanted:
+            return (
+                f"sequence gap for {key[0]} generation {key[1]}: "
+                f"expected {wanted}, got {event.seq}"
+            )
+        expected[key] = wanted + 1
+    return None
 
 
 def _report_metrics(report: c.Report) -> dict[str, Any]:
@@ -708,7 +750,17 @@ class RunManager:
     # -- history ------------------------------------------------------------
 
     def _recover_history(self) -> None:
-        """Load completed run metadata and abort runs orphaned by a restart."""
+        """Adopt one provably active live run, then interrupt the remaining ones.
+
+        A run is adopted only when the persisted config, hash, mode and event
+        stream agree and ``GET_STATUS`` on the fresh transport reports the same
+        run id as ``RUNNING``.  ``START_RUN`` is never replayed.  A run whose
+        target reports a terminal state may be recovered separately from its
+        verified authoritative raw NDJSON.  Every other non-terminal run is
+        marked ``HOST_RESTART`` with ``NOT_EVALUATED`` so an interrupted
+        experiment can never look like a completed live result.
+        """
+        candidates: list[tuple[str, Path, dict[str, Any]]] = []
         for directory in sorted(self.runs_root.iterdir()):
             if not directory.is_dir():
                 continue
@@ -724,16 +776,457 @@ class RunManager:
             if metadata.get("data_mode") not in {"live", "replay"}:
                 metadata["data_mode"] = "replay"
             if metadata.get("state") not in {state.value for state in c.TERMINAL_STATES}:
-                metadata["state"] = c.RunState.ABORTED.value
-                metadata["verdict"] = c.Verdict.NOT_EVALUATED.value
-                metadata["reasons"] = list(metadata.get("reasons", [])) + [
-                    "HOST_RESTART: run was not active in this host process"
-                ]
-                metadata["finished_at"] = _utc_now()
+                candidates.append((directory.name, directory, metadata))
+        candidates.sort(
+            key=lambda item: str(item[2].get("created_at") or ""), reverse=True
+        )
+        adopted = False
+        for run_id, directory, metadata in candidates:
+            if not adopted and self._can_attempt_adoption(metadata):
                 try:
-                    _write_json(metadata_path, metadata)
-                except OSError:
+                    recovered = self._adopt_live_run(directory, run_id, metadata)
+                except _AdoptionError as exc:
+                    self._interrupt_run(directory, metadata, str(exc))
+                except Exception as exc:  # noqa: BLE001 - startup must not fail
+                    self._interrupt_run(directory, metadata, type(exc).__name__)
+                else:
+                    if not recovered.terminal:
+                        adopted = True
+                continue
+            if adopted:
+                detail = "another run already owns the single target slot"
+            elif metadata.get("data_mode") == "live" and metadata.get("state") in {
+                state.value for state in _ADOPTABLE_STATES
+            }:
+                detail = "the host backend cannot attach to a live target"
+            else:
+                detail = "run was not active in this host process"
+            self._interrupt_run(directory, metadata, detail)
+
+    def _can_attempt_adoption(self, metadata: Mapping[str, Any]) -> bool:
+        """Return whether adoption is possible for this metadata and backend."""
+        return (
+            getattr(self.backend, "data_mode", None) == "live"
+            and metadata.get("data_mode") == "live"
+            and metadata.get("state") in {state.value for state in _ADOPTABLE_STATES}
+        )
+
+    def _adopt_live_run(
+        self, directory: Path, run_id: str, metadata: Mapping[str, Any]
+    ) -> RunSession:
+        """Prove a live run still active and resume it without ``START_RUN``."""
+        if metadata.get("schema_version") != 1:
+            raise _AdoptionError("metadata schema version is unsupported")
+        if metadata.get("run_id") != run_id:
+            raise _AdoptionError("metadata run id does not match the directory")
+        if metadata.get("verdict") not in {None, c.Verdict.NOT_EVALUATED.value}:
+            raise _AdoptionError("metadata verdict is not NOT_EVALUATED")
+        if metadata.get("error_code") not in {None, ""}:
+            raise _AdoptionError("metadata already carries an error code")
+        if metadata.get("finished_at") not in {None, ""}:
+            raise _AdoptionError("metadata already has a finish time")
+        try:
+            state = c.RunState(metadata.get("state"))
+        except (TypeError, ValueError):
+            raise _AdoptionError("metadata state is invalid") from None
+        if state not in _ADOPTABLE_STATES:
+            raise _AdoptionError(f"state {state.value} cannot be resumed")
+        try:
+            mode = c.Mode(metadata.get("mode"))
+        except (TypeError, ValueError):
+            raise _AdoptionError("metadata mode is invalid") from None
+
+        def require_text(name: str) -> str:
+            value = metadata.get(name)
+            if not isinstance(value, str) or not value:
+                raise _AdoptionError(f"metadata {name} is missing")
+            return value
+
+        config_hash = require_text("config_hash")
+        if re.fullmatch(c.SHA256_RE, config_hash) is None:
+            raise _AdoptionError("metadata config hash is invalid")
+        scenario_id = require_text("scenario_id")
+        config_source = require_text("config_source")
+        created_at = require_text("created_at")
+        started_at = require_text("started_at")
+        updated_at = metadata.get("updated_at")
+        if updated_at is not None and not isinstance(updated_at, str):
+            raise _AdoptionError("metadata update time is invalid")
+        cursor_value = metadata.get("gateway_cursor", 0)
+        if type(cursor_value) is not int or cursor_value < 0:
+            raise _AdoptionError("persisted gateway cursor is invalid")
+        cursor = cursor_value
+        raw_stop_requested = metadata.get("stop_requested")
+        raw_stop_sent = metadata.get("stop_sent")
+        if raw_stop_requested is not None and not isinstance(
+            raw_stop_requested, bool
+        ):
+            raise _AdoptionError("persisted stop flag is invalid")
+        if raw_stop_sent is not None and not isinstance(raw_stop_sent, bool):
+            raise _AdoptionError("persisted stop-sent flag is invalid")
+        stop_requested = raw_stop_requested is True
+        stop_sent = raw_stop_sent is True
+        stop_state_unknown = stop_requested and raw_stop_sent is None
+        if stop_state_unknown:
+            # A pre-fix metadata file did not record whether STOP_RUN was sent.
+            # Never risk a second cancellation; the run still cannot PASS.
+            stop_sent = True
+        if stop_sent and not stop_requested:
+            raise _AdoptionError("persisted stop flags are inconsistent")
+
+        paths = RunPaths(root=directory, run_id=run_id)
+        for name in (
+            "events.ndjson",
+            "events.raw.ndjson",
+            "report.json",
+            "report.html",
+            "verification.json",
+        ):
+            if paths.file(name).exists():
+                raise _AdoptionError(f"finalized evidence already exists: {name}")
+        try:
+            config_raw = paths.file("config.json").read_bytes()
+        except OSError:
+            raise _AdoptionError("config snapshot is missing") from None
+        try:
+            experiment = c.load_experiment_json(config_raw)
+        except (c.ContractError, ValueError):
+            raise _AdoptionError("config snapshot is invalid") from None
+        if c.config_hash(experiment) != config_hash:
+            raise _AdoptionError("config snapshot does not match the stored hash")
+        if experiment.run.mode is not mode:
+            raise _AdoptionError("config mode does not match the stored mode")
+        try:
+            resolved = self.scenarios.resolve(scenario_id, mode)
+        except (InvalidRequest, ValueError):
+            raise _AdoptionError("scenario is not allowlisted in this checkout") from None
+        if c.config_hash(resolved.experiment) != config_hash:
+            raise _AdoptionError("scenario does not match the stored config hash")
+        timeout_value = metadata.get("timeout_s")
+        if (
+            type(timeout_value) in (int, float)
+            and 1.0 <= float(timeout_value) <= 600.0
+        ):
+            timeout_s = float(timeout_value)
+        else:
+            timeout_s = experiment.run.duration_ms / 1000.0 + DEFAULT_RUN_MARGIN_S
+
+        events_path = paths.file("events.live.ndjson")
+        if events_path.exists():
+            try:
+                durable_raw = events_path.read_bytes()
+            except OSError:
+                raise _AdoptionError("durable event log is unreadable") from None
+        else:
+            durable_raw = b""
+        partial = False
+        original_durable_raw = durable_raw
+        if durable_raw and not durable_raw.endswith(b"\n"):
+            partial = True
+            last_newline = durable_raw.rfind(b"\n")
+            durable_raw = durable_raw[: last_newline + 1] if last_newline >= 0 else b""
+        events: list[c.Event] = []
+        for line in durable_raw.splitlines():
+            if not line:
+                raise _AdoptionError("durable event log has an empty line")
+            try:
+                event = c.parse_event(line)
+            except (c.ContractError, ValueError):
+                raise _AdoptionError("durable event log is invalid") from None
+            if event.run_id != run_id:
+                raise _AdoptionError("durable event log belongs to a different run")
+            events.append(event)
+        if partial:
+            cursor = 0
+        cursor_rebuilt = False
+        if cursor and not events:
+            # The guest can replay from the file head; empty dedup is safe and
+            # the authoritative raw download still has to match at the end.
+            cursor = 0
+            cursor_rebuilt = True
+
+        session = RunSession(
+            self,
+            paths,
+            resolved,
+            data_mode="live",
+            timeout_s=timeout_s,
+            config_source=config_source,
+        )
+        session.created_at = created_at
+        session.updated_at = updated_at or created_at
+        session.started_at = started_at
+        session.state = c.RunState.RUNNING
+        session.verdict = c.Verdict.NOT_EVALUATED
+        session.stop_requested = stop_requested
+        session.stop_sent = stop_sent
+        session.gateway_cursor = cursor
+        persisted_reasons = metadata.get("reasons")
+        if isinstance(persisted_reasons, list):
+            for reason in persisted_reasons:
+                if isinstance(reason, str):
+                    session.add_reason(reason)
+        try:
+            session.restore_events(events)
+        except ValueError as exc:
+            raise _AdoptionError(str(exc)) from None
+        if cursor_rebuilt:
+            session.add_reason(
+                "HOST_RESTART_CURSOR_RESET: durable events were unavailable; "
+                "re-reading the guest stream from the head"
+            )
+        if stop_state_unknown:
+            session.add_reason(
+                "HOST_RESTART_STOP_UNKNOWN: stop completion was not recorded; "
+                "STOP_RUN was not resent"
+            )
+
+        connection: TargetConnection | None = None
+        try:
+            attach = getattr(self.backend, "attach", None)
+            if callable(attach):
+                connection = attach(run_id)
+            else:
+                connection = self.backend.open(run_id)
+            try:
+                status = connection.client.get_status(run_id, retry=False)
+            except gateway.GatewayRemoteError as exc:
+                raise _AdoptionError(f"target rejected adoption: {exc.code}") from None
+            except Exception as exc:  # noqa: BLE001 - no transport, no adoption
+                raise _AdoptionError(
+                    f"target status is unavailable: {type(exc).__name__}"
+                ) from None
+            if status.run_id != run_id:
+                raise _AdoptionError("target status belongs to a different run")
+            if status.status is c.RunState.RUNNING:
+                pass
+            elif status.status in c.TERMINAL_STATES:
+                if partial:
+                    session.add_reason(
+                        "HOST_RESTART_EVIDENCE_PARTIAL: ignored an incomplete final NDJSON line"
+                    )
+                self._recover_terminal_live(session, connection, status.status)
+                return session
+            else:
+                raise _AdoptionError(
+                    f"target run is {status.status.value}, not RUNNING"
+                )
+        except (TargetUnavailable, TargetBlocked) as exc:
+            if connection is not None:
+                try:
+                    connection.close()
+                except Exception:  # noqa: BLE001 - cleanup must not mask the failure
                     pass
+            raise _AdoptionError(exc.code) from None
+        except Exception:
+            if connection is not None:
+                try:
+                    connection.close()
+                except Exception:  # noqa: BLE001 - cleanup must not mask the failure
+                    pass
+            raise
+
+        session.add_reason("HOST_RESTART_ADOPTED: resumed live run from durable state")
+        if partial:
+            preserved = self._preserve_torn_live_log(
+                paths, original_durable_raw, durable_raw
+            )
+            session.add_reason(
+                "HOST_RESTART_EVIDENCE_PARTIAL: preserved an incomplete final NDJSON line"
+            )
+            session.add_reason(
+                f"HOST_RESTART_EVIDENCE_REPAIRED: torn stream preserved as {preserved}"
+            )
+        with self._state_lock:
+            self._sessions[run_id] = session
+            self._active = session
+            self._persist(session)
+        self._note_target("CONNECTED", None)
+        thread = threading.Thread(
+            target=self._resume_adopted,
+            args=(session, connection),
+            name=f"rl-resume-{run_id[:8]}",
+            daemon=True,
+        )
+        try:
+            thread.start()
+        except Exception:
+            with self._state_lock:
+                if self._sessions.get(run_id) is session:
+                    del self._sessions[run_id]
+                if self._active is session:
+                    self._active = None
+            try:
+                connection.close()
+            except Exception:  # noqa: BLE001 - cleanup must not mask the failure
+                pass
+            raise
+        return session
+
+    def _preserve_torn_live_log(
+        self, paths: RunPaths, original: bytes, confirmed: bytes
+    ) -> str:
+        """Keep the exact torn live log, then atomically install its prefix.
+
+        ``events.live.ndjson`` is an append-only host stream.  Resuming after a
+        torn final write is only safe when the original bytes are preserved and
+        the file once again ends at a complete newline before ``add_event``
+        appends anything.
+        """
+        name = ""
+        for index in range(1, 1000):
+            candidate_name = f"events.live.torn.{index}.ndjson"
+            if not paths.file(candidate_name).exists():
+                name = candidate_name
+                break
+        if not name:
+            raise _AdoptionError("no free name for the preserved torn live stream")
+        try:
+            _write_atomic(paths.file(name), original)
+        except OSError:
+            raise _AdoptionError("torn live stream could not be preserved") from None
+        try:
+            _write_atomic(paths.file("events.live.ndjson"), confirmed)
+        except OSError:
+            raise _AdoptionError("live stream could not be repaired") from None
+        return name
+
+    def _recover_terminal_live(
+        self,
+        session: RunSession,
+        connection: TargetConnection,
+        terminal_state: c.RunState,
+    ) -> None:
+        """Recover a run that ended while the host was down, using raw bytes.
+
+        This is deliberately separate from active adoption: the guest's
+        authoritative NDJSON must contain a matching ``RUN_END``, must extend
+        the durable stream as an exact prefix, and must pass the same report
+        and verifier path as a normal live completion before any PASS is kept.
+        """
+        raw_path = session.paths.file("events.raw.ndjson")
+        temporary = session.paths.file("events.raw.ndjson.adopting")
+        if temporary.exists():
+            raise _AdoptionError("temporary raw evidence path already exists")
+        try:
+            fetched = connection.fetch_raw(session.run_id, temporary)
+        except Exception as exc:  # noqa: BLE001 - no raw bytes, no recovery
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+            raise _AdoptionError(
+                f"authoritative raw evidence is unavailable: {type(exc).__name__}"
+            ) from None
+        if fetched is None:
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+            raise _AdoptionError("authoritative raw evidence is missing")
+        try:
+            raw_data = fetched.read_bytes()
+        except OSError:
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+            raise _AdoptionError("authoritative raw evidence is unreadable") from None
+        try:
+            if not raw_data.endswith(b"\n"):
+                raise _AdoptionError("authoritative raw evidence has no final newline")
+            raw_events = [c.parse_event(line) for line in raw_data.splitlines()]
+            if not raw_events:
+                raise _AdoptionError("authoritative raw evidence is empty")
+            if any(event.run_id != session.run_id for event in raw_events):
+                raise _AdoptionError(
+                    "authoritative raw evidence belongs to a different run"
+                )
+            if len({event.event_id for event in raw_events}) != len(raw_events):
+                raise _AdoptionError("authoritative raw evidence repeats an event")
+            if _event_sequence_gap(raw_events) is not None:
+                raise _AdoptionError("authoritative raw evidence has a sequence gap")
+            if sum(1 for event in raw_events if event.kind == "RUN_END") != 1:
+                raise _AdoptionError(
+                    "authoritative raw evidence does not have exactly one RUN_END"
+                )
+            end = raw_events[-1]
+            if end.kind != "RUN_END":
+                raise _AdoptionError("authoritative raw evidence has no RUN_END")
+            if getattr(end.data, "status", None) is not terminal_state:
+                raise _AdoptionError(
+                    "authoritative raw evidence contradicts the target status"
+                )
+            if len(session.events) > len(raw_events):
+                raise _AdoptionError(
+                    "durable stream is longer than authoritative raw evidence"
+                )
+            for index, event in enumerate(session.events):
+                if _event_document(raw_events[index]) != _event_document(event):
+                    raise _AdoptionError(
+                        "durable stream is not a prefix of authoritative raw evidence"
+                    )
+            session.restore_events(raw_events)
+        except _AdoptionError:
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+            raise
+        except (c.ContractError, ValueError):
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+            raise _AdoptionError("authoritative raw evidence is invalid") from None
+        try:
+            os.replace(temporary, raw_path)
+        except OSError:
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+            raise _AdoptionError(
+                "authoritative raw evidence could not be stored"
+            ) from None
+        session.raw_sha256 = _sha256_bytes(raw_data)
+        session.add_reason(
+            "HOST_RESTART_RECOVERED: terminal run verified from authoritative raw evidence"
+        )
+        try:
+            connection.close()
+        except Exception:  # noqa: BLE001 - verified evidence outweighs cleanup
+            pass
+        session.state = c.RunState.RUNNING
+        session.transition(c.RunState.COLLECTING)
+        session.transition(c.RunState.VERIFYING)
+        self._finalize(session, terminal_state, live_evidence_complete=True)
+        with self._state_lock:
+            self._sessions[session.run_id] = session
+
+    def _interrupt_run(
+        self, directory: Path, metadata: dict[str, Any], detail: str
+    ) -> None:
+        """Mark an unadoptable persisted run as an explicit host-restart loss."""
+        metadata["state"] = c.RunState.ABORTED.value
+        metadata["verdict"] = c.Verdict.NOT_EVALUATED.value
+        raw_reasons = metadata.get("reasons")
+        reasons = [item for item in raw_reasons if isinstance(item, str)] if isinstance(
+            raw_reasons, list
+        ) else []
+        reason = "".join(
+            character if 0x20 <= ord(character) != 0x7F else " "
+            for character in f"HOST_RESTART: {detail}"
+        ).strip()[:256]
+        if reason and reason not in reasons:
+            reasons.append(reason)
+        metadata["reasons"] = reasons[-64:]
+        metadata["finished_at"] = _utc_now()
+        metadata["updated_at"] = metadata["finished_at"]
+        try:
+            _write_json(directory / "run.json", metadata)
+        except OSError:
+            pass
 
     def backend_health(self) -> dict[str, Any]:
         """Return the last known target connection state."""
@@ -827,7 +1320,7 @@ class RunManager:
             pass
 
     def _execute(self, session: RunSession) -> None:
-        """Run the live/replay state machine for one session."""
+        """Run the live/replay state machine for one new session."""
         connection: TargetConnection | None = None
         try:
             if session.stop_requested:
@@ -852,82 +1345,9 @@ class RunManager:
                 limit=200,
                 on_event=session.add_event,
             )
-            deadline = time.monotonic() + session.timeout_s
-            terminal_state: c.RunState | None = None
-            while True:
-                if session.stop_requested and not session.stop_sent:
-                    self._request_stop(session, connection)
-                try:
-                    batch = stream.poll_once()
-                except (
-                    gateway.GatewayConnectionLost,
-                    gateway.GatewayTimeout,
-                    gateway.GatewayProtocolError,
-                ) as exc:
-                    if time.monotonic() >= deadline + STOP_GRACE_S:
-                        raise TargetUnavailable(
-                            f"connection lost and reconnect deadline expired: "
-                            f"{type(exc).__name__}"
-                        ) from None
-                    try:
-                        connection.reconnect()
-                    except Exception as retry_exc:  # noqa: BLE001
-                        raise TargetUnavailable(
-                            f"target connection lost: {type(retry_exc).__name__}"
-                        ) from None
-                    stream.rebind(connection.client)
-                    self._note_target("CONNECTED", None)
-                    continue
-                if not batch.has_more:
-                    status = connection.client.get_status(session.run_id)
-                    if status.status in c.TERMINAL_STATES:
-                        terminal_state = status.status
-                        break
-                if time.monotonic() >= deadline:
-                    if not session.stop_sent:
-                        session.add_reason("HOST_TIMEOUT: bounded host deadline expired")
-                        self._request_stop(session, connection)
-                        deadline = time.monotonic() + STOP_GRACE_S
-                        continue
-                    raise TargetUnavailable("STOP_RUN did not reach a terminal state")
-                time.sleep(POLL_INTERVAL_S)
-            if stream.invalid:
-                session.add_reason(f"EVENT_STREAM_INVALID: {stream.invalid_reason}")
-            session.transition(c.RunState.COLLECTING)
-            raw_matches_stream = False
-            try:
-                raw_path = connection.fetch_raw(
-                    session.run_id, session.paths.file("events.raw.ndjson")
-                )
-                if raw_path is not None:
-                    raw_data = raw_path.read_bytes()
-                    session.raw_sha256 = _sha256_bytes(raw_data)
-                    if not raw_data.endswith(b"\n"):
-                        session.add_reason(
-                            "RAW_EVIDENCE_TRUNCATED: guest NDJSON has no final newline"
-                        )
-                    else:
-                        raw_events = [c.parse_event(line) for line in raw_data.splitlines()]
-                        raw_matches_stream = raw_events == session.events
-                        if not raw_matches_stream:
-                            session.add_reason(
-                                "RAW_EVIDENCE_MISMATCH: downloaded NDJSON differs from "
-                                "the gateway event stream"
-                            )
-                elif session.data_mode == "live":
-                    session.add_reason("RAW_EVIDENCE_MISSING: guest events were not downloaded")
-            except c.ContractError:
-                session.add_reason("RAW_EVIDENCE_INVALID: guest NDJSON contains a malformed event")
-            except Exception as exc:  # noqa: BLE001 - evidence gap is recorded
-                session.add_reason(f"RAW_EVIDENCE_UNAVAILABLE: {type(exc).__name__}")
-            connection.close()
+            terminal_state, stream = self._poll_run(session, connection, stream)
+            self._collect_and_finalize(session, connection, terminal_state, stream)
             connection = None
-            session.transition(c.RunState.VERIFYING)
-            self._finalize(
-                session,
-                terminal_state,
-                live_evidence_complete=raw_matches_stream and not stream.invalid,
-            )
         except _StopRequested:
             session.add_reason("CANCELLED: stop requested before the workload started")
             session.fail(c.RunState.ABORTED, "CANCELLED", "cancelled before start")
@@ -952,6 +1372,183 @@ class RunManager:
                 session._done.set()
             self._persist(session)
 
+    def _resume_adopted(
+        self, session: RunSession, connection: TargetConnection
+    ) -> None:
+        """Continue a proven live run after restart without replaying START_RUN."""
+        try:
+            session._connection = connection
+            self._note_target("CONNECTED", None)
+            if session.stop_requested and not session.stop_sent:
+                self._request_stop(session, connection)
+            stream = gateway.GatewayEventStream(
+                connection.client,
+                session.run_id,
+                cursor=session.gateway_cursor,
+                limit=200,
+                on_event=session.add_event,
+            )
+            terminal_state, stream = self._poll_run(
+                session,
+                connection,
+                stream,
+                reset_cursor_on_invalid=True,
+            )
+            self._collect_and_finalize(
+                session,
+                connection,
+                terminal_state,
+                stream,
+                sequence_invalid=_event_sequence_gap(session.events),
+            )
+            connection = None
+        except (TargetUnavailable, TargetBlocked) as exc:
+            session.error_code = exc.code
+            session.fail(c.RunState.ERROR, exc.code, str(exc))
+        except gateway.GatewayError as exc:
+            session.error_code = "GATEWAY_ERROR"
+            session.fail(c.RunState.ERROR, "GATEWAY_ERROR", type(exc).__name__)
+        except Exception as exc:  # noqa: BLE001 - terminal state must always be set
+            session.error_code = "RUN_ERROR"
+            session.fail(c.RunState.ERROR, "RUN_ERROR", type(exc).__name__)
+        finally:
+            if connection is not None:
+                try:
+                    connection.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            with self._state_lock:
+                if self._active is session:
+                    self._active = None
+                session._done.set()
+            self._persist(session)
+
+    def _poll_run(
+        self,
+        session: RunSession,
+        connection: TargetConnection,
+        stream: gateway.GatewayEventStream,
+        *,
+        reset_cursor_on_invalid: bool = False,
+    ) -> tuple[c.RunState | None, gateway.GatewayEventStream]:
+        """Poll one bound stream until the target reports a terminal state."""
+        deadline = time.monotonic() + session.timeout_s
+        terminal_state: c.RunState | None = None
+        reset_used = False
+        while True:
+            if session.stop_requested and not session.stop_sent:
+                self._request_stop(session, connection)
+            try:
+                batch = stream.poll_once()
+            except gateway.GatewayRemoteError as exc:
+                if (
+                    reset_cursor_on_invalid
+                    and not reset_used
+                    and exc.code == "INVALID_CURSOR"
+                    and session.gateway_cursor != 0
+                ):
+                    reset_used = True
+                    session.gateway_cursor = 0
+                    self._persist(session)
+                    stream = gateway.GatewayEventStream(
+                        connection.client,
+                        session.run_id,
+                        cursor=0,
+                        limit=200,
+                        on_event=session.add_event,
+                    )
+                    continue
+                raise
+            except (
+                gateway.GatewayConnectionLost,
+                gateway.GatewayTimeout,
+                gateway.GatewayProtocolError,
+            ) as exc:
+                if time.monotonic() >= deadline + STOP_GRACE_S:
+                    raise TargetUnavailable(
+                        f"connection lost and reconnect deadline expired: "
+                        f"{type(exc).__name__}"
+                    ) from None
+                try:
+                    connection.reconnect()
+                except Exception as retry_exc:  # noqa: BLE001
+                    raise TargetUnavailable(
+                        f"target connection lost: {type(retry_exc).__name__}"
+                    ) from None
+                stream.rebind(connection.client)
+                self._note_target("CONNECTED", None)
+                continue
+            if stream.cursor != session.gateway_cursor:
+                session.gateway_cursor = stream.cursor
+                self._persist(session)
+            if not batch.has_more:
+                status = connection.client.get_status(session.run_id)
+                if status.status in c.TERMINAL_STATES:
+                    terminal_state = status.status
+                    break
+            if time.monotonic() >= deadline:
+                if not session.stop_sent:
+                    session.add_reason("HOST_TIMEOUT: bounded host deadline expired")
+                    self._request_stop(session, connection)
+                    deadline = time.monotonic() + STOP_GRACE_S
+                    continue
+                raise TargetUnavailable("STOP_RUN did not reach a terminal state")
+            time.sleep(POLL_INTERVAL_S)
+        return terminal_state, stream
+
+    def _collect_and_finalize(
+        self,
+        session: RunSession,
+        connection: TargetConnection,
+        terminal_state: c.RunState | None,
+        stream: gateway.GatewayEventStream,
+        *,
+        sequence_invalid: str | None = None,
+    ) -> None:
+        """Download authoritative raw evidence and finalize the run."""
+        if stream.invalid:
+            session.add_reason(f"EVENT_STREAM_INVALID: {stream.invalid_reason}")
+        elif sequence_invalid is not None:
+            session.add_reason(f"EVENT_STREAM_INVALID: {sequence_invalid}")
+        session.transition(c.RunState.COLLECTING)
+        raw_matches_stream = False
+        try:
+            raw_path = connection.fetch_raw(
+                session.run_id, session.paths.file("events.raw.ndjson")
+            )
+            if raw_path is not None:
+                raw_data = raw_path.read_bytes()
+                session.raw_sha256 = _sha256_bytes(raw_data)
+                if not raw_data.endswith(b"\n"):
+                    session.add_reason(
+                        "RAW_EVIDENCE_TRUNCATED: guest NDJSON has no final newline"
+                    )
+                else:
+                    raw_events = [c.parse_event(line) for line in raw_data.splitlines()]
+                    raw_matches_stream = raw_events == session.events
+                    if not raw_matches_stream:
+                        session.add_reason(
+                            "RAW_EVIDENCE_MISMATCH: downloaded NDJSON differs from "
+                            "the gateway event stream"
+                        )
+            elif session.data_mode == "live":
+                session.add_reason("RAW_EVIDENCE_MISSING: guest events were not downloaded")
+        except c.ContractError:
+            session.add_reason("RAW_EVIDENCE_INVALID: guest NDJSON contains a malformed event")
+        except Exception as exc:  # noqa: BLE001 - evidence gap is recorded
+            session.add_reason(f"RAW_EVIDENCE_UNAVAILABLE: {type(exc).__name__}")
+        connection.close()
+        session.transition(c.RunState.VERIFYING)
+        self._finalize(
+            session,
+            terminal_state,
+            live_evidence_complete=(
+                raw_matches_stream
+                and not stream.invalid
+                and sequence_invalid is None
+            ),
+        )
+
     def _request_stop(
         self, session: RunSession, connection: TargetConnection
     ) -> None:
@@ -959,6 +1556,8 @@ class RunManager:
             return
         session.stop_sent = True
         session.add_reason("CANCEL_REQUESTED: stop requested by the host")
+        # Persist before sending so a restart can never issue STOP_RUN twice.
+        self._persist(session)
         try:
             connection.client.stop_run(session.run_id, retry=False)
         except gateway.GatewayError as exc:

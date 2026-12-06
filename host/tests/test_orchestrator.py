@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
+import uuid
 from pathlib import Path
 
 import pytest
 
 from resiliencelab import contracts as c
+from resiliencelab import gateway
 from resiliencelab import orchestrator
 
 from t08_fixtures import FailingBackend, FakeBackend, FakeConnection, make_repository
@@ -269,3 +272,496 @@ def test_two_submissions_conflict(tmp_path: Path) -> None:
     first.stop()
     backend.gate.set()
     assert first.join(20)
+
+
+class _HostCrash(RuntimeError):
+    """Abrupt worker failure used to simulate a host process restart."""
+
+
+def _event_bytes(event: c.Event) -> bytes:
+    return (
+        json.dumps(
+            event.model_dump(mode="json", by_alias=True),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode("utf-8")
+        + b"\n"
+    )
+
+
+class _AdoptClient:
+    """Gateway client for a live run that either crashes or resumes."""
+
+    def __init__(self, backend: "_AdoptBackend", run_id: str) -> None:
+        self._backend = backend
+        self.run_id = run_id
+        self.delivered = 0
+        self.closed = 0
+
+    def start_run(self, run_id: str, experiment: c.Experiment, **_kwargs) -> c.AckResponse:
+        self._backend.start_calls += 1
+        if not self._backend.allow_start:
+            raise AssertionError("START_RUN must not be replayed after a restart")
+        return c.AckResponse(
+            v=1,
+            type="ACK",
+            request_id=str(uuid.uuid4()),
+            run_id=run_id,
+            ok=True,
+            status=c.RunState.RUNNING,
+        )
+
+    def get_events(
+        self, run_id: str, *, cursor: int = 0, limit: int = 200, **_kwargs
+    ) -> gateway.EventsBatch:
+        self._backend.event_calls += 1
+        if (
+            self._backend.crash_after is not None
+            and self._backend.event_calls > self._backend.crash_after
+        ):
+            raise _HostCrash("simulated host restart")
+        self._backend.poll_started.set()
+        if self._backend.gate is not None:
+            self._backend.gate.wait(15)
+        events = self._backend.events_for(run_id)
+        start = min(cursor, len(events))
+        stop = min(start + self._backend.batch, len(events))
+        frames = tuple(
+            c.EventFrame(
+                v=1,
+                type="EVENT",
+                request_id=str(uuid.uuid4()),
+                run_id=run_id,
+                cursor=index + 1,
+                event=events[index],
+            )
+            for index in range(start, stop)
+        )
+        self.delivered = stop
+        return gateway.EventsBatch(
+            events=frames,
+            next_cursor=stop,
+            has_more=stop < len(events),
+        )
+
+    def get_status(self, run_id: str, **_kwargs) -> c.AckResponse:
+        self._backend.status_calls += 1
+        if self._backend.response_status is not None:
+            status = self._backend.response_status
+        else:
+            events = self._backend.events_for(run_id)
+            status = (
+                c.RunState.COMPLETED
+                if self.delivered >= len(events)
+                else c.RunState.RUNNING
+            )
+        return c.AckResponse(
+            v=1,
+            type="ACK",
+            request_id=str(uuid.uuid4()),
+            run_id=self._backend.response_run_id or run_id,
+            ok=True,
+            status=status,
+        )
+
+    def stop_run(self, run_id: str, **_kwargs) -> c.AckResponse:
+        self._backend.stop_calls += 1
+        return self.get_status(run_id)
+
+    def close(self) -> None:
+        self.closed += 1
+
+    def stderr_tail(self) -> str:
+        return "fixture adoption transport; no token"
+
+
+class _AdoptConnection:
+    """One fake transport for an adoptable live run."""
+
+    def __init__(self, backend: "_AdoptBackend", run_id: str) -> None:
+        self._backend = backend
+        self.run_id = run_id
+        self.client = _AdoptClient(backend, run_id)
+        self.closed = 0
+
+    def reconnect(self) -> None:
+        self.client = _AdoptClient(self._backend, self.run_id)
+
+    def fetch_raw(self, run_id: str, destination: Path) -> Path:
+        events = self._backend.events_for(run_id)
+        if self._backend.tamper_raw:
+            events = events[:-1]
+        elif self._backend.tamper_gap:
+            events = events[:10] + events[11:]
+        destination.write_bytes(b"".join(_event_bytes(event) for event in events))
+        return destination
+
+    def diagnostics(self) -> str:
+        return ""
+
+    def close(self) -> None:
+        self.closed += 1
+
+
+class _AdoptBackend:
+    """Live-labelled fixture backend with explicit crash and resume behavior."""
+
+    data_mode = "live"
+    transport = "fixture-live"
+    build_id = "test-build-adopt"
+    source_revision = "UNBORN"
+
+    def __init__(
+        self,
+        *,
+        allow_start: bool,
+        batch: int = 200,
+        crash_after: int | None = None,
+        gate: threading.Event | None = None,
+        tamper_raw: bool = False,
+        tamper_gap: bool = False,
+    ) -> None:
+        self._source = FakeBackend()
+        self.allow_start = allow_start
+        self.batch = batch
+        self.crash_after = crash_after
+        self.gate = gate
+        self.tamper_raw = tamper_raw
+        self.tamper_gap = tamper_gap
+        self.poll_started = threading.Event()
+        self.opens = 0
+        self.attach_calls = 0
+        self.start_calls = 0
+        self.stop_calls = 0
+        self.status_calls = 0
+        self.event_calls = 0
+        self.response_run_id: str | None = None
+        self.response_status: c.RunState | None = None
+        self.connections: list[_AdoptConnection] = []
+
+    def preflight(self) -> None:
+        return None
+
+    def open(self, run_id: str) -> _AdoptConnection:
+        self.opens += 1
+        connection = _AdoptConnection(self, run_id)
+        self.connections.append(connection)
+        return connection
+
+    def attach(self, run_id: str) -> _AdoptConnection:
+        self.attach_calls += 1
+        connection = _AdoptConnection(self, run_id)
+        self.connections.append(connection)
+        return connection
+
+    def events_for(self, run_id: str) -> list[c.Event]:
+        return self._source.events_for(run_id)
+
+    def health(self) -> dict:
+        return {
+            "configured": True,
+            "state": "CONNECTED",
+            "transport": self.transport,
+            "last_error": None,
+        }
+
+
+def _crash_active_live_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[str, dict, Path]:
+    """Leave one RUNNING live run on disk as if the host had just died."""
+
+    def retain_running(
+        session: orchestrator.RunSession,
+        state: c.RunState,
+        code: str,
+        message: str,
+    ) -> None:
+        # A real process death writes no terminal state.  Keep the persisted
+        # metadata non-terminal while the simulated worker unwinds.
+        session.error_code = None
+
+    backend = _AdoptBackend(allow_start=True, batch=3, crash_after=1)
+    with monkeypatch.context() as patch:
+        patch.setattr(orchestrator.RunSession, "fail", retain_running)
+        manager = _manager(tmp_path, backend)
+        try:
+            session = manager.start_run(manager.scenarios.resolve("fusion-crash", None))
+            assert session.join(10)
+        finally:
+            manager.close()
+    metadata_path = session.paths.file("run.json")
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    assert session.state is c.RunState.RUNNING
+    assert metadata["state"] == c.RunState.RUNNING.value
+    assert metadata["data_mode"] == "live"
+    assert metadata["gateway_cursor"] == 3
+    assert session.paths.file("events.live.ndjson").read_bytes().count(b"\n") == 3
+    return session.run_id, metadata, session.paths.directory
+
+
+def test_restart_adopts_active_live_run_without_replaying_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id, persisted, directory = _crash_active_live_run(tmp_path, monkeypatch)
+    durable = [
+        c.parse_event(line)
+        for line in (directory / "events.live.ndjson").read_bytes().splitlines()
+    ]
+    gate = threading.Event()
+    backend = _AdoptBackend(allow_start=False, batch=200, gate=gate)
+    manager = _manager(tmp_path, backend)
+    try:
+        session = manager._sessions[run_id]
+        assert manager._active is session
+        assert session.run_id == run_id
+        assert session.state is c.RunState.RUNNING
+        assert session.data_mode == "live"
+        assert session.created_at == persisted["created_at"]
+        assert session.config_source == persisted["config_source"]
+        assert c.config_hash(session.experiment) == persisted["config_hash"]
+        assert session.gateway_cursor == 3
+        assert [event.event_id for event in session.events] == [
+            event.event_id for event in durable
+        ]
+        assert backend.start_calls == 0
+        assert backend.attach_calls == 1
+        assert backend.opens == 0
+        assert backend.stop_calls == 0
+        assert backend.poll_started.wait(5)
+        restored, _, _ = manager.events_slice(run_id, cursor=0, limit=500)
+        assert [item["event"]["event_id"] for item in restored] == [
+            event.event_id for event in durable
+        ]
+        assert manager.get_run(run_id)["state"] == "RUNNING"
+        with pytest.raises(orchestrator.RunBusy):
+            manager.start_run(manager.scenarios.resolve("fusion-crash", None))
+        gate.set()
+        assert session.join(20)
+        assert session.state is c.RunState.COMPLETED
+        assert session.verdict is c.Verdict.PASS
+        assert backend.start_calls == 0
+        assert backend.stop_calls == 0
+        final, next_cursor, has_more = manager.events_slice(
+            run_id, cursor=0, limit=500
+        )
+        assert next_cursor == len(final)
+        assert has_more is False
+        ids = [item["event"]["event_id"] for item in final]
+        assert ids[: len(durable)] == [event.event_id for event in durable]
+        assert len(ids) == len(set(ids))
+        raw_lines = session.paths.file("events.raw.ndjson").read_bytes().splitlines()
+        assert len(final) == len(raw_lines)
+        assert session.snapshot()["data_mode"] == "live"
+        assert any(
+            reason.startswith("HOST_RESTART_ADOPTED:")
+            for reason in session.reasons
+        )
+    finally:
+        gate.set()
+        manager.close()
+
+
+@pytest.mark.parametrize("recording", ["sent", "unknown"])
+def test_restart_adoption_never_replays_a_persisted_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recording: str
+) -> None:
+    run_id, _, directory = _crash_active_live_run(tmp_path, monkeypatch)
+    metadata_path = directory / "run.json"
+    persisted = json.loads(metadata_path.read_text(encoding="utf-8"))
+    persisted["stop_requested"] = True
+    if recording == "sent":
+        persisted["stop_sent"] = True
+    else:
+        persisted.pop("stop_sent", None)
+    metadata_path.write_text(
+        json.dumps(persisted, sort_keys=True, indent=2) + "\n", encoding="utf-8"
+    )
+    gate = threading.Event()
+    backend = _AdoptBackend(allow_start=False, batch=200, gate=gate)
+    manager = _manager(tmp_path, backend)
+    try:
+        session = manager._sessions[run_id]
+        assert session.stop_requested is True
+        assert session.stop_sent is True
+        if recording == "unknown":
+            assert any(
+                reason.startswith("HOST_RESTART_STOP_UNKNOWN:")
+                for reason in session.reasons
+            )
+        assert backend.poll_started.wait(5)
+        assert backend.stop_calls == 0
+        gate.set()
+        assert session.join(20)
+        assert backend.stop_calls == 0
+        assert backend.start_calls == 0
+        assert session.state is c.RunState.COMPLETED
+        assert session.verdict is not c.Verdict.PASS
+    finally:
+        gate.set()
+        manager.close()
+
+
+def test_restart_without_metadata_identity_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id, _, directory = _crash_active_live_run(tmp_path, monkeypatch)
+    metadata_path = directory / "run.json"
+    persisted = json.loads(metadata_path.read_text(encoding="utf-8"))
+    del persisted["config_hash"]
+    metadata_path.write_text(
+        json.dumps(persisted, sort_keys=True, indent=2) + "\n", encoding="utf-8"
+    )
+    backend = _AdoptBackend(allow_start=False)
+    manager = _manager(tmp_path, backend)
+    try:
+        assert backend.attach_calls == 0
+        assert backend.opens == 0
+        assert backend.start_calls == 0
+        assert manager._active is None
+        assert run_id not in manager._sessions
+        interrupted = json.loads(metadata_path.read_text(encoding="utf-8"))
+        assert interrupted["state"] == c.RunState.ABORTED.value
+        assert interrupted["verdict"] == c.Verdict.NOT_EVALUATED.value
+        assert interrupted["data_mode"] == "live"
+        assert any(
+            reason.startswith("HOST_RESTART:")
+            for reason in interrupted["reasons"]
+        )
+        assert manager.get_run(run_id)["state"] == c.RunState.ABORTED.value
+    finally:
+        manager.close()
+
+
+def test_restart_repairs_a_torn_live_log_without_losing_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id, _, directory = _crash_active_live_run(tmp_path, monkeypatch)
+    live_path = directory / "events.live.ndjson"
+    confirmed = live_path.read_bytes()
+    with live_path.open("ab") as handle:
+        handle.write(b'{"run_id":"torn')
+    torn_original = live_path.read_bytes()
+    gate = threading.Event()
+    backend = _AdoptBackend(allow_start=False, batch=200, gate=gate)
+    manager = _manager(tmp_path, backend)
+    try:
+        session = manager._sessions[run_id]
+        assert session.gateway_cursor == 0
+        preserved = directory / "events.live.torn.1.ndjson"
+        assert preserved.read_bytes() == torn_original
+        assert live_path.read_bytes() == confirmed
+        assert backend.poll_started.wait(5)
+        gate.set()
+        assert session.join(20)
+        assert session.state is c.RunState.COMPLETED
+        assert session.verdict is c.Verdict.PASS
+        repaired = live_path.read_bytes()
+        assert repaired.endswith(b"\n")
+        lines = repaired.splitlines()
+        live_events = [c.parse_event(line) for line in lines]
+        assert len(live_events) == len(session.events)
+        assert [event.event_id for event in live_events] == [
+            event.event_id for event in session.events
+        ]
+        assert session.snapshot()["data_mode"] == "live"
+    finally:
+        gate.set()
+        manager.close()
+
+
+def test_restart_with_wrong_target_identity_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id, _, directory = _crash_active_live_run(tmp_path, monkeypatch)
+    backend = _AdoptBackend(allow_start=False)
+    backend.response_run_id = "22222222-2222-4222-8222-222222222222"
+    manager = _manager(tmp_path, backend)
+    try:
+        assert backend.attach_calls == 1
+        assert backend.start_calls == 0
+        assert backend.connections[0].closed == 1
+        assert manager._active is None
+        assert run_id not in manager._sessions
+        interrupted = json.loads(
+            (directory / "run.json").read_text(encoding="utf-8")
+        )
+        assert interrupted["state"] == c.RunState.ABORTED.value
+        assert interrupted["verdict"] == c.Verdict.NOT_EVALUATED.value
+        assert interrupted["data_mode"] == "live"
+        assert any(
+            reason.startswith("HOST_RESTART:")
+            for reason in interrupted["reasons"]
+        )
+    finally:
+        manager.close()
+
+
+def test_restart_recovers_a_terminal_run_from_verified_raw_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id, _, directory = _crash_active_live_run(tmp_path, monkeypatch)
+    backend = _AdoptBackend(allow_start=False)
+    backend.response_status = c.RunState.COMPLETED
+    manager = _manager(tmp_path, backend)
+    try:
+        session = manager._sessions[run_id]
+        assert manager._active is None
+        assert session.state is c.RunState.COMPLETED
+        assert session.verdict is c.Verdict.PASS
+        assert session.data_mode == "live"
+        assert backend.attach_calls == 1
+        assert backend.start_calls == 0
+        assert backend.stop_calls == 0
+        persisted = json.loads((directory / "run.json").read_text(encoding="utf-8"))
+        assert persisted["state"] == c.RunState.COMPLETED.value
+        assert persisted["verdict"] == c.Verdict.PASS.value
+        assert (directory / "events.raw.ndjson").is_file()
+        assert (directory / "events.ndjson").is_file()
+        assert (directory / "report.json").is_file()
+        assert (directory / "events.live.ndjson").read_bytes().count(b"\n") == 3
+        final, _, _ = manager.events_slice(run_id, cursor=0, limit=500)
+        raw_lines = (directory / "events.raw.ndjson").read_bytes().splitlines()
+        assert len(final) == len(raw_lines)
+        assert any(
+            reason.startswith("HOST_RESTART_RECOVERED:")
+            for reason in session.reasons
+        )
+        replayed = orchestrator.replay_run(manager, run_id)
+        assert replayed["data_mode"] == "replay"
+        assert replayed["identical"] is True
+        assert replayed["verdict"] == c.Verdict.PASS.value
+    finally:
+        manager.close()
+
+
+@pytest.mark.parametrize("corruption", ["missing-terminal", "sequence-gap"])
+def test_restart_terminal_recovery_rejects_corrupt_raw_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, corruption: str
+) -> None:
+    run_id, _, directory = _crash_active_live_run(tmp_path, monkeypatch)
+    backend = _AdoptBackend(
+        allow_start=False,
+        tamper_raw=corruption == "missing-terminal",
+        tamper_gap=corruption == "sequence-gap",
+    )
+    backend.response_status = c.RunState.COMPLETED
+    manager = _manager(tmp_path, backend)
+    try:
+        assert manager._active is None
+        assert run_id not in manager._sessions
+        assert backend.start_calls == 0
+        assert not (directory / "events.ndjson").exists()
+        assert not (directory / "events.raw.ndjson").exists()
+        assert not (directory / "events.raw.ndjson.adopting").exists()
+        assert not (directory / "report.json").exists()
+        interrupted = json.loads((directory / "run.json").read_text(encoding="utf-8"))
+        assert interrupted["state"] == c.RunState.ABORTED.value
+        assert interrupted["verdict"] == c.Verdict.NOT_EVALUATED.value
+        assert any(
+            reason.startswith("HOST_RESTART:")
+            for reason in interrupted["reasons"]
+        )
+    finally:
+        manager.close()

@@ -14,6 +14,7 @@ import pytest
 
 from resiliencelab import contracts
 from resiliencelab import live
+from resiliencelab import orchestrator
 
 _RUN_ID = "11111111-1111-4111-8111-111111111111"
 _OTHER_RUN_ID = "22222222-2222-4222-8222-222222222222"
@@ -88,8 +89,10 @@ class FakeRunner:
         self.open_calls = 0
         self.reconnect_calls = 0
         self.killed = 0
+        self.space_calls = 0
 
     def check_live_space(self, evidence: Any, spec: Any) -> dict[str, bool]:
+        self.space_calls += 1
         return {"ok": True}
 
     def open_live_gateway(
@@ -268,3 +271,29 @@ def test_kill_gateway_keeps_the_deliberate_terminal_path() -> None:
         assert backend.health()["state"] == "CONNECTED"
     finally:
         connection.close()
+
+
+def test_attach_opens_a_gateway_without_new_run_preflight() -> None:
+    """Adoption attaches to the existing run without a new-run space check."""
+    client = FakeClient()
+    session = FakeSession(client)
+    runner = FakeRunner([session])
+    backend = live.LiveBackend(spec=None, evidence=None, runner=runner)
+    connection = backend.attach(_RUN_ID)
+    try:
+        assert connection.client is client
+        assert runner.open_calls == 1
+        assert runner.space_calls == 0
+        assert backend.health()["state"] == "CONNECTED"
+    finally:
+        connection.close()
+
+
+def test_attach_reports_a_missing_gateway_as_unavailable() -> None:
+    runner = FakeRunner([])
+    backend = live.LiveBackend(spec=None, evidence=None, runner=runner)
+    with pytest.raises(orchestrator.TargetUnavailable) as info:
+        backend.attach(_RUN_ID)
+    assert "TRANSPORT_UNAVAILABLE" in str(info.value)
+    assert runner.space_calls == 0
+    assert backend.health()["state"] == "DISCONNECTED"

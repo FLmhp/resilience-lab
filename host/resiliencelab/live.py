@@ -89,12 +89,25 @@ class LiveBackend:
             raise TargetBlocked(str(info.get("reason", "guest free space is low")))
 
     def open(self, run_id: str) -> "LiveConnection":
-        """Open one gateway session for a run."""
+        """Open one gateway session for a new run."""
         self.preflight()
+        return self._open_connection(run_id, stage="T08")
+
+    def attach(self, run_id: str) -> "LiveConnection":
+        """Open a gateway session for a run that is already active.
+
+        Adoption must not run the new-run space preflight or replay
+        ``START_RUN``; the gateway discovers the original run from its durable
+        marker and the orchestrator proves the identity with ``GET_STATUS``.
+        """
+        return self._open_connection(run_id, stage="T08-attach")
+
+    def _open_connection(self, run_id: str, *, stage: str) -> "LiveConnection":
+        """Open one authenticated gateway session and count it as active."""
         token = secrets.token_hex(32)
         try:
             session = self._runner.open_live_gateway(
-                self._evidence, self._spec, token, stage="T08"
+                self._evidence, self._spec, token, stage=stage
             )
         except self._runner.LiveTargetError as exc:
             self._set_state("DISCONNECTED", exc.code)
@@ -298,6 +311,9 @@ class UnavailableBackend:
         raise TargetUnavailable(f"LIVE_TARGET_UNAVAILABLE: {self._reason}")
 
     def open(self, run_id: str) -> "orchestrator.TargetConnection":
+        raise TargetUnavailable(f"LIVE_TARGET_UNAVAILABLE: {self._reason}")
+
+    def attach(self, run_id: str) -> "orchestrator.TargetConnection":
         raise TargetUnavailable(f"LIVE_TARGET_UNAVAILABLE: {self._reason}")
 
     def health(self) -> dict[str, Any]:
