@@ -1859,6 +1859,43 @@ button {
   color: var(--ink);
 }
 
+.ci-interval {
+  position: relative;
+  display: block;
+  width: 180px;
+  height: 16px;
+  border-left: 1px solid var(--line-strong);
+  border-right: 1px solid var(--line-strong);
+  background: var(--neutral-bg);
+}
+
+.ci-interval__zero {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--ink-muted);
+  opacity: 0.55;
+}
+
+.ci-interval__bar {
+  position: absolute;
+  top: 6px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--info);
+}
+
+.ci-interval__dot {
+  position: absolute;
+  top: 3px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
 .graph-legend {
   display: flex;
   align-items: center;

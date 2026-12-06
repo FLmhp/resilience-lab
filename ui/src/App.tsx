@@ -12,6 +12,7 @@ import { ReportView } from "./views/ReportView";
 import { CompareView } from "./views/CompareView";
 import { CapabilitiesView } from "./views/CapabilitiesView";
 import { BatchesView } from "./views/BatchesView";
+import { BenchmarksView } from "./views/BenchmarksView";
 import type { Route } from "./router";
 
 function apiBadge(status: "loading" | "online" | "offline") {
@@ -113,6 +114,8 @@ function routeName(route: Route): string {
       return "capabilities";
     case "batches":
       return "batches";
+    case "benchmarks":
+      return "benchmarks";
     case "run":
     case "report":
       return "runs";
@@ -147,14 +150,17 @@ function RouteView({
       return <CapabilitiesView apiOnline={apiOnline} />;
     case "batches":
       return <BatchesView apiOnline={apiOnline} />;
+    case "benchmarks":
+      return <BenchmarksView apiOnline={apiOnline} />;
     case "not-found":
       return (
         <>
           <PageHeader title="Page not found" sub={route.path} />
           <Panel title="Navigation">
             <p>
-              Use <a href="#/runs">Runs</a>, <a href="#/scenarios">Scenarios</a>,
-              or <a href="#/compare">Compare</a>.
+              Use <a href="#/runs">Runs</a>, <a href="#/scenarios">Scenarios</a>,{" "}
+              <a href="#/compare">Compare</a> or{" "}
+              <a href="#/benchmarks">Benchmarks</a>.
             </p>
           </Panel>
         </>
@@ -223,6 +229,13 @@ export function App() {
             aria-current={current === "batches" ? "page" : undefined}
           >
             Batches
+          </a>
+          <a
+            className={navClass(current, "benchmarks")}
+            href="#/benchmarks"
+            aria-current={current === "benchmarks" ? "page" : undefined}
+          >
+            Benchmarks
           </a>
         </nav>
         <div className="rail__meta">

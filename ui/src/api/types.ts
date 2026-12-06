@@ -641,3 +641,68 @@ export interface BatchResult {
 }
 
 export type BatchDetail = BatchResult;
+
+// ---------------------------------------------------------------------------
+// P1-07 recorded observability overhead benchmark (read-only receipt summary)
+
+export interface BenchmarkSample {
+  n?: number | null;
+  median?: string | number | null;
+  p95?: string | number | null;
+  min?: string | number | null;
+  max?: string | number | null;
+}
+
+export interface BenchmarkConfiguration {
+  id: string;
+  runs_recorded?: number | null;
+  runs_passed?: number | null;
+  samples: Record<string, BenchmarkSample>;
+}
+
+export interface BenchmarkComparisonMetric {
+  metric: string;
+  n_baseline?: number | null;
+  n_treatment?: number | null;
+  baseline_median?: string | number | null;
+  treatment_median?: string | number | null;
+  median_difference?: string | number | null;
+  ci95_low?: string | number | null;
+  ci95_high?: string | number | null;
+  distinguishable?: boolean | null;
+  note: string;
+}
+
+export interface BenchmarkComparisonGroup {
+  id: string;
+  baseline_config: string;
+  treatment_config: string;
+  baseline_runs?: number | null;
+  treatment_runs?: number | null;
+  metrics: BenchmarkComparisonMetric[];
+}
+
+export interface OverheadBenchmark {
+  schema_version: number;
+  kind: string;
+  benchmark_id: string;
+  receipt: string;
+  case: string;
+  classification: string | null;
+  result: string | null;
+  session: string | null;
+  build_id: string | null;
+  source_revision: string | null;
+  started_utc: string | null;
+  finished_utc: string | null;
+  protocol: {
+    rounds?: number | null;
+    configs: string[];
+    statistics: Record<string, unknown>;
+    workload: Record<string, unknown>;
+  };
+  configurations: BenchmarkConfiguration[];
+  comparisons: BenchmarkComparisonGroup[];
+  limitations: string[];
+  checks: Record<string, unknown>;
+}

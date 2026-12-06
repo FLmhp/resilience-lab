@@ -492,3 +492,150 @@ def test_retained_replay_artifact_end_to_end() -> None:
         assert export["provenance"]["labels"] == ["REPLAY"]
         assert export["report"]["verdict"] == "PASS"
         assert export["integrity"]["complete"] is True
+
+
+def _overhead_receipt() -> dict:
+    """Minimal receipt shaped like artifacts/baseline/p0-g3/p1-07-overhead.json."""
+    return {
+        "schema_version": 1,
+        "case": "p1-07-overhead",
+        "classification": "LIVE_QNX",
+        "result": "PASS",
+        "session": "20261206T090724Z-b89da89a",
+        "build_id": "20261206T084503Z-ef972fb7",
+        "source_revision": "ab65400a226da8b14281b94eb234ecb18027f10f",
+        "started_utc": "2026-12-06T09:07:24+00:00",
+        "finished_utc": "2026-12-06T09:20:00+00:00",
+        "protocol": {
+            "rounds": 8,
+            "configs": ["local-telemetry-off", "local-telemetry-on"],
+            "statistics": {
+                "comparison": (
+                    "2000-iteration bootstrap over run-level medians, 95% "
+                    "percentile CI, seed 20261206; not distinguishable when "
+                    "the CI includes zero"
+                )
+            },
+            "workload": {"experiment": "experiments/baseline.yaml"},
+        },
+        "aggregates": {
+            "local-telemetry-off": {
+                "runs_recorded": 8,
+                "runs_passed": 8,
+                "metrics": {
+                    "control.latency_p50_us": {
+                        "n": 8,
+                        "median": "960",
+                        "p95": "1433",
+                        "min": "510",
+                        "max": "1433",
+                    }
+                },
+            },
+            "local-telemetry-on": {
+                "runs_recorded": 8,
+                "runs_passed": 8,
+                "metrics": {
+                    "control.latency_p50_us": {
+                        "n": 8,
+                        "median": "1205",
+                        "p95": "1364",
+                        "min": "680",
+                        "max": "1364",
+                    }
+                },
+            },
+        },
+        "comparisons": {
+            "telemetry": {
+                "baseline_config": "local-telemetry-off",
+                "treatment_config": "local-telemetry-on",
+                "baseline_runs": 8,
+                "treatment_runs": 8,
+                "metrics": {
+                    "control.latency_p50_us": {
+                        "n_baseline": 8,
+                        "n_treatment": 8,
+                        "median_difference": 245.0,
+                        "ci95_low": -116.0,
+                        "ci95_high": 676.5,
+                        "distinguishable": False,
+                        "note": (
+                            "not distinguishable inside run-to-run noise "
+                            "(95% bootstrap CI includes 0)"
+                        ),
+                    }
+                },
+            }
+        },
+        "limitations": [
+            "VM wall-clock and scheduler timing is not a hard real-time "
+            "guarantee; differences inside run-to-run noise are reported as "
+            "not distinguishable."
+        ],
+        "checks": {"planned_runs_recorded": True, "all_runs_passed": True},
+    }
+
+
+def test_overhead_benchmark_endpoint_reads_only_the_fixed_receipt(
+    tmp_path: Path,
+) -> None:
+    app, _ = _app(tmp_path)
+    with TestClient(app) as client:
+        missing = client.get("/api/v1/benchmarks/p1-07-overhead")
+        assert missing.status_code == 404
+        assert _error(missing)["code"] == "BENCHMARK_UNAVAILABLE"
+        assert _error(missing)["retryable"] is False
+
+    receipt = tmp_path / "artifacts/baseline/p0-g3/p1-07-overhead.json"
+    receipt.parent.mkdir(parents=True)
+    receipt.write_text(json.dumps(_overhead_receipt()), encoding="utf-8")
+
+    app, _ = _app(tmp_path)
+    with TestClient(app) as client:
+        response = client.get("/api/v1/benchmarks/p1-07-overhead")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["benchmark_id"] == "p1-07-overhead"
+        assert body["classification"] == "LIVE_QNX"
+        assert body["receipt"] == "artifacts/baseline/p0-g3/p1-07-overhead.json"
+        assert [item["id"] for item in body["configurations"]] == [
+            "local-telemetry-off",
+            "local-telemetry-on",
+        ]
+        assert (
+            body["configurations"][1]["samples"]["control.latency_p50_us"]["median"]
+            == "1205"
+        )
+        assert body["configurations"][1]["samples"]["control.latency_p50_us"]["n"] == 8
+
+        metric = body["comparisons"][0]["metrics"][0]
+        assert metric["metric"] == "control.latency_p50_us"
+        assert metric["baseline_median"] == "960"
+        assert metric["treatment_median"] == "1205"
+        assert metric["median_difference"] == 245.0
+        assert metric["ci95_low"] == -116.0
+        assert metric["ci95_high"] == 676.5
+        assert metric["distinguishable"] is False
+        assert metric["note"] == (
+            "not distinguishable inside run-to-run noise "
+            "(95% bootstrap CI includes 0)"
+        )
+        assert body["limitations"][0].startswith("VM wall-clock")
+
+        # There is no user-supplied path: other names and traversal do not route.
+        assert (
+            client.get("/api/v1/benchmarks/other.json").status_code == 404
+        )
+        assert (
+            client.get("/api/v1/benchmarks/%2e%2e%2fp1-07-overhead").status_code
+            == 404
+        )
+
+    # A corrupt fixed receipt is refused, not partially served.
+    receipt.write_text("{not json", encoding="utf-8")
+    app, _ = _app(tmp_path)
+    with TestClient(app) as client:
+        corrupt = client.get("/api/v1/benchmarks/p1-07-overhead")
+        assert corrupt.status_code == 404
+        assert _error(corrupt)["code"] == "BENCHMARK_UNAVAILABLE"

@@ -14,7 +14,7 @@ this list must not be published.
 | --- | --- | --- |
 | Root docs and metadata | `README.md`, `AGENTS.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `.env.example`, `.gitignore`, `.gitattributes` | Build/run instructions, agent rules, security and third-party disclosures, contribution notes, configuration template and ignore policy. No values. |
 | Status and setup | `docs/STATUS.md`, `docs/environment.md`, `docs/quickstart.md`, `docs/T10_PERFORMANCE_PARAMETERS.md`, `docs/API_REFERENCE.md`, `docs/ARCHITECTURE.md`, `docs/EXPERIMENT_DSL.md`, `docs/QNX_TECHNOLOGIES.md`, `docs/REPRODUCIBILITY.md`, `docs/RESOURCE_MANAGER.md`, `docs/openapi.json` | Honest gate status, environment facts, repeatable commands, frozen measurement plan, design references and the generated API contract. |
-| Release docs | `docs/PUBLIC_FILE_LIST.md`, `docs/TUTORIAL.md`, `docs/DEMO_SCRIPT.md`, `docs/SUBMISSION_CHECKLIST.md`, `docs/P1_HAM_ASSESSMENT.md`, `docs/P1_KERNEL_TRACE_ASSESSMENT.md`, `docs/P1_OVERHEAD_BENCHMARK.md` | Publication boundary, tutorial, demo storyboard, human submission checklist and explicit P1 capability assessments with non-claims. |
+| Release docs | `docs/PUBLIC_FILE_LIST.md`, `docs/TUTORIAL.md`, `docs/DEMO_SCRIPT.md`, `docs/SUBMISSION_CHECKLIST.md`, `docs/P1_HAM_ASSESSMENT.md`, `docs/P1_KERNEL_TRACE_ASSESSMENT.md`, `docs/P1_OVERHEAD_BENCHMARK.md`, `docs/P1_ACCEPTANCE_REPORT.md`, `docs/P2_ACCEPTANCE_REPORT.md` | Publication boundary, tutorial, demo storyboard, human submission checklist and explicit P1 capability assessments with non-claims. |
 | Review records | `docs/SECURITY_REVIEW.md`, `docs/CLEANROOM_REPORT.md` | QA-05 security/compliance findings and the QA-04 public-tree dry-run results, including honest NOT_RUN markers. |
 | Competition guide | `docs/QNX_HACKATHON_2026_GUIDE.md` | Compliance reference used for the checklist. |
 | Contracts | `schemas/*.schema.json`, `experiments/*.yaml`, `tests/fixtures/contract/v1.ndjson` | Frozen v1 interface, experiment configs and the shared 73-case fixture. |
@@ -99,9 +99,11 @@ docs/DEMO_SCRIPT.md
 docs/EXPERIMENT_DSL.md
 docs/HARDWARE_PORTABILITY.md
 docs/MULTI_TARGET.md
+docs/P1_ACCEPTANCE_REPORT.md
 docs/P1_HAM_ASSESSMENT.md
 docs/P1_KERNEL_TRACE_ASSESSMENT.md
 docs/P1_OVERHEAD_BENCHMARK.md
+docs/P2_ACCEPTANCE_REPORT.md
 docs/PUBLIC_FILE_LIST.md
 docs/QNX_HACKATHON_2026_GUIDE.md
 docs/QNX_TECHNOLOGIES.md
@@ -130,6 +132,7 @@ host/resiliencelab/__init__.py
 host/resiliencelab/__main__.py
 host/resiliencelab/api.py
 host/resiliencelab/batch.py
+host/resiliencelab/benchmarks.py
 host/resiliencelab/causality.py
 host/resiliencelab/cli.py
 host/resiliencelab/contracts.py
@@ -267,6 +270,8 @@ ui/src/test/setup.ts
 ui/src/test/support.ts
 ui/src/views/BatchesView.test.tsx
 ui/src/views/BatchesView.tsx
+ui/src/views/BenchmarksView.test.tsx
+ui/src/views/BenchmarksView.tsx
 ui/src/views/BuilderView.test.tsx
 ui/src/views/BuilderView.tsx
 ui/src/views/CapabilitiesView.test.tsx

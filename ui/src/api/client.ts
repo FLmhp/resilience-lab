@@ -4,6 +4,7 @@ import type {
   CapabilitiesResponse,
   CausalityResponse,
   Comparison,
+  OverheadBenchmark,
   DiagnosisResponse,
   EventsPage,
   Health,
@@ -203,5 +204,9 @@ export const api = {
 
   batch(batchId: string): Promise<BatchDetail> {
     return request(`/api/v1/batches/${encodeURIComponent(batchId)}`);
+  },
+
+  overheadBenchmark(): Promise<OverheadBenchmark> {
+    return request("/api/v1/benchmarks/p1-07-overhead");
   }
 };

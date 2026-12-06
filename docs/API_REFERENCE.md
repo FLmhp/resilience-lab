@@ -48,6 +48,7 @@ verdict.
 | --- | --- | --- | --- |
 | 400 | `INVALID_REQUEST` | false | Bad body, unknown scenario, bad mode, non-UUID id, bad config, invalid SSE resume value |
 | 404 | `NOT_FOUND` | false | Unknown run, batch or comparison; missing stored file |
+| 404 | `BENCHMARK_UNAVAILABLE` | false | The fixed P1-07 benchmark receipt is missing or unreadable |
 | 405 | `METHOD_NOT_ALLOWED` | false | Wrong HTTP method |
 | 409 | `RUN_ACTIVE` | true | A run or comparison already owns the single target |
 | 409 | `REPORT_NOT_READY` | true | Report file is not available for this run |
@@ -81,6 +82,7 @@ runtime body always has the `error` envelope above.
 | GET | `/runs/{run_id}/diagnosis` | Advisory diagnosis (rule-based by default) |
 | GET | `/runs/{run_id}/integrity` | Sequence, drop, hash and truncation checks |
 | GET | `/capabilities` | Optional feature status with reasons |
+| GET | `/benchmarks/p1-07-overhead` | Recorded P1-07 overhead summary (read-only) |
 | GET | `/batches` | Validated batch result files |
 | GET | `/batches/{batch_id}` | One batch result document |
 | POST | `/comparisons` | Queue a protected/unprotected comparison |
@@ -635,7 +637,7 @@ are:
 | `cpu_load` | `enabled` or `disabled` | Allowlisted `cpu_load` scenario file present and registered |
 | `sensor_fault` | `enabled` or `disabled` | Allowlisted `sensor_fault` scenario file present and registered |
 | `ai_llm` | `disabled` by default | External diagnosis provider is not configured/enabled |
-| `resource_manager` | `disabled` | No resource-manager device is implemented in this build |
+| `resource_manager` | `disabled` | Optional P2-02 source and opt-in build exist, but live QNX validation is blocked by the missing pathspace ability |
 | `multi_target` | `disabled` | The orchestrator owns one target and one experiment at a time |
 
 Optional experiment entries include `experiments` (relative paths) and
@@ -664,6 +666,31 @@ Optional experiment entries include `experiments` (relative paths) and
 
 The capability values describe this build. They are not a promise that an
 optional path has been exercised live.
+
+## GET /benchmarks/p1-07-overhead
+
+Returns a read-only summary of the fixed
+`artifacts/baseline/p0-g3/p1-07-overhead.json` receipt. There is no path or
+benchmark-id parameter: the handler resolves that one file under the project
+root and rejects anything else. The response copies the recorded values; the
+host does not recompute medians, intervals or conclusions.
+
+The body contains `classification` (`LIVE_QNX`), `result`, `session`,
+`build_id`, `source_revision`, `started_utc`, `finished_utc`, `receipt`,
+`protocol` (`rounds`, `configs`, `statistics`, `workload`), `limitations` and:
+
+- `configurations`: one entry per configuration with `runs_recorded`,
+  `runs_passed` and `samples`. Each sample keeps the receipt's `n`, `median`,
+  `p95`, `min` and `max`.
+- `comparisons`: one entry per recorded toggle with `baseline_config`,
+  `treatment_config`, run counts and `metrics`. Each metric adds the two
+  aggregate `baseline_median`/`treatment_median` values to the receipt's
+  `median_difference`, `ci95_low`, `ci95_high`, `distinguishable` and the
+  verbatim `note` (for example "not distinguishable inside run-to-run noise
+  (95% bootstrap CI includes 0)").
+
+If the receipt is absent or unreadable the route returns `404
+BENCHMARK_UNAVAILABLE`; it never serves a partial or synthetic summary.
 
 ## GET /batches
 

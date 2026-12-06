@@ -224,6 +224,23 @@
         "summary": "Get Batch"
       }
     },
+    "/api/v1/benchmarks/p1-07-overhead": {
+      "get": {
+        "description": "Serve the recorded P1-07 summary; the receipt path is fixed.",
+        "operationId": "get_overhead_benchmark_api_v1_benchmarks_p1_07_overhead_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Overhead Benchmark"
+      }
+    },
     "/api/v1/capabilities": {
       "get": {
         "description": "List optional features with an honest status and reason.",

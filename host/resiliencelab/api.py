@@ -29,6 +29,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import (
     __version__,
     batch,
+    benchmarks,
     causality,
     contracts as c,
     diagnostics,
@@ -685,12 +686,13 @@ def _capabilities(
             "label": "Kernel trace",
             "status": "unsupported",
             "reason": (
-                "tracelogger requires privilege not available to the runner account"
+                "tracelogger: tracelog_start: Operation not permitted "
+                "(the runner account has no trace privilege)"
             ),
             "detail": (
-                "The P1-03 probe booted the instrumented kernel but "
-                "tracelogger -s 1 failed with tracelog_start: Operation not "
-                "permitted; no kernel timeline is shown."
+                "The P1-03 probe found /system/bin/tracelogger but the bounded "
+                "1 s capture was denied; no kernel trace was made and no kernel "
+                "timeline is shown. Application event logs are not kernel traces."
             ),
         },
         {
@@ -713,11 +715,19 @@ def _capabilities(
         },
         {
             "id": "resource_manager",
-            "label": "Resource manager device",
+            "label": "Resource manager device (P2-02)",
             "status": "disabled",
             "reason": (
-                "no resource-manager device is implemented in this build; "
-                "P2-02 is not part of the accepted surface"
+                "optional: source, opt-in build wiring and host cross-compilation "
+                "are implemented, but live QNX validation is BLOCKED — "
+                "resmgr_attach needs PROCMGR_AID_PATHSPACE and the ordinary "
+                "project account was denied (Operation not permitted)"
+            ),
+            "detail": (
+                "No /dev/resiliencelab node attached, so client read, devctl "
+                "query and fault self-expiry are NOT_RUN. The program is not in "
+                "the default build, the default release or the frozen v1 event "
+                "stream, and no live validation is claimed."
             ),
         },
         {
@@ -1201,6 +1211,14 @@ def create_app(
             )
         )
 
+    @app.get("/api/v1/benchmarks/p1-07-overhead")
+    def get_overhead_benchmark() -> JSONResponse:
+        """Serve the recorded P1-07 summary; the receipt path is fixed."""
+        try:
+            return _json(benchmarks.load_overhead_summary(manager.root))
+        except benchmarks.BenchmarkError as exc:
+            raise _BenchmarkUnavailable(str(exc)) from None
+
     @app.get("/api/v1/runs/{run_id}/causality")
     def get_causality(run_id: str) -> JSONResponse:
         """Build the deterministic dependency graph from stored evidence."""
@@ -1386,6 +1404,12 @@ class _ReportNotReady(OrchestratorError):
     code = "REPORT_NOT_READY"
     status_code = 409
     retryable = True
+
+
+class _BenchmarkUnavailable(OrchestratorError):
+    code = "BENCHMARK_UNAVAILABLE"
+    status_code = 404
+    retryable = False
 
 
 def _schema_app() -> FastAPI:

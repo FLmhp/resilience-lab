@@ -1,11 +1,13 @@
 import type {
   BatchResult,
+  BenchmarkSample,
   CapabilitiesResponse,
   CausalGraph,
   CausalityResponse,
   Comparison,
   DiagnosisResponse,
   ExperimentConfig,
+  OverheadBenchmark,
   Report,
   RunEvent,
   RunIntegrity,
@@ -712,14 +714,17 @@ export function capabilitiesFixture(
         id: "kernel_trace",
         label: "Kernel trace",
         status: "unsupported",
-        reason: "tracelogger requires privilege not available to the runner account",
-        detail: "tracelog_start: Operation not permitted"
+        reason:
+          "tracelogger: tracelog_start: Operation not permitted (the runner account has no trace privilege)",
+        detail:
+          "The P1-03 probe found /system/bin/tracelogger but the bounded 1 s capture was denied; no kernel timeline is shown."
       },
       {
         id: "ham",
         label: "HAM recovery backend",
         status: "unsupported",
-        reason: "HAM is not present in the target SDK or guest image"
+        reason:
+          "HAM is not present in the target SDK or guest image; no lawful HAM component is available to compare"
       },
       {
         id: "cpu_load",
@@ -747,9 +752,12 @@ export function capabilitiesFixture(
       },
       {
         id: "resource_manager",
-        label: "Resource manager device",
+        label: "Resource manager device (P2-02)",
         status: "disabled",
-        reason: "no resource-manager device is implemented in this build"
+        reason:
+          "optional: source, opt-in build wiring and host cross-compilation are implemented, but live QNX validation is BLOCKED — resmgr_attach needs PROCMGR_AID_PATHSPACE and the ordinary project account was denied (Operation not permitted)",
+        detail:
+          "No /dev/resiliencelab node attached, so client read, devctl query and fault self-expiry are NOT_RUN. No live validation is claimed."
       },
       {
         id: "multi_target",
@@ -773,7 +781,8 @@ export function capabilitiesFixture(
           label: "HAM",
           status: "unsupported",
           active: false,
-          reason: "HAM is not present in the target SDK or guest image"
+          reason:
+            "HAM is not present in the target SDK or guest image; no lawful HAM component is available to compare"
         }
       ]
     },
@@ -918,6 +927,247 @@ export function batchResultFixture(
     },
     exit_code: 2,
     file: "batch.json",
+    ...overrides
+  };
+}
+
+// At n = 8 the across-run nearest-rank p95 equals the observed maximum.
+function benchmarkSample(
+  median: string,
+  min: string,
+  max: string
+): BenchmarkSample {
+  return { n: 8, median, p95: max, min, max };
+}
+
+const NOT_DISTINGUISHABLE =
+  "not distinguishable inside run-to-run noise (95% bootstrap CI includes 0)";
+
+export function overheadBenchmarkFixture(
+  overrides: Partial<OverheadBenchmark> = {}
+): OverheadBenchmark {
+  return {
+    schema_version: 1,
+    kind: "p1-benchmark-comparison",
+    benchmark_id: "p1-07-overhead",
+    receipt: "artifacts/baseline/p0-g3/p1-07-overhead.json",
+    case: "p1-07-overhead",
+    classification: "LIVE_QNX",
+    result: "PASS",
+    session: "20261206T090724Z-b89da89a",
+    build_id: "20261206T084503Z-ef972fb7",
+    source_revision: "ab65400a226da8b14281b94eb234ecb18027f10f",
+    started_utc: "2026-12-06T09:07:24+00:00",
+    finished_utc: "2026-12-06T09:20:00+00:00",
+    protocol: {
+      rounds: 8,
+      configs: [
+        "local-telemetry-off",
+        "local-telemetry-on",
+        "gateway-stream",
+        "dashboard-0sse",
+        "dashboard-3sse"
+      ],
+      statistics: {
+        comparison:
+          "2000-iteration bootstrap over run-level medians, 95% percentile CI, seed 20261206; not distinguishable when the CI includes zero"
+      },
+      workload: {
+        experiment: "experiments/baseline.yaml",
+        duration_ms: 12000,
+        warmup_ms: 2000,
+        period_us: 10000,
+        deadline_us: 10000
+      }
+    },
+    configurations: [
+      {
+        id: "local-telemetry-off",
+        runs_recorded: 8,
+        runs_passed: 8,
+        samples: {
+          "control.latency_p50_us": benchmarkSample("960", "510", "1433"),
+          "control.latency_p95_us": benchmarkSample("1300", "868", "1724"),
+          "control.latency_p99_us": benchmarkSample("1444.5", "1057", "1971"),
+          "control.jitter_abs_p99_us": benchmarkSample("1417", "1040", "1957"),
+          "control.deadline_miss_rate": benchmarkSample("0", "0", "0"),
+          "control.completed_cycles": benchmarkSample("1000", "1000", "1000")
+        }
+      },
+      {
+        id: "local-telemetry-on",
+        runs_recorded: 8,
+        runs_passed: 8,
+        samples: {
+          "control.latency_p50_us": benchmarkSample("1205", "680", "1364"),
+          "control.latency_p95_us": benchmarkSample("1639", "1110", "1793"),
+          "control.latency_p99_us": benchmarkSample("1873", "1293", "2049"),
+          "control.jitter_abs_p99_us": benchmarkSample("1853", "1273", "2001"),
+          "control.deadline_miss_rate": benchmarkSample("0", "0", "0"),
+          "control.completed_cycles": benchmarkSample("1000", "1000", "1000")
+        }
+      },
+      {
+        id: "gateway-stream",
+        runs_recorded: 8,
+        runs_passed: 8,
+        samples: {
+          "control.latency_p50_us": benchmarkSample("1016", "442", "1445"),
+          "control.latency_p95_us": benchmarkSample("1476.5", "782", "1856"),
+          "control.latency_p99_us": benchmarkSample("1714.5", "1014", "2083"),
+          "control.jitter_abs_p99_us": benchmarkSample("1669.5", "984", "2062"),
+          "control.deadline_miss_rate": benchmarkSample("0", "0", "0"),
+          "control.completed_cycles": benchmarkSample("1000", "1000", "1000")
+        }
+      },
+      {
+        id: "dashboard-0sse",
+        runs_recorded: 8,
+        runs_passed: 8,
+        samples: {
+          "control.latency_p50_us": benchmarkSample("967", "660", "1388"),
+          "control.latency_p95_us": benchmarkSample("1444", "1102", "1846"),
+          "control.latency_p99_us": benchmarkSample("1664.5", "1265", "2078"),
+          "control.jitter_abs_p99_us": benchmarkSample("1650.5", "1249", "2058"),
+          "control.deadline_miss_rate": benchmarkSample("0", "0", "0"),
+          "control.completed_cycles": benchmarkSample("1000", "1000", "1000")
+        }
+      },
+      {
+        id: "dashboard-3sse",
+        runs_recorded: 8,
+        runs_passed: 8,
+        samples: {
+          "control.latency_p50_us": benchmarkSample("673.5", "397", "1291"),
+          "control.latency_p95_us": benchmarkSample("1069.5", "718", "1758"),
+          "control.latency_p99_us": benchmarkSample("1304.5", "1046", "2015"),
+          "control.jitter_abs_p99_us": benchmarkSample("1284.5", "1038", "1996"),
+          "control.deadline_miss_rate": benchmarkSample("0", "0", "0"),
+          "control.completed_cycles": benchmarkSample("1000", "1000", "1000")
+        }
+      }
+    ],
+    comparisons: [
+      {
+        id: "telemetry",
+        baseline_config: "local-telemetry-off",
+        treatment_config: "local-telemetry-on",
+        baseline_runs: 8,
+        treatment_runs: 8,
+        metrics: [
+          {
+            metric: "control.latency_p50_us",
+            n_baseline: 8,
+            n_treatment: 8,
+            baseline_median: "960",
+            treatment_median: "1205",
+            median_difference: 245.0,
+            ci95_low: -116.0,
+            ci95_high: 676.5,
+            distinguishable: false,
+            note: NOT_DISTINGUISHABLE
+          },
+          {
+            metric: "control.latency_p95_us",
+            n_baseline: 8,
+            n_treatment: 8,
+            baseline_median: "1300",
+            treatment_median: "1639",
+            median_difference: 339.0,
+            ci95_low: -29.5,
+            ci95_high: 765.0,
+            distinguishable: false,
+            note: NOT_DISTINGUISHABLE
+          },
+          {
+            metric: "control.latency_p99_us",
+            n_baseline: 8,
+            n_treatment: 8,
+            baseline_median: "1444.5",
+            treatment_median: "1873",
+            median_difference: 428.5,
+            ci95_low: -10.0,
+            ci95_high: 774.5,
+            distinguishable: false,
+            note: NOT_DISTINGUISHABLE
+          }
+        ]
+      },
+      {
+        id: "gateway-stream",
+        baseline_config: "local-telemetry-on",
+        treatment_config: "gateway-stream",
+        baseline_runs: 8,
+        treatment_runs: 8,
+        metrics: [
+          {
+            metric: "control.latency_p50_us",
+            n_baseline: 8,
+            n_treatment: 8,
+            baseline_median: "1205",
+            treatment_median: "1016",
+            median_difference: -189.0,
+            ci95_low: -376.0,
+            ci95_high: 73.0,
+            distinguishable: false,
+            note: NOT_DISTINGUISHABLE
+          },
+          {
+            metric: "control.latency_p95_us",
+            n_baseline: 8,
+            n_treatment: 8,
+            baseline_median: "1639",
+            treatment_median: "1476.5",
+            median_difference: -162.5,
+            ci95_low: -380.0,
+            ci95_high: 76.0,
+            distinguishable: false,
+            note: NOT_DISTINGUISHABLE
+          }
+        ]
+      },
+      {
+        id: "dashboard-sse",
+        baseline_config: "dashboard-0sse",
+        treatment_config: "dashboard-3sse",
+        baseline_runs: 8,
+        treatment_runs: 8,
+        metrics: [
+          {
+            metric: "control.latency_p50_us",
+            n_baseline: 8,
+            n_treatment: 8,
+            baseline_median: "967",
+            treatment_median: "673.5",
+            median_difference: -293.5,
+            ci95_low: -732.0,
+            ci95_high: 25.5,
+            distinguishable: false,
+            note: NOT_DISTINGUISHABLE
+          },
+          {
+            metric: "control.latency_p95_us",
+            n_baseline: 8,
+            n_treatment: 8,
+            baseline_median: "1444",
+            treatment_median: "1069.5",
+            median_difference: -374.5,
+            ci95_low: -717.0,
+            ci95_high: 77.0,
+            distinguishable: false,
+            note: NOT_DISTINGUISHABLE
+          }
+        ]
+      }
+    ],
+    limitations: [
+      "VM wall-clock and scheduler timing is not a hard real-time guarantee; differences inside run-to-run noise are reported as not distinguishable.",
+      "The compiled telemetry-off path is the T02 baseline preset, which also leaves protected-mode heartbeat/notice plumbing inactive; the telemetry delta is not a collector-only measurement.",
+      "N=8 runs per configuration; the across-run nearest-rank p95 equals the observed maximum at this sample size.",
+      "Dashboard SSE consumers run on the same host as the runner and gateway; the measured metrics are guest control-loop metrics only.",
+      "Kernel tracing was not available for this case and is NOT_RUN."
+    ],
+    checks: { planned_runs_recorded: true, all_runs_passed: true },
     ...overrides
   };
 }
