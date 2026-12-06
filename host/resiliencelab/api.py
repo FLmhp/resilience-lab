@@ -97,9 +97,8 @@ def _sse(data: Any) -> str:
 
 
 def _event_id(request: Request) -> int:
-    raw = request.headers.get("last-event-id")
-    if raw is None:
-        raw = request.query_params.get("last_event_id")
+    last_id = request.headers.get("last-event-id")
+    raw = last_id if last_id is not None else request.query_params.get("last_event_id")
     if raw is None or raw == "":
         return 0
     try:
@@ -108,7 +107,9 @@ def _event_id(request: Request) -> int:
         raise InvalidRequest("Last-Event-ID must be a non-negative integer") from None
     if value < 0:
         raise InvalidRequest("Last-Event-ID must be a non-negative integer")
-    return value
+    # A native EventSource reports the last received ID. The dashboard's
+    # query parameter is the existing inclusive paging/resume cursor.
+    return value + 1 if last_id is not None else value
 
 
 def create_app(
@@ -283,6 +284,8 @@ def create_app(
             position = cursor
             last_state: str | None = None
             while True:
+                view = manager.get_run(run_id)
+                state = str(view.get("state"))
                 events, next_cursor, has_more = manager.events_slice(
                     run_id, cursor=position, limit=500
                 )
@@ -292,27 +295,21 @@ def create_app(
                         "event: run_event\n"
                         f"data: {_sse(item['event'])}\n\n"
                     ).encode("utf-8")
-                    position = item["cursor"] + 1
-                view = manager.get_run(run_id)
-                state = str(view.get("state"))
+                position = next_cursor
                 if state != last_state:
                     yield (
                         "event: state\n"
                         f"data: {_sse({'run_id': run_id, 'state': state, 'verdict': view.get('verdict')})}\n\n"
                     ).encode("utf-8")
                     last_state = state
-                if view.get("stop_requested") and state in orchestrator.c.TERMINAL_STATES:
-                    yield (
-                        "event: end\n"
-                        f"data: {_sse({'run_id': run_id, 'state': state, 'verdict': view.get('verdict')})}\n\n"
-                    ).encode("utf-8")
-                    return
                 if state in orchestrator.c.TERMINAL_STATES and not has_more:
                     yield (
                         "event: end\n"
                         f"data: {_sse({'run_id': run_id, 'state': state, 'verdict': view.get('verdict')})}\n\n"
                     ).encode("utf-8")
                     return
+                if has_more:
+                    continue
                 await asyncio.sleep(0.15)
 
         return StreamingResponse(

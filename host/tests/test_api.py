@@ -97,7 +97,8 @@ def test_run_report_and_cursor_paging(tmp_path: Path) -> None:
         assert second["events"][0]["cursor"] == 5
 
 
-def test_sse_stream_and_last_event_id_resume(tmp_path: Path) -> None:
+@pytest.mark.parametrize("cursor", [0, 100])
+def test_sse_stream_and_last_event_id_resume(tmp_path: Path, cursor: int) -> None:
     app, _ = _app(tmp_path)
     with TestClient(app) as client:
         run_id = client.post(
@@ -109,14 +110,18 @@ def test_sse_stream_and_last_event_id_resume(tmp_path: Path) -> None:
         assert full.headers["content-type"].startswith("text/event-stream")
         assert full.text.count("event: run_event") > 0
         assert "event: end" in full.text
-        total = full.text.count("event: run_event")
-        resumed = client.get(
-            f"/api/v1/runs/{run_id}/stream",
-            headers={"Last-Event-ID": "100"},
-        )
-        assert resumed.text.count("event: run_event") == total - 100
-        assert "id: 99" not in resumed.text
-        assert "id: 100" in resumed.text
+        event_ids = [line for line in full.text.splitlines() if line.startswith("id: ")]
+        assert event_ids[cursor] == f"id: {cursor}"
+        for resume, start in (
+            ({"headers": {"Last-Event-ID": str(cursor)}}, cursor + 1),
+            ({"params": {"last_event_id": str(cursor)}}, cursor),
+        ):
+            resumed = client.get(f"/api/v1/runs/{run_id}/stream", **resume)
+            resumed_ids = [
+                line for line in resumed.text.splitlines() if line.startswith("id: ")
+            ]
+            assert resumed_ids == event_ids[start:]
+            assert "event: end" in resumed.text
 
 
 def test_stop_is_idempotent_and_cancel_never_pass(tmp_path: Path) -> None:
