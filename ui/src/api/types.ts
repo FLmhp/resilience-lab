@@ -320,7 +320,11 @@ export interface StartComparisonResponse {
 // ---------------------------------------------------------------------------
 // P1 read-only analysis surface
 
-export type CapabilityStatus = "enabled" | "disabled" | "unsupported";
+export type CapabilityStatus =
+  | "enabled"
+  | "supported"
+  | "disabled"
+  | "unsupported";
 
 export interface Capability {
   id: string;
@@ -353,6 +357,11 @@ export interface CapabilitiesResponse {
   diagnosis: {
     provider: "external" | "rule_based" | string;
     external_enabled: boolean;
+    llm?: {
+      enabled: boolean;
+      provider: string;
+      reason: string;
+    };
   };
 }
 
@@ -534,6 +543,68 @@ export interface Diagnosis {
   provider_error: string | null;
 }
 
+export interface LlmClaim {
+  text: string;
+  event_ids: string[];
+  verified_event_ids: string[];
+  unverified_event_ids: string[];
+  status: "verified" | "partially_verified" | "unverified" | string;
+}
+
+export interface LlmDiagnosis {
+  root_cause: LlmClaim;
+  affected_components: string[];
+  recovery_explanation: LlmClaim;
+  claims: LlmClaim[];
+  confidence: {
+    level: string;
+    score: number;
+    model_level: string;
+    capped: boolean;
+    cap_reason: string | null;
+  };
+  recommended_actions: string[];
+  uncertainty: string[];
+  missing_evidence: string[];
+}
+
+export interface LlmDiagnosisEnvelope {
+  enabled: boolean;
+  available: boolean;
+  status: "available" | "llm_unavailable" | "disabled" | string;
+  label: "llm" | null;
+  provider: string;
+  model?: string | null;
+  model_source?: string | null;
+  response_id?: string | null;
+  usage?: Record<string, number | null>;
+  prompt_sha256?: string | null;
+  latency_ms?: number | null;
+  attempts?: number | null;
+  generated_at?: string | null;
+  reason?: string | null;
+  code?: string | null;
+  http_status?: number | null;
+  diagnosis?: LlmDiagnosis | null;
+  validation?: {
+    schema_valid?: boolean;
+    citation_check?: {
+      verified_event_ids?: number;
+      unverified_event_ids?: number;
+      rejected_event_ids?: string[];
+      claims_verified?: number;
+      claims_unverified?: number;
+    };
+    confidence_cap_applied?: boolean;
+    cap_reason?: string | null;
+    attempts?: number;
+    requested_model?: string;
+    model_source?: string;
+  } | null;
+  artifact?: { name?: string; sha256?: string | null } | null;
+  provider_detail?: { name?: string; base_url?: string } | null;
+}
+
 export interface DiagnosisResponse {
   schema_version: number;
   kind: string;
@@ -546,6 +617,7 @@ export interface DiagnosisResponse {
     provenance: string;
   };
   diagnosis: Diagnosis;
+  llm_diagnosis?: LlmDiagnosisEnvelope | null;
   report?: { available: boolean; sha256: string | null };
 }
 

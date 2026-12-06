@@ -12,6 +12,7 @@ import asyncio
 import hashlib
 import json
 import os
+import threading
 import uuid as uuid_module
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -33,6 +34,8 @@ from . import (
     causality,
     contracts as c,
     diagnostics,
+    ham,
+    llm_diagnostics as llm_diag,
     orchestrator,
     report as report_module,
 )
@@ -282,6 +285,7 @@ def _diagnosis_document(
     report: c.Report,
     events: list[c.Event],
     graph: dict[str, Any],
+    include_llm: bool = True,
 ) -> dict[str, Any]:
     provider = getattr(app.state, "diagnosis_provider", None)
     external = bool(
@@ -313,7 +317,7 @@ def _diagnosis_document(
         provider=provider,
         allow_external=external,
     )
-    return {
+    document = {
         "schema_version": 1,
         "kind": "run-diagnosis",
         "generated_at": _utc_now(),
@@ -326,6 +330,81 @@ def _diagnosis_document(
         },
         "diagnosis": diagnosis.to_dict(),
     }
+    if include_llm:
+        document["llm_diagnosis"] = _llm_diagnosis_view(
+            app,
+            run_id,
+            report=report,
+            events=events,
+            graph=graph,
+            limitations=limitations,
+        )
+    return document
+
+
+def _llm_diagnosis_view(
+    app: FastAPI,
+    run_id: str,
+    *,
+    report: c.Report,
+    events: list[c.Event],
+    graph: dict[str, Any],
+    limitations: list[str],
+) -> dict[str, Any]:
+    """Return the optional DeepSeek envelope; the rule-based result is separate.
+
+    The LLM is read-only and opt-in.  A stored artifact is reused while its
+    recorded event hash matches the current run; otherwise exactly one bounded
+    analysis is attempted and stored next to the run.  Failures degrade to
+    ``llm_unavailable`` and never raise or alter the rule-based diagnosis.
+    """
+    state = getattr(app.state, "llm_diagnostics", None)
+    if state is None or not state.enabled:
+        return llm_diag.disabled_view(
+            None if state is None else state.reason
+        )
+    manager: RunManager = app.state.manager
+    try:
+        paths = orchestrator.RunPaths.existing(manager.runs_root, run_id)
+    except OrchestratorError:
+        return llm_diag.disabled_view("the run directory is not available")
+    artifact_path = paths.file(llm_diag.ARTIFACT_NAME)
+    try:
+        current_sha = str((manager.get_run(run_id).get("events") or {}).get("sha256") or "")
+    except OrchestratorError:
+        current_sha = ""
+    lock = getattr(app.state, "llm_lock", None)
+    if lock is None:  # pragma: no cover - create_app always installs one
+        lock = threading.Lock()
+    with lock:
+        stored = llm_diag.load_artifact(artifact_path, run_id=run_id)
+        if stored is not None:
+            stored_sha = str(stored.get("events_sha256") or "")
+            if not current_sha or not stored_sha or stored_sha == current_sha:
+                return llm_diag.public_view(
+                    stored,
+                    artifact_sha256=llm_diag.artifact_sha256(artifact_path),
+                )
+        try:
+            artifact = llm_diag.analyse_run(
+                _report_document(report),
+                _event_mappings(events),
+                graph=graph,
+                limitations=limitations,
+                client=state.client,
+                root=app.state.root,
+                events_sha256=current_sha or None,
+            )
+        except llm_diag.LlmDiagnosisError as exc:
+            return llm_diag.failure_view(exc)
+        except Exception as exc:  # noqa: BLE001 - never escalate a provider fault
+            return llm_diag.failure_view(
+                llm_diag.LlmDiagnosisError(
+                    "internal_error", f"{type(exc).__name__}: {exc}"
+                )
+            )
+        digest = llm_diag.store_artifact(paths.directory, artifact)
+        return llm_diag.public_view(artifact, artifact_sha256=digest)
 
 
 def _integrity_document(
@@ -613,6 +692,7 @@ def _capabilities(
     *,
     provider: Any | None,
     external_enabled: bool,
+    llm: llm_diag.LlmState | None = None,
 ) -> dict[str, Any]:
     loaded = list(manager.scenarios.list())
     data_mode = str(getattr(manager.backend, "data_mode", "unknown"))
@@ -670,35 +750,64 @@ def _capabilities(
             "scenario_ids": sorted(item.scenario_id for item in matches),
         }
 
-    ai_status = "enabled" if provider is not None and external_enabled else "disabled"
-    ai_reason = (
-        "an explicit external diagnosis provider is enabled for this host process"
-        if ai_status == "enabled"
-        else "no external diagnosis provider is configured; diagnoses are rule_based and never call out"
+    llm_enabled = bool(llm is not None and llm.enabled)
+    ai_status = (
+        "enabled"
+        if (provider is not None and external_enabled) or llm_enabled
+        else "disabled"
     )
-    ham_reason = (
-        "HAM is not present in the target SDK or guest image; no lawful HAM "
-        "component is available to compare"
-    )
+    if llm_enabled:
+        ai_reason = (
+            "opt-in DeepSeek LLM diagnostics are enabled; output is advisory, "
+            "citations are validated and the rule-based diagnosis remains "
+            "authoritative"
+        )
+    elif provider is not None and external_enabled:
+        ai_reason = (
+            "an explicit external diagnosis provider is enabled for this host process"
+        )
+    else:
+        ai_reason = (
+            "no external diagnosis provider is configured; diagnoses are rule_based "
+            "and never call out"
+        )
+    llm_status = {
+        "enabled": llm_enabled,
+        "provider": "deepseek",
+        "reason": (
+            "RL_LLM_DIAGNOSTICS is enabled and RL_DEEPSEEK_API_KEY is present"
+            if llm_enabled
+            else (
+                llm.reason
+                if llm is not None and llm.reason
+                else "LLM diagnostics are opt-in and off by default"
+            )
+        ),
+    }
+    ham_reason = ham.capability_reason()
     feature_entries = [
         {
             "id": "kernel_trace",
             "label": "Kernel trace",
-            "status": "unsupported",
+            "status": "supported",
             "reason": (
-                "tracelogger: tracelog_start: Operation not permitted "
-                "(the runner account has no trace privilege)"
+                "optional kernel tracing is supported with an operator-granted "
+                "PROCMGR_AID_TRACE launch; it requires an operator-granted ability "
+                "and is not part of the default matrix. Live evidence: "
+                "artifacts/baseline/p0-g3/20261206T172625Z-e86f15ec/"
+                "p1-03-trace-live.json"
             ),
             "detail": (
-                "The P1-03 probe found /system/bin/tracelogger but the bounded "
-                "1 s capture was denied; no kernel trace was made and no kernel "
-                "timeline is shown. Application event logs are not kernel traces."
+                "A bounded 75 s tracelogger capture was taken during a protected "
+                "C02 run by a uid-1000 child launched with only PROCMGR_AID_TRACE; "
+                "the runner account alone is denied. Application event logs are "
+                "not kernel traces."
             ),
         },
         {
             "id": "ham",
             "label": "HAM recovery backend",
-            "status": "unsupported",
+            "status": "supported",
             "reason": ham_reason,
         },
         optional_experiment(
@@ -716,18 +825,19 @@ def _capabilities(
         {
             "id": "resource_manager",
             "label": "Resource manager device (P2-02)",
-            "status": "disabled",
+            "status": "supported",
             "reason": (
-                "optional: source, opt-in build wiring and host cross-compilation "
-                "are implemented, but live QNX validation is BLOCKED — "
-                "resmgr_attach needs PROCMGR_AID_PATHSPACE and the ordinary "
-                "project account was denied (Operation not permitted)"
+                "optional native resource manager is supported with an "
+                "operator-granted PROCMGR_AID_PATHSPACE launch; it requires an "
+                "operator-granted ability and is not part of the default matrix. "
+                "Live evidence: artifacts/baseline/p0-g3/"
+                "20261206T172625Z-e86f15ec/p2-02-resmgr-live.json"
             ),
             "detail": (
-                "No /dev/resiliencelab node attached, so client read, devctl "
-                "query and fault self-expiry are NOT_RUN. The program is not in "
-                "the default build, the default release or the frozen v1 event "
-                "stream, and no live validation is claimed."
+                "A real /dev/resiliencelab/sensor0 character-device node and a "
+                "600-mode control node were attached and verified by an ordinary "
+                "client with read, devctl query and self-expiring faults; the "
+                "program is not in the default build, release or frozen v1 stream."
             ),
         },
         {
@@ -747,7 +857,7 @@ def _capabilities(
         "live": data_mode == "live",
         "capabilities": feature_entries,
         "recovery": {
-            "active": "supervisor",
+            "active": ham.default_backend(),
             "backends": [
                 {
                     "id": "supervisor",
@@ -759,7 +869,7 @@ def _capabilities(
                 {
                     "id": "ham",
                     "label": "HAM",
-                    "status": "unsupported",
+                    "status": "supported",
                     "active": False,
                     "reason": ham_reason,
                 },
@@ -772,6 +882,7 @@ def _capabilities(
                 else "rule_based"
             ),
             "external_enabled": bool(provider is not None and external_enabled),
+            "llm": llm_status,
         },
     }
 
@@ -962,6 +1073,8 @@ def create_app(
     batches_dir: Path | None = None,
     diagnosis_provider: Any | None = None,
     allow_external_diagnosis: bool = False,
+    llm_diagnostics: bool | None = None,
+    llm_client: Any | None = None,
 ) -> FastAPI:
     """Create the FastAPI app around one orchestrator manager.
 
@@ -998,6 +1111,10 @@ def create_app(
     app.state.batches_dir = _batch_directory(base, batches_dir)
     app.state.diagnosis_provider = diagnosis_provider
     app.state.allow_external_diagnosis = bool(allow_external_diagnosis)
+    app.state.llm_diagnostics = llm_diag.resolve_state(
+        base, enabled=llm_diagnostics, client=llm_client
+    )
+    app.state.llm_lock = threading.Lock()
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -1208,6 +1325,7 @@ def create_app(
                     getattr(app.state, "diagnosis_provider", None) is not None
                     and getattr(app.state, "allow_external_diagnosis", False)
                 ),
+                llm=getattr(app.state, "llm_diagnostics", None),
             )
         )
 
@@ -1278,7 +1396,13 @@ def create_app(
         view, events, _, report, report_sha = _analysis_context(manager, run_id)
         graph = _graph_document(view, events, report)
         diagnosis = _diagnosis_document(
-            view, app, run_id, report=report, events=events, graph=graph
+            view,
+            app,
+            run_id,
+            report=report,
+            events=events,
+            graph=graph,
+            include_llm=False,
         )
         integrity = _integrity_document(manager, run_id, view)
         document = {

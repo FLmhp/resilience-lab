@@ -25,7 +25,7 @@ A real-time control loop is only as good as its weakest input. "Restart it" is n
 - Compares a protected policy (local fallback plus supervised restart with generation handoff) against an unprotected one.
 - Records bounded telemetry from the target and re-verifies the raw log on the host. Missing or reordered records make a run `INVALID` instead of a pass.
 - Offers a dashboard with Live and Replay clearly separated, a fault dependency graph with evidence references, serial batch regression, an overhead benchmark view, and exportable reports.
-- Provides rule-based diagnostics that cite event IDs. They are labelled as rule-based; no LLM is integrated.
+- Provides rule-based diagnostics that cite event IDs, plus an opt-in DeepSeek diagnosis shown beside them. Every event ID the model cites is checked against the run, and each result is labelled with its model and token use.
 
 Results from the final matrix (3 rounds per core case, median [min, max]):
 
@@ -59,7 +59,7 @@ All 24 matrix entries passed, 22 of them live runs. The unprotected rows are the
 - A sensor-loss test knob was first armed on a stream with almost no traffic, so nothing dropped. Moving it to the Control stream exposed that the verifier hid the drop notice behind a sequence-gap failure; both were fixed and the failed attempt is kept.
 - The guest disk was only 63 MB and ran out four times. A new 8 GiB volume, pre-flight space checks and a read-only cleanup plan replaced ad hoc deletion.
 - Gateway kills, API restarts and the 60 s watchdog each needed a real live run, not only unit tests.
-- The tracing and resource-manager features need privileges the guest account does not have. They are reported as blocked.
+- Kernel tracing and the resource manager were denied for the guest account, so they were first reported as blocked, and HAM was missing from the SDK. With an operator-granted, bounded ability both ran live, and HAM turned out to be an optional package that installs separately.
 
 ## Accomplishments
 
@@ -73,7 +73,7 @@ Recovery claims need generation-aware evidence. A time-ordered log is not a caus
 
 ## What's next
 
-Grant the guest the privileges needed for kernel tracing and a native resource manager, extend QEMU to the full three-round matrix, validate on physical hardware, and add HAM if the SDK provides it.
+Make the trace, resource-manager and HAM launches a one-command operator step, extend QEMU to the full three-round matrix, and validate on physical hardware.
 
 ## Built with
 
@@ -82,17 +82,16 @@ QNX SDP 8.0, C++17, Python 3.12, FastAPI, React, TypeScript, ECharts, Vite, VMwa
 ## Known limitations (state these on the page)
 
 - Timings come from a VMware VM and are not a hard real-time guarantee.
-- Kernel tracing: BLOCKED (`tracelogger` returns Operation not permitted on the guest).
-- Native resource manager: source and cross-build exist; live validation is BLOCKED (path-space registration denied).
+- Kernel tracing, the native resource manager and HAM (an optional, deprecated QNX add-on) are optional. They work live on the guest only when an operator grants the trace or path-space ability for a bounded run, and they are not part of the default matrix. Kernel trace and application events are kept separate.
 - HAM: not in the installed SDK.
 - Multi-target: architecture only; no second QNX node was run.
-- No LLM is integrated; diagnostics are rule-based.
+- LLM diagnostics are opt-in, advisory and can be wrong. On three real runs every cited event ID verified, but the conclusions are not independently checked. A sanitised summary of one run goes to the provider only when enabled.
 - No physical hardware was tested; no safety certification is claimed.
 - QEMU: build instructions target QNX 8.0 x86_64 on VMware and QEMU. On the final committed build `20261206T153409Z-9498a1a7` and a rebuilt 512.56 MiB data image, the protected Fusion-crash case passed 10/10 consecutive attempts with independent verifier verdicts (recovery median 229.441 ms, limit 500), and B01/B02/C01/D01/D02 each passed once. The three earlier attempts on build `20261206T134007Z-6ce91bd9` gave one PASS and two `run-incomplete`; that was the FIX-011 Fusion teardown-heartbeat defect, not TCG flakiness, and those runs are retained as pre-fix history. The full formal three-round matrix was not run on QEMU, and QEMU timings are not hardware results.
 
 ## AI-use disclosure (owner must confirm the wording)
 
-AI coding agents were used under the owner's direction to write and review code, tests and documentation, and to run build, test and QNX experiments. Every result in this submission comes from commands that were actually run, and the raw logs are kept. The diagnostics feature is rule-based and does not call a language model. The demo video narration is a synthetic voice made locally with the open Kokoro-82M text-to-speech model (Apache-2.0); it is not a recording or clone of a real person, and the narration script was written for this project.
+AI coding agents were used under the owner's direction to write and review code, tests and documentation, and to run build, test and QNX experiments. Every result in this submission comes from commands that were actually run, and the raw logs are kept. The default diagnostics are rule-based. The opt-in diagnosis calls the DeepSeek API with a sanitised run summary and is labelled as model output. The demo video narration is a synthetic voice made locally with the open Kokoro-82M text-to-speech model (Apache-2.0); it is not a recording or clone of a real person, and the narration script was written for this project.
 
 ## Links (fill only from real actions)
 

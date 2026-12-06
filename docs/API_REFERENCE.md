@@ -512,9 +512,12 @@ cannot change the stored verdict.
 
 Returns one advisory diagnosis. It requires a stored report and validated
 events, so a missing report returns `409 REPORT_NOT_READY` and no events
-returns `409 ANALYSIS_NOT_READY`. The default provider is deterministic and
-rule-based; an external provider is only used when the application was
-created with one and `allow_external_diagnosis=True`.
+returns `409 ANALYSIS_NOT_READY`. The deterministic rule-based result is
+always returned as `diagnosis`; the legacy external provider is only used when
+the application was created with one and `allow_external_diagnosis=True`. An
+independent, opt-in DeepSeek `llm_diagnosis` envelope may also be present; it
+is labelled `llm`, never merged into `diagnosis`, and is described in
+`docs/DIAGNOSTICS.md`.
 
 ```json
 {
@@ -540,13 +543,23 @@ created with one and `allow_external_diagnosis=True`.
     "limitations": ["<text>"],
     "provider_error": null
   },
+  "llm_diagnosis": {
+    "enabled": false,
+    "available": false,
+    "status": "disabled",
+    "reason": "<text>"
+  },
   "report": {"available": true, "sha256": "<sha256>"}
 }
 ```
 
 The diagnosis is explicitly limited to the stored v1 event stream and report.
 It cannot modify the verdict or the stored evidence. Citations are filtered
-against real event ids; unknown citations are not presented as evidence.
+against real event ids; unknown citations are not presented as evidence. When
+the opt-in LLM diagnosis is enabled, its envelope carries the provider, exact
+model id, response id, token usage, prompt SHA-256, latency and per-claim
+citation validation; provider failures degrade to `llm_unavailable` without
+changing `diagnosis`.
 
 ## GET /runs/{run_id}/integrity
 
@@ -636,7 +649,7 @@ are:
 | `ham` | `unsupported` | No HAM component in the target SDK or guest image |
 | `cpu_load` | `enabled` or `disabled` | Allowlisted `cpu_load` scenario file present and registered |
 | `sensor_fault` | `enabled` or `disabled` | Allowlisted `sensor_fault` scenario file present and registered |
-| `ai_llm` | `disabled` by default | External diagnosis provider is not configured/enabled |
+| `ai_llm` | `disabled` by default | Rule-based unless the opt-in DeepSeek LLM diagnosis is enabled (`RL_LLM_DIAGNOSTICS=1` plus a key) |
 | `resource_manager` | `disabled` | Optional P2-02 source and opt-in build exist, but live QNX validation is blocked by the missing pathspace ability |
 | `multi_target` | `disabled` | The orchestrator owns one target and one experiment at a time |
 
@@ -659,7 +672,12 @@ Optional experiment entries include `experiments` (relative paths) and
   },
   "diagnosis": {
     "provider": "rule_based",
-    "external_enabled": false
+    "external_enabled": false,
+    "llm": {
+      "enabled": false,
+      "provider": "deepseek",
+      "reason": "<text>"
+    }
   }
 }
 ```

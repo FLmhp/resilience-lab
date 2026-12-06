@@ -21,6 +21,7 @@ import {
 function statusTone(status: CapabilityStatus): Tone {
   switch (status) {
     case "enabled":
+    case "supported":
       return "pass";
     case "unsupported":
       return "invalid";
@@ -33,6 +34,8 @@ function statusLabel(status: CapabilityStatus): string {
   switch (status) {
     case "enabled":
       return "ENABLED";
+    case "supported":
+      return "SUPPORTED (OPTIONAL)";
     case "unsupported":
       return "UNSUPPORTED";
     default:
@@ -49,7 +52,11 @@ export function CapabilityStatusBadge({
     <Badge
       tone={statusTone(status)}
       icon={
-        status === "enabled" ? "check" : status === "unsupported" ? "cross" : "dash"
+        status === "enabled" || status === "supported"
+          ? "check"
+          : status === "unsupported"
+            ? "cross"
+            : "dash"
       }
       label={statusLabel(status)}
     />

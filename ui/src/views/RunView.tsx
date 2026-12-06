@@ -14,7 +14,7 @@ import {
 import { Badge, DataModeBadge, Indicator, StateBadge, VerdictBadge } from "../components/Badges";
 import {
   CausalityPanel,
-  DiagnosisPanel,
+  DiagnosisPanels,
   IntegrityBadge,
   IntegrityPanel
 } from "../components/AnalysisPanels";
@@ -441,7 +441,7 @@ export function RunView({
             dataMode={run.data_mode}
             stale={isStale}
           />
-          <DiagnosisPanel
+          <DiagnosisPanels
             diagnosis={analysis.diagnosis}
             error={analysis.diagnosisError}
             loading={analysis.diagnosisLoading}

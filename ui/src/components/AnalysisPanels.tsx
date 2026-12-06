@@ -7,6 +7,8 @@ import type {
   DataMode,
   DiagnosisResponse,
   EdgeBasis,
+  LlmClaim,
+  LlmDiagnosisEnvelope,
   RunIntegrity
 } from "../api/types";
 import { formatCount, formatTimestamp, shortHash } from "../format";
@@ -893,5 +895,288 @@ export function DiagnosisPanel({
         </>
       ) : null}
     </Panel>
+  );
+}
+
+function claimStatusTone(status: string): Tone {
+  if (status === "verified") {
+    return "pass";
+  }
+  if (status === "partially_verified") {
+    return "warn";
+  }
+  return "invalid";
+}
+
+function claimStatusLabel(status: string): string {
+  if (status === "verified") {
+    return "CITATIONS VERIFIED";
+  }
+  if (status === "partially_verified") {
+    return "PARTIAL CITATIONS";
+  }
+  return "UNVERIFIED";
+}
+
+function LlmClaimBlock({
+  title,
+  claim
+}: {
+  title: string;
+  claim: LlmClaim;
+}) {
+  return (
+    <div className="subsection">
+      <h3>
+        {title}{" "}
+        <Badge tone={claimStatusTone(claim.status)} label={claimStatusLabel(claim.status)} />
+      </h3>
+      <p>{claim.text}</p>
+      {claim.event_ids.length === 0 ? (
+        <p className="muted small">No event ids cited for this claim.</p>
+      ) : (
+        <ul className="evidence-id-list mono small">
+          {claim.event_ids.map((eventId) => {
+            const unknown = claim.unverified_event_ids.includes(eventId);
+            return (
+              <li key={eventId}>
+                {eventId}{" "}
+                <Badge
+                  tone={unknown ? "invalid" : "pass"}
+                  label={unknown ? "UNKNOWN ID" : "VERIFIED"}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function LlmDiagnosisPanel({
+  llm,
+  dataMode,
+  stale = false
+}: {
+  llm: LlmDiagnosisEnvelope | null | undefined;
+  dataMode: DataMode | string | null | undefined;
+  stale?: boolean;
+}) {
+  if (!llm || (!llm.enabled && llm.status !== "llm_unavailable")) {
+    return null;
+  }
+  const value = llm.diagnosis ?? null;
+  const check = llm.validation?.citation_check;
+  return (
+    <Panel
+      title="LLM diagnosis"
+      aside={
+        <span className="indicator-row">
+          <DataModeBadge mode={dataMode} stale={stale} />
+          <Badge tone="warn" label="ADVISORY" />
+          <Badge tone={llm.available ? "pass" : "invalid"} label="LLM" />
+          {llm.model ? <span className="mono small">{llm.model}</span> : null}
+        </span>
+      }
+      >
+      {!llm.available ? (
+        <>
+          <p className="muted small">
+            LLM diagnosis is unavailable for this request. The rule-based
+            diagnosis remains authoritative.
+          </p>
+          <div className="diagnosis-grid">
+            <div>
+              <span className="fact__label">Status</span>
+              <span className="mono">{llm.status}</span>
+            </div>
+            <div>
+              <span className="fact__label">Reason</span>
+              <span className="mono small">
+                {llm.reason ?? "no reason was recorded"}
+              </span>
+            </div>
+            {llm.code ? (
+              <div>
+                <span className="fact__label">Code</span>
+                <span className="mono">{llm.code}</span>
+              </div>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+      {llm.available && value ? (
+        <>
+          <div className="diagnosis-grid">
+            <div>
+              <span className="fact__label">Provider</span>
+              <span className="mono">{llm.provider}</span>
+            </div>
+            <div>
+              <span className="fact__label">Model</span>
+              <span className="mono">{llm.model ?? "—"}</span>
+            </div>
+            <div>
+              <span className="fact__label">Response id</span>
+              <span className="mono small">{llm.response_id ?? "—"}</span>
+            </div>
+            <div>
+              <span className="fact__label">Confidence</span>
+              <span className="mono">
+                {value.confidence.level} ({value.confidence.score})
+                {value.confidence.capped ? (
+                  <>
+                    {" "}
+                    <Badge tone="warn" label="CAPPED" />
+                  </>
+                ) : null}
+              </span>
+            </div>
+            <div>
+              <span className="fact__label">Tokens</span>
+              <span className="mono small">
+                prompt {llm.usage?.prompt_tokens ?? "—"} · completion{" "}
+                {llm.usage?.completion_tokens ?? "—"} · total{" "}
+                {llm.usage?.total_tokens ?? "—"}
+              </span>
+            </div>
+            <div>
+              <span className="fact__label">Latency</span>
+              <span className="mono small">
+                {llm.latency_ms === null || llm.latency_ms === undefined
+                  ? "—"
+                  : `${llm.latency_ms} ms`}
+              </span>
+            </div>
+            <div>
+              <span className="fact__label">Prompt SHA-256</span>
+              <span className="mono small">
+                {llm.prompt_sha256 ? shortHash(llm.prompt_sha256, 20) : "—"}
+              </span>
+            </div>
+            <div>
+              <span className="fact__label">Citations</span>
+              <span className="mono small">
+                {check?.verified_event_ids ?? 0} verified ·{" "}
+                {check?.unverified_event_ids ?? 0} unknown
+              </span>
+            </div>
+          </div>
+          {value.confidence.capped && value.confidence.cap_reason ? (
+            <p className="muted small">
+              Confidence capped: {value.confidence.cap_reason}
+            </p>
+          ) : null}
+          <LlmClaimBlock title="Probable root cause" claim={value.root_cause} />
+          <LlmClaimBlock
+            title="Recovery explanation"
+            claim={value.recovery_explanation}
+          />
+          {value.claims.length > 0 ? (
+            <div className="subsection">
+              <h3>Claims</h3>
+              {value.claims.map((claim, index) => (
+                <LlmClaimBlock
+                  key={`${claim.text}-${index}`}
+                  title={`Claim ${index + 1}`}
+                  claim={claim}
+                />
+              ))}
+            </div>
+          ) : null}
+          {value.affected_components.length > 0 ? (
+            <div className="subsection">
+              <h3>Affected components</h3>
+              <p className="mono small">
+                {value.affected_components.join(", ")}
+              </p>
+            </div>
+          ) : null}
+          {value.recommended_actions.length > 0 ? (
+            <div className="subsection">
+              <h3>Recommended actions</h3>
+              <ul className="reason-list">
+                {value.recommended_actions.map((item, index) => (
+                  <li key={`${item}-${index}`}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {value.uncertainty.length > 0 ? (
+            <div className="subsection">
+              <h3>Uncertainty</h3>
+              <ul className="reason-list">
+                {value.uncertainty.map((item, index) => (
+                  <li key={`${item}-${index}`}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {value.missing_evidence.length > 0 ? (
+            <div className="subsection">
+              <h3>Missing evidence</h3>
+              <ul className="reason-list">
+                {value.missing_evidence.map((item, index) => (
+                  <li key={`${item}-${index}`}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {check && (check.rejected_event_ids?.length ?? 0) > 0 ? (
+            <div className="subsection">
+              <h3>Rejected citations</h3>
+              <p className="muted small">
+                These ids were cited by the model but do not exist in this
+                run&apos;s stored event stream.
+              </p>
+              <ul className="evidence-id-list mono small">
+                {check.rejected_event_ids?.map((eventId) => (
+                  <li key={eventId}>{eventId}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <p className="muted small">
+            Advisory model output only. It runs outside the control path,
+            cannot start runs or inject faults, and never changes the stored
+            verdict. The rule-based diagnosis above remains authoritative.
+          </p>
+        </>
+      ) : null}
+    </Panel>
+  );
+}
+
+export function DiagnosisPanels({
+  diagnosis,
+  error,
+  loading,
+  dataMode,
+  stale = false
+}: {
+  diagnosis: DiagnosisResponse | null;
+  error: unknown;
+  loading: boolean;
+  dataMode: DataMode | string | null | undefined;
+  stale?: boolean;
+}) {
+  const llm = diagnosis?.llm_diagnosis ?? null;
+  const showLlm = Boolean(
+    llm && (llm.enabled || llm.status === "llm_unavailable")
+  );
+  return (
+    <div className={showLlm ? "diagnosis-panels" : undefined}>
+      <DiagnosisPanel
+        diagnosis={diagnosis}
+        error={error}
+        loading={loading}
+        dataMode={dataMode}
+        stale={stale}
+      />
+      {showLlm ? (
+        <LlmDiagnosisPanel llm={llm} dataMode={dataMode} stale={stale} />
+      ) : null}
+    </div>
   );
 }

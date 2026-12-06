@@ -229,22 +229,26 @@ def test_capabilities_are_dynamic_and_honest(tmp_path: Path) -> None:
     with TestClient(app) as client:
         payload = client.get("/api/v1/capabilities").json()
         by_id = {item["id"]: item for item in payload["capabilities"]}
-        assert by_id["kernel_trace"]["status"] == "unsupported"
-        assert "privilege" in by_id["kernel_trace"]["reason"]
-        assert by_id["ham"]["status"] == "unsupported"
-        assert "not present" in by_id["ham"]["reason"]
+        assert by_id["kernel_trace"]["status"] == "supported"
+        assert "operator-granted ability" in by_id["kernel_trace"]["reason"]
+        assert "p1-03-trace-live.json" in by_id["kernel_trace"]["reason"]
+        assert by_id["ham"]["status"] == "supported"
+        assert "Supervisor remains the default" in by_id["ham"]["reason"]
+        assert "p1-04-ham-live.json" in by_id["ham"]["reason"]
         assert by_id["cpu_load"]["status"] == "disabled"
         assert "orchestrator allowlist" in by_id["cpu_load"]["reason"]
         assert by_id["sensor_fault"]["status"] == "disabled"
         assert by_id["ai_llm"]["status"] == "disabled"
         assert "rule_based" in by_id["ai_llm"]["reason"]
-        assert by_id["resource_manager"]["status"] == "disabled"
+        assert by_id["resource_manager"]["status"] == "supported"
+        assert "operator-granted ability" in by_id["resource_manager"]["reason"]
+        assert "p2-02-resmgr-live.json" in by_id["resource_manager"]["reason"]
         assert by_id["multi_target"]["status"] == "disabled"
         assert payload["recovery"]["active"] == "supervisor"
         backends = {item["id"]: item for item in payload["recovery"]["backends"]}
         assert backends["supervisor"]["status"] == "enabled"
         assert backends["supervisor"]["active"] is True
-        assert backends["ham"]["status"] == "unsupported"
+        assert backends["ham"]["status"] == "supported"
         assert backends["ham"]["active"] is False
 
     baseline = repo.get("baseline")

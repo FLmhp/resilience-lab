@@ -23,8 +23,8 @@ The manifest's `source_revision` is the tested commit itself: `f41d9cf10e0e927ef
 | --- | --- | --- |
 | G0 to G3 | PASS (historical) | Original evidence rehashed: 74 entries, 22 raw logs re-verified PASS |
 | G3.1 defects | PASS | FIX-001 to FIX-011 closed with live evidence where stated in `docs/STATUS.md` and the defect register; FIX-011 is new |
-| G3.2 P1 | PASS with blocks | `docs/P1_ACCEPTANCE_REPORT.md`: P1-01, 02, 05, 06, 07, 08, 09 PASS; P1-03 BLOCKED; P1-04 BLOCKED/DEFERRED |
-| G3.3 P2 | PASS with blocks | `docs/P2_ACCEPTANCE_REPORT.md`: P2-01, 03, 04 PASS at the stated level; P2-02 BLOCKED |
+| G3.2 P1 | PASS with blocks | `docs/P1_ACCEPTANCE_REPORT.md`: P1-01, 02, 03 (optional, privileged), 05, 06, 07, 08, 09 PASS; P1-04 see the HAM section of `docs/P1_ACCEPTANCE_REPORT.md` |
+| G3.3 P2 | PASS with blocks | `docs/P2_ACCEPTANCE_REPORT.md`: P2-01 (rule-based and opt-in LLM), 02 (optional, privileged), 03, 04 PASS at the stated level |
 | QA-01 regression | PASS | scripts 106 tests (69 subtests), host 443, UI 26, release-check 11/11 automated |
 | QA-02 final matrix | PASS | 24 entries, 22 live runs on build `20261206T153409Z-9498a1a7`; source `f41d9cf1...` |
 | QA-03 evidence chain | PASS | `scripts/rl_provenance.py 20261206T153820Z-20b12e7f`: 22 live rows and 74 manifest hashes re-verified, 0 problems |
@@ -47,9 +47,9 @@ All 24 entries PASS; failures/INVALIDs: none. Host CPU median 4.990% (min 0%, ma
 
 ## Public feature list
 
-Allowed claims: the protected recovery path on QNX with independent verification; CPU load and sensor fault scenarios; the evidence-integrity checks (dropped telemetry, sequence gap, truncation, reorder, duplicate, corrupt record all INVALID); gateway, API restart and watchdog recovery; the overhead benchmark with its not-distinguishable result; fault dependency graph; serial batch regression; rule-based diagnostics (no LLM); the codelab; QEMU cross-validation as stated.
+Allowed claims: the protected recovery path on QNX with independent verification; CPU load and sensor fault scenarios; the evidence-integrity checks (dropped telemetry, sequence gap, truncation, reorder, duplicate, corrupt record all INVALID); gateway, API restart and watchdog recovery; the overhead benchmark with its not-distinguishable result; fault dependency graph; serial batch regression; rule-based diagnostics and the opt-in DeepSeek diagnosis with checked citations; optional kernel tracing, native resource manager and HAM that need an operator-granted ability; the codelab; QEMU cross-validation as stated.
 
-Not claimed: kernel tracing, HAM, a working native resource manager, multi-node results, physical hardware, safety certification, hard real-time guarantees, LLM output.
+Not claimed: multi-node results, physical hardware, safety certification, hard real-time guarantees, LLM conclusions as verified truth, trace or resource-manager use without the operator grant.
 
 ## Residual risks
 

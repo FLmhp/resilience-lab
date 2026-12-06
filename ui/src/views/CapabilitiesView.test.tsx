@@ -1,6 +1,9 @@
 import { render, screen } from "@testing-library/react";
 
-import { CapabilitiesView } from "../views/CapabilitiesView";
+import {
+  CapabilitiesView,
+  CapabilityStatusBadge
+} from "../views/CapabilitiesView";
 import { capabilitiesFixture, jsonResponse } from "../test/fixtures";
 import { stubFetch } from "../test/support";
 
@@ -72,5 +75,13 @@ describe("capabilities view", () => {
     expect(screen.getByText("CPU Load")).toBeInTheDocument();
     expect(screen.queryByText("Sensor Fault")).not.toBeInTheDocument();
     expect(screen.getAllByText("REPLAY").length).toBeGreaterThan(0);
+  });
+});
+
+describe("capability status badge", () => {
+  it("shows a live-validated optional feature as supported, not disabled", () => {
+    render(<CapabilityStatusBadge status="supported" />);
+    expect(screen.getByText("SUPPORTED (OPTIONAL)")).toBeInTheDocument();
+    expect(screen.queryByText("DISABLED")).not.toBeInTheDocument();
   });
 });

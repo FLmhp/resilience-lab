@@ -220,3 +220,10 @@ Changes after `baseline-p0-g3` (`a7c1aad`), grouped by kind.
 The local tag `baseline-p0-g3` records the committed P0 snapshot and the
 historical G0-G3 evidence recheck. It is not a published release and does not
 change the `UNBORN` source revision recorded by the original T10 matrix.
+
+## Post-submission additions (2026-12-07)
+
+- `LIVE_QNX`: kernel tracing (1,389,790 events, 0 dropped), native resource manager (9/9 checks, node cleanup) and HAM (one bounded root session) pass as optional features that need an operator-granted guest privilege. They are not part of the default matrix.
+- `LIVE_LLM`: opt-in DeepSeek diagnosis with citation checking; 58 citations verified, 0 unknown, on three real runs. Rule-based diagnosis stays the default.
+- Capability status `supported` added to the API and dashboard.
+- Manual English captions uploaded to the YouTube demo.

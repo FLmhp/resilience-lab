@@ -7,6 +7,7 @@ import type {
   Comparison,
   DiagnosisResponse,
   ExperimentConfig,
+  LlmDiagnosisEnvelope,
   OverheadBenchmark,
   Report,
   RunEvent,
@@ -697,6 +698,74 @@ export function diagnosisFixture(
       provider_error: null
     },
     report: { available: true, sha256: "c".repeat(64) },
+    ...overrides
+  };
+}
+
+export function llmDiagnosisFixture(
+  overrides: Partial<LlmDiagnosisEnvelope> = {}
+): LlmDiagnosisEnvelope {
+  const verifiedId = `${RUN_ID}/supervisor/1/20`;
+  return {
+    enabled: true,
+    available: true,
+    status: "available",
+    label: "llm",
+    provider: "deepseek",
+    model: "deepseek-chat",
+    model_source: "preferred_listed",
+    response_id: "chatcmpl-fixture",
+    usage: { prompt_tokens: 1200, completion_tokens: 210, total_tokens: 1410 },
+    prompt_sha256: "d".repeat(64),
+    latency_ms: 1840.5,
+    attempts: 1,
+    generated_at: "2026-12-05T12:00:16Z",
+    reason: null,
+    diagnosis: {
+      root_cause: {
+        text: "LLM advisory: the injected crash removed fusion.",
+        event_ids: [verifiedId],
+        verified_event_ids: [verifiedId],
+        unverified_event_ids: [],
+        status: "verified"
+      },
+      affected_components: ["fusion", "supervisor"],
+      recovery_explanation: {
+        text: "A new generation reached stable recovery.",
+        event_ids: [verifiedId],
+        verified_event_ids: [verifiedId],
+        unverified_event_ids: [],
+        status: "verified"
+      },
+      claims: [],
+      confidence: {
+        level: "medium",
+        score: 0.6,
+        model_level: "high",
+        capped: true,
+        cap_reason: "1 cited event id did not match the stored event stream"
+      },
+      recommended_actions: ["Keep the raw events with the report."],
+      uncertainty: ["Model output is advisory."],
+      missing_evidence: []
+    },
+    validation: {
+      schema_valid: true,
+      citation_check: {
+        verified_event_ids: 2,
+        unverified_event_ids: 0,
+        rejected_event_ids: [],
+        claims_verified: 2,
+        claims_unverified: 0
+      },
+      confidence_cap_applied: true,
+      cap_reason: "1 cited event id did not match the stored event stream",
+      attempts: 1,
+      requested_model: "deepseek-chat",
+      model_source: "preferred_listed"
+    },
+    artifact: { name: "llm-diagnosis.json", sha256: "e".repeat(64) },
+    provider_detail: { name: "deepseek", base_url: "https://api.deepseek.com" },
     ...overrides
   };
 }

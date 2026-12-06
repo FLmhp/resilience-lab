@@ -1,193 +1,225 @@
-# P1-03 — QNX kernel tracing assessment (host SDK + bounded guest check)
+# P1-03 — QNX kernel tracing (live)
 
-- Date: 2026-12-06
-- Environment: read-only inspection of the installed QNX SDP 8.0 x86_64 tree,
-  plus a read-only inventory and one bounded 1 s capability probe on the
-  project-owned VMware QNX 8.0.0 x86_64 guest under the ordinary project
-  account. The guest check used the existing pinned SSH runner; the probe file
-  was removed, and no kernel, boot image, system configuration or permission
-  was changed.
-- Guest-check session: `20261206T092952Z-b514ea67`, build
-  `20261206T084503Z-ef972fb7`, source revision
-  `ab65400a226da8b14281b94eb234ecb18027f10f`.
-- Path convention: `$QNX_SDP` is the local QNX SDP 8.0 installation root.
-- **Overall status: BLOCKED.** The host SDK ships the instrumented kernel and
-  tracing tools (`PASS`), but the unprivileged project account cannot start
-  `tracelogger` (`tracelog_start: Operation not permitted`), `pidin -p 1`
-  introspection is denied, and the guest image has no `traceprinter` at the
-  checked paths. No kernel trace was captured. Application event logs are not
-  kernel trace.
+- Date: 2026-12-07
+- Guest session: `20261206T172625Z-e86f15ec`
+- Target: project-owned VMware QNX 8.0.0 x86_64 guest `resiliencelab`,
+  ordinary account `qnxuser` (uid 1000) for every client and capture process
+- Deployed build used by the traced run: `20261206T153409Z-9498a1a7`
+  (source `f41d9cf1`), unchanged
+- VM undo point: VMware snapshot `pre-trace-resmgr-20261207`
+- **Status: PASS (LIVE_QNX, optional and advisory).** The guest boots an
+  instrumented kernel, the real `tracelogger` captured a bounded kernel trace
+  during a real protected C02 run, the SDK `traceprinter` rendered it on the
+  host, and `scripts/rl_trace.py` summarised it with **zero dropped events**.
+  Receipt:
+  `artifacts/baseline/p0-g3/20261206T172625Z-e86f15ec/p1-03-trace-live.json`.
+
+Kernel tracing remains optional and advisory: it does not feed the verdict,
+assertions, recovery logic, frozen thresholds or the once-only matrix. It is
+strictly separate from the application event stream (`events.ndjson`); neither
+is presented as the other.
 
 ## Result summary
 
-### Host SDK
-
-| Question | Host result | Evidence |
+| Question | Result | Evidence |
 | --- | --- | --- |
-| Instrumented x86_64 kernel shipped | Yes | `$QNX_SDP/target/qnx/x86_64/boot/sys/procnto-smp-instr` (69,979,000 bytes, SHA-256 `8b524d5f86b61211ef3bb7e5219731d31c8402e0b22c916c3a835ecdaff7176b`); package record `$QNX_SDP/.packages/metadata/com.qnx.qnx800.target.microkernel.core/2.8.0.00047T202610300907L/assets.list` lines 2–3 |
-| `tracelogger` on the x86_64 target | Yes | `$QNX_SDP/target/qnx/x86_64/usr/sbin/tracelogger` (24,760 bytes, SHA-256 `e3358eec93de171958ae08bd6738be29fb454a42a6d589f6342cb7444d974911`); package record `$QNX_SDP/.packages/metadata/com.qnx.qnx800.target.microkernel.tools/0.2.0.06031T202610011839L/assets.list` lines 16–19 |
-| `traceprinter` | Yes, target and host | `$QNX_SDP/target/qnx/x86_64/usr/bin/traceprinter` (177,848 bytes, SHA-256 `bfad15f21fb185682e30e428391b1f77b6a2ad499fd86da162ec01eb4bbb6fa9`) and `$QNX_SDP/host/win64/x86_64/usr/bin/traceprinter.exe` (512,253 bytes, SHA-256 `75b8f5a59d433418c90ba56ac4e7297b7f35f5345fbe60690d8fb0a5a740539f`) |
-| `TraceEvent()` header and library | Yes; headers in the sysroot, implementation in libc | `$QNX_SDP/target/qnx/usr/include/sys/neutrino.h:960` declares `int TraceEvent(int __code, ...)`; `$QNX_SDP/target/qnx/usr/include/sys/trace.h` defines the event classes and `traceevent_t` (line 314). The API reference records the library as `libc` and linking as `-lc` (`$QNX_SDP/target/qnx/usr/help/eclipse/plugins/com.qnx.doc.neutrino.lib_ref/topic/t/traceevent.html` lines 189–195). No separate client trace library is required. |
-| Trace-file parser | Yes; target library and headers | `$QNX_SDP/target/qnx/x86_64/usr/lib/libtraceparser.so.1` (34,512 bytes, SHA-256 `e76f0395090ebfb47c8f77995e557b6991370eef97d11f3642ac1ae0bf08c11c`), `libtraceparser.a`, `libtraceparserS.a`; `$QNX_SDP/target/qnx/usr/include/sys/traceparser.h`. `libtracelog.so.1` (37,208 bytes, SHA-256 `dcaae2536909564b26485d6e414d51cd858f20f59ccba8367a66a2c6a5613921`) and `sys/tracelog.h` are also present. |
+| Booted kernel | `/proc/boot/procnto-smp-instr` (instrumented) | `pidin -p 1` as root listed PID 1 as `/proc/boot/procnto-smp-instr`; same image listed in `/proc/boot` |
+| `tracelogger` | present, `/system/bin/tracelogger` | 24,760 bytes, mode `-r-xr-xr-x` |
+| Guest `traceprinter` | absent | `command -v traceprinter` exit 1 |
+| Host `traceprinter` | SDK `host/win64/x86_64/usr/bin/traceprinter.exe`, version 1.02 | rendered the real `.kev` |
+| Unprivileged trace start | **DENIED** | `tracelogger: tracelog_start: Operation not permitted`, exit 255, 0-byte file |
+| Unprivileged self-grant | **DENIED** | `on -A pathspace,allow,all /system/bin/id` → `unable to apply requested abilities: Operation not permitted`, child killed |
+| Live capture | PASS, 75 s, 2 CPUs, 16 buffers/CPU, 256 dynamic buffers, exit 0 | `/data/rl-volume/resiliencelab/live/trace/rl-trace-c02.kev`, 26,558,803 bytes, SHA-256 `f0ba1a5d34545462408d2c57a75cfb3230854cddfbc6e841238d0187602934b2` |
+| Real project run inside the capture | PASS | protected C02 run `473f2a27-a638-4aca-b265-b76b5a2fb449`: `T04 run result=COMPLETED`, 2,644 events, 1,250,925 bytes, SHA-256 `b7263f3c4d6d43b642ac05a292001c44345308c8f69ad1546d8d4d25a00a1925` |
+| Parsed events | 1,389,790 in 75.000499 s | `scripts/rl_trace.py` |
+| Scheduler events | 582,133 (`THREAD` class) | same |
+| IPC kernel calls | 182,346 (`KER_CALL` `MSG_*`, `SND_*`, `REC_*`, `REPLY_*`, `CONNECT_*`, …) | same |
+| Dropped events | **0 buffers, 0 events** | no `CONTROL DROPPED` record; parser `dropped.detected=false` |
+| Dropped-event detection | verified on a separate 60 s capture | 7 `DROPPED` records, 4,850 dropped events, correctly counted |
+| Guest helper | PASS, exit 0, 282,192-byte `.kev` | `scripts/target/trace_session.sh` under the same one-ability launcher |
+| Application/kernel time base | verified anchoring; no user-event identity join | two independent process-create/first-cycle anchors agree within 15.7 ms |
 
-`file` classifies the three executables as ELF 64-bit x86-64 QNX objects:
-`procnto-smp-instr` is a relocatable kernel image, and
-`tracelogger`/`traceprinter` are PIE executables whose interpreter is
-`/usr/lib/ldqnx-64.so.2`.
+Event classes from the clean capture:
 
-### Guest check (ordinary project account, read-only except the 1 s probe)
+| Class | Events |
+| --- | --- |
+| `THREAD` | 582,133 |
+| `KER_CALL` | 259,740 |
+| `KER_EXIT` | 259,710 |
+| `COMM` | 153,231 |
+| `SYSTEM` | 108,970 |
+| `INTERRUPT` | 20,297 |
+| `CONTROL` | 5,244 |
+| `PROCESS` | 465 |
 
-Receipt: `artifacts/baseline/p0-g3/p1-03-trace-guest-check.json` (exact stdout,
-stderr and exit codes for every command).
+CPU split: CPU 0 = 700,941 events, CPU 1 = 688,849. No unknown class and no
+unparsed event line.
 
-| Question | Guest result | Evidence |
-| --- | --- | --- |
-| Booted kernel variant | **UNCONFIRMED** | `pidin -p 1` returned only the header with stderr `piddspinfo: introspection_get_proc_info() failed: Operation not permitted`. `pidin info` and `uname -ak` report the release but not the `procnto` image name. The prior STATUS claim that the guest boots `procnto-smp-instr` was not re-confirmed by this session. |
-| `tracelogger` present | Yes | `/system/bin/tracelogger`, root-owned, mode `-r-xr-xr-x`, 24,760 bytes; `command -v tracelogger` prints the same path. `/usr/sbin/tracelogger` does not exist. |
-| `traceprinter` present | **No** at the checked paths | `ls -l` reports no such file for `/system/bin/traceprinter` and `/usr/bin/traceprinter`. The host SDK copy exists but was not used because no trace was captured. |
-| Unprivileged trace permission | **DENIED** | `tracelogger -s 1 -k 1 -f /dev/shmem/rl-trace-probe.kev` exited `255` with `tracelogger: tracelog_start: Operation not permitted`. |
-| Probe artifact | 0 bytes | `ls -l /dev/shmem/rl-trace-probe.kev` showed a 0-byte file owned by the project account; it was removed with `rm -f` (exit `0`). |
-| `/dev/shmem` space | Not established by `df` | `df -k /dev/shmem` prints `0 0 0 100% (/dev/shmem)`. The 0-byte probe file could be created, but this output does not establish trace-buffer capacity. |
-| `/data` space | 3,840 KiB available, 95% used | `df -k /data` prints `/dev/hd0t179 64132 60292 3840 95% /data/`. This is the old root filesystem; the separate 8 GiB project volume is not covered by this listed command. |
-| Guest CPU/memory | 2 CPUs, 2047 MB total, 1835 MB free | `pidin info` output `CPU:X86_64 Release:8.0.0 FreeMem:1835MB/2047MB ...` and `Processor1`/`Processor2` lines. |
+## Privilege diagnosis and the approved route
 
-## Executed bounded guest commands
-
-Only the commands listed in the earlier assessment (plus the documented
-conditional `traceprinter` step, which was not reached) were run. Exact
-redacted outputs:
+The ordinary account cannot start tracing, by design:
 
 ```sh
-$ ls -l /system/bin/tracelogger /usr/sbin/tracelogger \
-      /system/bin/traceprinter /usr/bin/traceprinter 2>&1
-ls: /usr/sbin/tracelogger: No such file or directory
-ls: /system/bin/traceprinter: No such file or directory
-ls: /usr/bin/traceprinter: No such file or directory
--r-xr-xr-x  1 root root 24760 2026-12-05 07:10 /system/bin/tracelogger
-# exit 1 (the missing paths), but the tracelogger line is present
-
-$ command -v tracelogger
-/system/bin/tracelogger
-# exit 0
-
-$ pidin -p 1
-     pid tid name                         prio STATE          Blocked
-# stderr: piddspinfo: introspection_get_proc_info() failed: Operation not permitted
-# exit 0, but the process row was not returned
-
-$ pidin info
-CPU:X86_64 Release:8.0.0  FreeMem:1835MB/2047MB BootTime:Dec 06 05:02:04 UTC 2026
-Processes: 6, Threads: 6
-Processor1: 721582 Intel 686 F6M183S1 2419MHz FPU
-Processor2: 721582 Intel 686 F6M183S1 2419MHz FPU
-# exit 0
-
-$ uname -ak
-QNX resiliencelab 8.0.0-2.8.0 2026/10/30-09:10:05EDT x86pc x86_64
-# exit 0
-
-$ df -k /dev/shmem /data
-/dev/shmem                     0         0         0     100%  (/dev/shmem)
-/dev/hd0t179               64132     60292      3840      95%  /data/
-# exit 0
-
-$ tracelogger -s 1 -k 1 -f /dev/shmem/rl-trace-probe.kev
-# stderr: tracelogger: tracelog_start: Operation not permitted
-# exit 255
-
-$ ls -l /dev/shmem/rl-trace-probe.kev
--rw-r--r--  2 <target-user> <target-user> 0 2026-12-06 09:29 /dev/shmem/rl-trace-probe.kev
-# exit 0; zero bytes
-
-$ rm -f /dev/shmem/rl-trace-probe.kev
-# exit 0; probe file removed
+$ tracelogger -s 1 -k 1 -f ./probe.kev
+tracelogger: tracelog_start: Operation not permitted   # exit 255, 0-byte file
+$ on -A pathspace,allow,all /system/bin/id
+unable to apply requested abilities: Operation not permitted
+Killed                                                  # exit 137
 ```
 
-The `<target-user>` placeholder is the runner's redaction of the project
-account. No `traceprinter` command ran because the capture was empty.
+`tracelog_start()` requires `PROCMGR_AID_TRACE`; QNX grants it to root or to a
+process a privileged parent has granted it to. With explicit owner approval and
+the VMware snapshot above, root started one bounded child per capture and
+dropped it to `qnxuser`. The child held exactly one extra ability and nothing
+persisted:
 
-## SDK documentation basis
+```sh
+on -u qnxuser -A trace,allow,all /system/bin/tracelogger \
+  -s 75 -k 16 -b 256 -D 1 -n 0 -A RL_SESSION=<session> \
+  -f /data/rl-volume/resiliencelab/live/trace/rl-trace-c02.kev
+```
 
-- `tracelogger` must run as `root`, and the system must boot an instrumented
-  `procnto`: `$QNX_SDP/target/qnx/usr/help/eclipse/plugins/com.qnx.doc.neutrino.utilities/topic/t/tracelogger.html`
-  lines 50–55. The same page gives `-s <seconds>`, `-f <file>` (default
-  `/dev/shmem/tracebuffer.kev`) and `-k <num>` (default 8 buffers per CPU,
-  approximately 16 KB each).
-- `procnto-smp-instr` is the instrumented SMP kernel for system analysis:
-  `$QNX_SDP/target/qnx/usr/help/eclipse/plugins/com.qnx.doc.neutrino.utilities/topic/p/procnto.html`
-  lines 504–507.
-- `TraceEvent()` buffer/control commands require the `PROCMGR_AID_TRACE`
-  ability; user-generated event commands do not. The reference states `EPERM`
-  when the required permission is absent:
-  `$QNX_SDP/target/qnx/usr/help/eclipse/plugins/com.qnx.doc.neutrino.lib_ref/topic/t/traceevent.html`
-  lines 234–236, 826–831 and 1082–1084.
-- `traceprinter` reads a `.kev` file with `-f` and writes text with `-o`:
-  `$QNX_SDP/target/qnx/usr/help/eclipse/plugins/com.qnx.doc.neutrino.utilities/topic/t/traceprinter.html`
-  lines 43–70.
+The helper needs `inherit` because the shell starts `tracelogger` as its own
+child:
 
-## Findings and risk decision
+```sh
+on -u qnxuser -A trace,allow,all,inherit /bin/sh \
+  /data/rl-volume/resiliencelab/opt/scripts/trace_session.sh \
+  -s 5 -k 8 -l helper-verify -o /data/rl-volume/resiliencelab/live/trace
+TRACE_CAPTURE file=.../rl-trace-helper-verify.kev bytes=282192 seconds=5 buffers=8 log=...
+```
 
-- The observed `tracelog_start: Operation not permitted` matches the
-  documented `root`/`PROCMGR_AID_TRACE` gate. The project account is not
-  privileged. Granting a trace ability or running the tracer as `root` is a
-  guest administrator action outside this task; no escalation was attempted.
-- The 1 s probe created only a 0-byte file. It is not a trace: it contains no
-  events and was removed. No `.kev` file was retained and no `traceprinter`
-  summary exists.
-- `pidin -p 1` was denied. This session therefore cannot confirm the booted
-  `procnto` variant, including whether it is `procnto-smp-instr`. The prior
-  STATUS/QNX_TECHNOLOGIES note remains historical and is not re-confirmed
-  here. A non-instrumented kernel is a possible blocker, but it is not proven
-  by this run; the proven blocker is the trace permission.
-- `traceprinter` is absent from the guest image at `/system/bin` and
-  `/usr/bin`. The host SDK copy is available, so rendering would still be
-  possible on the host if a valid `.kev` were captured; that path is untested
-  because no capture exists.
-- `/dev/shmem` `df` reports zeroes and 100%; this is not a usable capacity
-  figure. The `/data` root has only 3,840 KiB available (95% used), so it is
-  not a comfortable trace destination; the separate 8 GiB project volume was
-  not probed by the listed command and no claim is made about it.
-- **Decision: P1-03 remains BLOCKED for kernel tracing.** It is an optional
-  advisory capability: it must not feed the verdict, assertions, recovery
-  logic or P0 acceptance. The Supervisor's existing application-level
-  recovery and telemetry remain unchanged. Do not present application events
-  as kernel trace.
-- No clock mapping between kernel trace and application events was attempted,
-  so no time correlation is claimed. If a human administrator later grants the
-  required trace ability or changes the guest kernel, re-run exactly the
-  bounded checks above and only then consider the minimal capture below.
+The root route used the standard `mkqnximage` account behaviour for images
+built by that SDK tool (see the `mkqnximage` utilities reference). The
+credential is not stored in this repository or any receipt, and no account,
+password, group, ability policy, boot image or kernel was changed.
 
-## Minimal design proposal (not implemented)
+## How to reproduce
 
-The permission gate failed, so this remains a proposal:
+1. Build the optional artifacts as usual; no new release is involved.
+   `traceprinter` comes from the installed SDK and is used on the host, so it
+   is not copied to the guest or redistributed.
+2. With the approved one-shot launcher above, start `tracelogger` for a bounded
+   duration into a project path on `/data`.
+3. In a second ordinary SSH session, run the frozen preset, e.g.:
 
-1. Add an opt-in compile-time flag (default off) to the native
-   Control/Supervisor build and emit `TraceEvent()` user events at cycle
-   start/end, fault application, fallback and recovery boundaries. The
-   user-event commands do not require `PROCMGR_AID_TRACE`; the event path must
-   compile out when the flag is off.
-2. Start one bounded `tracelogger -s <run limit + margin> -f /dev/shmem/<run>.kev
-   -A RUN_ID=<id>` capture for the run, under the account that has the
-   required permission. Keep the trace buffer count small and fixed.
-3. Copy the `.kev` file and a `traceprinter` text rendering into the run's
-   retained evidence, labelled separately as `KERNEL_TRACE`. Parse it with
-   `libtraceparser` or `traceprinter.exe`, not with the application event
-   parser.
-4. Keep kernel tracing advisory only: it must not feed the verdict,
-   assertions, recovery logic or P0 acceptance. If the probe fails, retain
-   `kernel_trace: BLOCKED` and the recorded reason; do not substitute
-   application logs for a kernel trace.
+   ```sh
+   cd /data/rl-volume/resiliencelab/bin/rl-20261206T153409Z-9498a1a7
+   env RL_EXPERIMENT_MODE=1 ./rl-supervisor \
+     --preset fusion-crash --mode protected --run-id <uuid>
+   ```
 
-## Non-claims
+4. Copy the `.kev` to the host and render/summarise it:
 
-- This assessment does not prove the guest boots a non-instrumented kernel.
-  It proves that the ordinary project account cannot start `tracelogger` and
-  cannot introspect PID 1 with `pidin -p 1`.
-- No trace file was captured, rendered or retained; the 0-byte probe artifact
-  was removed.
-- Presence of `procnto-smp-instr`, `tracelogger`, `traceprinter` and the
-  `TraceEvent()` headers in the SDK is not evidence that the guest image
-  contains them or that the runner may trace.
-- No SDK component is redistributed. The SDK remains subject to its QNX
-  licence; local licence management is the `qlicense` utility
-  (`$QNX_SDP/target/qnx/usr/help/eclipse/plugins/com.qnx.doc.neutrino.utilities/topic/q/qlicense.html`).
+   ```powershell
+   $env:QNX_SDP_PATH = '<sdk>'
+   .\.venv\Scripts\python.exe scripts\rl_trace.py `
+     --kev artifacts/env/<session>/trace-live/rl-trace-c02-clean.kev `
+     --out artifacts/env/<session>/trace-live `
+     --json artifacts/env/<session>/trace-live/summary.json --root .
+   ```
+
+   The tool runs the SDK `traceprinter.exe` with
+   `-p "t:%t CPU:%C %Z %z"`, streams the text into the parser, records SHA-256
+   and byte counts for both files, and exits 0 only for a non-empty rendering.
+5. Delete the guest working files. The `.kev`, rendering, parser JSON, the
+   traced run's `events.ndjson`, supervisor log and receipts are retained on
+   the host under `artifacts/`.
+
+The 2,644-line application event stream of the traced run was downloaded and
+hash-checked against the supervisor terminal marker; it is stored separately
+and is **not** a kernel trace.
+
+## Dropped-event handling
+
+A first 60 s diagnostic capture used 4 buffers/CPU and produced 7
+`CONTROL DROPPED` records:
+
+```text
+t:2.837.605us CPU:1 CONTROL DROPPED dropped_events = 349
+...
+t:2.987.781us CPU:1 CONTROL DROPPED dropped_events = 780
+```
+
+The parser summed 4,850 dropped events and set `dropped.detected=true`; that
+capture is retained only as a detection demonstration, not as run evidence.
+The clean capture used 16 buffers/CPU, 256 dynamic buffers and `-D 1`; it has
+no `CONTROL DROPPED` record and zero drops.
+
+## Time base and correlation
+
+The `.kev` header provides `TRACE_DATE`, `TRACE_BOOT_DATE`,
+`TRACE_CYCLES_PER_SEC` and a trace-relative microsecond timeline (`%t`).
+`CONTROL TIME` cycle counts are **not** used as an absolute base: after the
+VMware snapshot suspended the VM, the cycle-derived value reads 187.82 s ahead
+of `CLOCK_MONOTONIC`.
+
+A verified offset was anchored with two independent pairs — each service's
+`PROCCREATE_NAME` event time in the trace and its first T0 `release_us` in the
+supervisor log:
+
+| Anchor | Trace time | First cycle `release_us` | Derived trace start |
+| --- | --- | --- | --- |
+| `rl-control` | 3,070,102 µs | 45,519,793,438 µs | 45,516,723,336 µs |
+| `rl-sensor` | 3,054,396 µs | 45,519,793,438 µs | 45,516,739,042 µs |
+
+The two estimates differ by 15,706 µs over the 75 s capture, so kernel events
+can be placed on the application's `CLOCK_MONOTONIC` timeline with an anchor
+uncertainty of about 16 ms (plus normal scheduling jitter). The deployed
+`rl-supervisor`, `rl-sensor`, `rl-fusion` and `rl-control` process-create events
+appear at trace times 3.0445 s, 3.0544 s, 3.0616 s and 3.0701 s, proving the
+protected run is inside the capture.
+
+No `TraceEvent()` user markers were emitted, so this is a **time base**, not a
+per-event application/kernel identity join; no such join is claimed.
+
+## Tooling
+
+- `scripts/target/trace_session.sh` — guest helper. Refuses to run as root,
+  bounds duration 1–120 s and buffers 1–64, writes only below
+  `/data/rl-volume/resiliencelab`, removes empty captures, and reports
+  `TRACE_UNAVAILABLE reason=tracelogger_failed exit=255 detail=... Operation
+  not permitted` instead of substituting application data.
+- `scripts/rl_trace.py` — host renderer/parser. It never reimplements the
+  binary format, never reads `events.ndjson`, validates a real traceprinter
+  rendering, counts classes, scheduler states, IPC kernel calls, per-CPU
+  counts, dropped events and the capture interval, and writes a hashed JSON
+  receipt.
+- `scripts/tests/test_trace_parse.py` — HOST_ONLY tests of the parser over a
+  clearly synthetic rendering (13 tests). The synthetic text is not evidence.
+
+All temporary guest working files (the 26.5 MB `.kev`, the 5 s helper
+capture, renderings and logs under `/data/rl-volume/resiliencelab/live/`) were
+removed after the host copies and SHA-256 values were recorded. The two
+supervisor run directories created by the traced/adjacent C02 runs remain as
+normal project run outputs.
+
+## Non-claims and limits
+
+- This is optional live evidence, not a new matrix row. The frozen 24/24
+  matrix and the v1 release are unchanged; no core source, supervisor,
+  gateway, contract or preset was modified.
+- Only one 75 s capture with one protected C02 run and one 5 s helper capture
+  were made. No claim is made about long runs, other presets or other targets.
+- The guest image has no `traceprinter`; rendering happens on the host with the
+  SDK tool. The SDK is not redistributed.
+- The `.kev` is bounded by the 75 s duration and buffer configuration, not by a
+  hard file-size guarantee; the observed file is 26,558,803 bytes. `/data` had
+  7.76 GB free.
+- Trace content includes unrelated system activity (sshd, slogger2, kernel
+  threads); only the project process-create events and the run window are used
+  to anchor the run.
+- VM timing is not hard real time. Kernel trace does not change the verdict or
+  any recovery decision.
+- The host capability surface still reports `kernel_trace: unsupported`; that
+  response belongs to a different change set and must cite this receipt when
+  it is updated.
+
+## History
+
+The earlier read-only probe (session `20261206T092952Z-b514ea67`) could not
+start tracing, could not introspect PID 1 and found no guest `traceprinter`.
+Its conclusion was correct for the unprivileged account. The kernel variant
+was unconfirmed then; it is now confirmed as instrumented, and the permission
+gate was passed only through the separately approved, bounded, transient
+ability grant described above.

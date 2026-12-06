@@ -1,20 +1,26 @@
 # Optional native resource manager (P2-02)
 
-**Status: source, opt-in build wiring and host cross-compilation implemented;
-live QNX validation: BLOCKED.** A real bounded probe on 2026-12-06
-(session `20261206T094101Z-25740472`, build `20261206T093553Z-1c70036e`)
-started `rl-sensor-resmgr -l 3` on the guest under the ordinary project
-account. It exited `20` with:
+**Status: PASS (LIVE_QNX, optional).** Source, opt-in build wiring, host
+cross-compilation and a real bounded live validation on the project-owned
+VMware QNX 8.0 guest are complete (session `20261206T172625Z-e86f15ec`,
+2026-12-07, build `20261206T153409Z-9498a1a7`). A privileged one-shot launcher
+granted only `PROCMGR_AID_PATHSPACE` to a child that ran as the ordinary
+`qnxuser`; the attached node was then verified with real `stat`, `read`, devctl
+and control writes, all bounded faults, a clean `SIGTERM` stop, a `SIGKILL`
+crash and a restart. The node disappeared with the process and no `rl-*`
+process survived. Receipt:
+`artifacts/baseline/p0-g3/20261206T172625Z-e86f15ec/p2-02-resmgr-live.json`.
+
+The unprivileged start still fails closed exactly as designed (session
+`20261206T094101Z-25740472`, re-confirmed in the 2026-12-07 session): exit
+`20`, no node, no leftover process.
 
 ```text
 RESMGR_UNAVAILABLE reason=pathspace_denied node=/dev/resiliencelab errno=1 detail=Operation not permitted
 ```
 
-No node was created, so the client read, devctl query and fault checks are
-`NOT_RUN`; the node remained absent and no `rl-*` process survived. This is the
-documented unprivileged-account failure mode, not a successful live validation.
-Receipt: `artifacts/baseline/p0-g3/p2-02-resmgr-live.json`. The program is not
-part of the default build, default release or frozen v1 event stream.
+The program is not part of the default build, default release or frozen v1
+event stream.
 
 ## Purpose
 
@@ -180,24 +186,102 @@ final normal-path line is `RESMGR_STOP reason=<reason> seq=... uptime_ms=... exi
 
 On QNX 8.0, registering a pathname with `resmgr_attach()` requires the
 `PROCMGR_AID_PATHSPACE` ability. Directory permissions on `/dev` do not grant
-it. A stock unprivileged guest account usually lacks this ability, so the
-expected first live result may be:
+it. A stock unprivileged guest account lacks this ability, and the program then
+fails closed with exit code 20:
 
 ```text
-RESMGR_UNAVAILABLE reason=pathspace_denied node=/dev/resiliencelab errno=13 detail=Permission denied
+RESMGR_UNAVAILABLE reason=pathspace_denied node=/dev/resiliencelab errno=1 detail=Operation not permitted
 ```
 
-with exit code 20. That is the designed failure mode, not a bug and not a
-successful live validation: it must be recorded as
-`pathspace_denied`/`NOT_RUN`, not replaced by a fake file. Granting the
-ability (for example through a guest security-policy change) is an
-administrator action that requires the owner's approval and was not attempted
-here.
+That is the designed failure mode, not a bug: it must be recorded as
+`pathspace_denied`/`NOT_RUN`, never replaced by a fake file. The 2026-12-07
+session re-confirmed that the ordinary account cannot self-grant either:
+
+```text
+$ on -A pathspace,allow,all /system/bin/id
+unable to apply requested abilities: Operation not permitted
+Killed
+```
+
+**Validated least-privilege launch.** With explicit owner approval and a VMware
+snapshot (`pre-trace-resmgr-20261207`) as the undo point, a root shell started
+one bounded child and dropped to the ordinary account. Only the pathspace
+ability is added:
+
+```sh
+on -u qnxuser -A pathspace,allow,all \
+  /data/rl-volume/resiliencelab/opt/rl-sensor-resmgr-50fa5362 -l 120
+```
+
+`all` covers the non-root domain; the child's uid is `1000` and the ability is
+not inherited by any further child. Nothing persists: no account, group,
+ability policy, boot image or kernel change was made, and the process ends at
+its own lifetime or on `SIGTERM`/`SIGINT`. The root route used the standard
+`mkqnximage` account behaviour for images built by that SDK tool (see the
+`mkqnximage` utilities reference); the credential itself is not stored in this
+repository or any receipt.
+
+A permanent grant through a guest security policy or a boot-image snippet was
+not used: that is an administrator change beyond the approved one-shot scope
+and would require rebuilding the VM image.
 
 Other startup failures print the same one-line form with
 `reason=attach_failed`, `reason=dispatch_create`, `reason=dispatch_context` or
 `reason=signal_timer` and exit 21/22 as appropriate. There is no `open(...,
 O_CREAT)` or `fopen()` path in the program.
+
+## Live validation (2026-12-07)
+
+Server, started by the approved one-shot launcher with `-l 120`:
+
+```text
+RESMGR_READY node=/dev/resiliencelab/sensor0 ctl=/dev/resiliencelab/sensor0.ctl uid=1000 pid=211681306 data_mode=0644 ctl_mode=0600 record_bytes=78 max_lifetime_s=120
+```
+
+The real pathname nodes were checked from an ordinary `qnxuser` SSH session:
+
+```text
+/dev/resiliencelab mode=755 uid=1000 gid=1000 type=directory
+/dev/resiliencelab/sensor0 mode=644 uid=1000 gid=1000 type=character device
+/dev/resiliencelab/sensor0.ctl mode=600 uid=1000 gid=1000 type=character device
+```
+
+The bundled client modes and the guest verification helper
+(`scripts/target/resmgr_session.sh -b <binary>`) returned exit `0` and nine
+passing checks:
+
+```text
+RESMGR_CHECK result=PASS check=stat type=character mode=644 uid=1000
+RESMGR_CHECK result=PASS check=ctl_stat mode=600
+RESMGR_CHECK result=PASS check=read records=3
+RESMGR_CHECK result=PASS check=devctl detail=SENSOR status node=/dev/resiliencelab/sensor0 seq=5 ts_ns=46010881434626 speed_mm_s=8685 state=valid fault=none remaining_ms=0
+RESMGR_CHECK result=PASS check=fault_stale frozen_ts_ns=0000046010886792616
+RESMGR_CHECK result=PASS check=fault_expired
+RESMGR_CHECK result=PASS check=fault_invalid
+RESMGR_CHECK result=PASS check=fault_anomaly speed_mm_s=200018
+RESMGR_CHECK result=PASS check=fault_rejected max_seconds=30
+RESMGR_CHECK result=PASS node=/dev/resiliencelab/sensor0 checks=9
+```
+
+`SIGTERM` produced `RESMGR_STOP reason=signal:sigterm seq=19 uptime_ms=8200
+exit=0`; `SIGKILL` on a restarted instance removed the node with no cleanup
+code and left no process. In both cases `stat /dev/resiliencelab` and
+`stat /dev/resiliencelab/sensor0` then returned `No such file or directory`,
+and `pidin` showed no `rl-sensor-resmgr`.
+
+The optional ELF used for the live run was built in isolation from
+`target/resmgr.mk` at HEAD (`make -f target/resmgr.mk`, exit `0`, 47,848 bytes,
+SHA-256 `50fa5362b3725e5704a2f89459bc3ea3780009427d3d0718e5d83842c2bb801a`).
+No default build, release file or frozen threshold was rebuilt or changed.
+
+Server and helper logs, the stat output and the SIGKILL transcript are kept in
+`artifacts/env/20261206T172625Z-e86f15ec/{resmgr-live,resmgr-crash}/`; the
+consolidated receipt is
+`artifacts/baseline/p0-g3/20261206T172625Z-e86f15ec/p2-02-resmgr-live.json`.
+All temporary guest files (`/data/rl-volume/resiliencelab/{live,opt,
+trace-probe}`) were removed after the session; the two supervisor run
+directories created during the trace tests remain as normal project run
+outputs.
 
 ## Build
 
@@ -267,13 +351,23 @@ scp -O artifacts/build/<build-id>/rl-sensor-resmgr \
 ssh qnx-target "chmod 755 <release>/rl-sensor-resmgr"
 ```
 
-Start the server in terminal A, bounded to 60 s, and leave it in the
-foreground so the heartbeat and fault lines are visible. `-t` allocates a
+Start the server in terminal A. The start must come from the privileged
+launcher described above, because a plain `qnxuser` start exits 20 without a
+node; the clients below stay ordinary `qnxuser` sessions. `-t` allocates a
 remote pty so Ctrl-C is delivered as SIGINT; without it, rely on the lifetime
 or the SIGTERM command below:
 
 ```sh
-ssh -t qnx-target "<release>/rl-sensor-resmgr -l 60"
+# Terminal A: one bounded child, uid 1000, only PROCMGR_AID_PATHSPACE added.
+on -u qnxuser -A pathspace,allow,all "<release>/rl-sensor-resmgr" -l 60
+```
+
+Alternatively, launch the verification helper from terminal B after the
+server is up; it performs the stat, read, devctl, fault, expiry and rejection
+checks in one command and exits `0` only if all pass:
+
+```sh
+ssh qnx-target "/bin/sh /data/rl-volume/resiliencelab/opt/scripts/resmgr_session.sh -b <release>/rl-sensor-resmgr"
 ```
 
 Expected server output (values vary; the field names and widths do not):
@@ -352,19 +446,25 @@ lifetime is a second safety net if both terminals are lost.
 
 ## Limits
 
-- Live QNX validation: **BLOCKED**. The 3 s guest probe exited `20` with
-  `RESMGR_UNAVAILABLE reason=pathspace_denied errno=1 detail=Operation not
-  permitted`; no node was created and read/query/fault checks are `NOT_RUN`.
-  Only host cross-compilation and this bounded attach probe exist.
+- Live QNX validation: **PASS** (single bounded session, 2026-12-07). The node
+  attached only because one transient `PROCMGR_AID_PATHSPACE` grant was made
+  by a privileged parent for the project binary; an ordinary account still
+  gets exit 20 and must not be presented as a live resource manager.
 - Not part of the default build, default manifest, default deploy or v1 event
   stream; the optional ELF must be copied manually and is not signed,
-  versioned or included in release accounting.
-- No `secpol_resmgr_attach()`, ACL, ability request or administrator setup.
-  Node permissions are only the `0644`/`0600`/`0755` attributes above; the
+  versioned or included in release accounting. The live run used an isolated
+  `target/resmgr.mk` build, not a new release.
+- The directory attachment does not implement `readdir`, so `ls
+  /dev/resiliencelab` lists nothing even while the nodes exist. Clients open
+  the documented paths, which resolve through the real pathname space;
+  `stat`, `open`, `read` and devctl work.
+- No `secpol_resmgr_attach()`, ACL or persistent ability grant. Node
+  permissions are only the `0644`/`0600`/`0755` attributes above; the
   directory is world-traversable by design so the data node is reachable.
-- Path attachment needs `PROCMGR_AID_PATHSPACE`; an ordinary account will
-  normally be refused (exit 20). This is expected and cannot be worked around
-  by creating `/dev/resiliencelab` in advance.
+- Path attachment needs `PROCMGR_AID_PATHSPACE`; an ordinary account is
+  refused (exit 20). This cannot be worked around by creating
+  `/dev/resiliencelab` in advance, and the binary itself never requests or
+  self-grants the ability.
 - Single instance of the pathname. A second instance attaches the same names
   and fails with `EEXIST`/exit 21 or may fail on the directory attach.
 - Single-threaded dispatch; each heartbeat and query consumes sequence
@@ -375,6 +475,9 @@ lifetime is a second safety net if both terminals are lost.
 - The record contains monotonic time since boot, not wall-clock time, and no
   checksum; a client must validate field boundaries and `seq` continuity
   itself.
+- The host capability surface and dashboard still report
+  `resource_manager: disabled`; updating that response is outside this
+  document's change set and must cite the receipt above when it is changed.
 
 ## References
 

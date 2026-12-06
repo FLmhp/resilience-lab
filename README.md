@@ -50,12 +50,13 @@ hardware real-time results.
 | Observability overhead (P1-07) | **PASS, LIVE_QNX** | 40 runs, 8 per configuration; all 40 had 0 misses and 100% valid output, and every 95% bootstrap interval includes zero. No overhead or improvement is claimed. |
 | Dashboard (P1-08) | **PASS** | Host UI against the real REST/SSE API and real stored data. Screenshots used an offline target; no live run was driven through the UI in that check. |
 | QNX codelab (P1-09) | **PASS, LIVE_QNX** | `ping` 5/5, `bench` 200 cycles with 0 misses, `stall` timed out and recovered, `kill` returned `EBADF` then `ENOENT`. A fresh-checkout run by a different person is `NOT_RUN`. |
-| Rule-based diagnostics (P2-01) | **PASS, HOST_VERIFIED** | Deterministic rule-based output citing raw evidence. **No LLM is integrated, no model credential was used and nothing is sent to an external service.** |
+| Rule-based diagnostics (P2-01) | **PASS, HOST_VERIFIED** | Deterministic rule-based output citing raw evidence. It is the default and sends nothing to an external service. |
+| LLM diagnostics (P2-01b) | **PASS, LIVE_LLM (opt-in)** | Optional real DeepSeek integration, off by default (needs `RL_LLM_DIAGNOSTICS=1` and a key). Output is labelled `llm` with model, tokens and prompt hash, shown beside the rule-based result, and every cited event ID is checked against the run: on three real runs (C02 protected, C01 unprotected, D01) 58 citations verified and 0 unknown. Advisory only; it has no control or fault-injection access. The rule-based result stays the default. Details: [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md). |
 | Multi-target architecture (P2-03) | **PASS, HOST_VERIFIED** | Registry and per-target state; single node only. A second QNX VM and multi-node results are `NOT_RUN`. |
 | Hardware portability (P2-04) | **PASS, preparation only** | Abstracted transport/sensor seams and recorded prerequisites. No physical hardware was tested. |
-| Kernel tracing (P1-03) | **BLOCKED** | `tracelogger` start is `Operation not permitted` for the unprivileged runner. No kernel trace was captured or is claimed. |
-| HAM integration (P1-04) | **BLOCKED/DEFERRED** | The installed SDP has HAM documentation but no `ham`, `hamctrl`, `libham` or header. The supervisor remains the only recovery backend. |
-| Native resource manager (P2-02) | **BLOCKED** | The optional binary cross-compiles but exits 20 with `RESMGR_UNAVAILABLE reason=pathspace_denied errno=1`; the account cannot register `/dev/resiliencelab`. Read, query and fault expiry are `NOT_RUN`. |
+| Kernel tracing (P1-03) | **PASS, LIVE_QNX (optional)** | Live on the guest (session `20261206T172625Z-e86f15ec`, build `20261206T153409Z-9498a1a7`, 2026-12-07) with an operator-granted trace ability: 75 s capture of the instrumented kernel during a protected C02 run, 1,389,790 events (582,133 scheduler, 182,346 IPC kernel calls), 0 dropped, parsed on the host with the SDK `traceprinter`. A separate 60 s capture proves dropped-event detection (4,850 dropped). Optional, advisory, not part of the default matrix; kernel trace and application events stay separate and no clock-identity join is claimed. |
+| HAM integration (P1-04) | **PASS, LIVE_QNX (optional, root)** | HAM (optional QNX add-on package 0.0.2) was installed into the host SDP and run on the guest in one bounded root session: HAM restarted its own fixed probe 604 us after death (HAM log) and `rl-ham` measured 739 us; the supervisor-owned C02 run restarted Fusion 103,738 us after exit including a 100 ms backoff. These measure different things and are not a benchmark. One-owner guards keep HAM and the supervisor from restarting the same process. Receipt `artifacts/baseline/p0-g3/20261206T181053Z-8238f0b9/p1-04-ham-live.json`. |
+| Native resource manager (P2-02) | **PASS, LIVE_QNX (optional)** | Live on the guest with an operator-granted path-space ability: real `resmgr_attach`/`iofunc` server, character nodes `/dev/resiliencelab/sensor0` (0644) and `sensor0.ctl` (0600); stat, read, devctl, stale freeze, expiry, anomaly and out-of-range rejection 9/9 PASS; SIGTERM and SIGKILL both remove the node. Optional; without the grant it still exits 20 `pathspace_denied`. |
 | QEMU target (QA-06) | **PASS (3 vCPU TCG, 512 MiB data)** | The same final build was deployed to the 3-vCPU, 1 GiB QEMU guest after rebuilding `/data` to 512.56 MiB: deploy (15 files) and smoke (P00-P07) passed; 10/10 consecutive protected C02 attempts passed with independent verifier verdicts (recovery median 229.441 ms against the 500 ms limit); B01/B02/C01/D01/D02 each passed once. The earlier 1-of-3 result was the FIX-011 Fusion teardown-heartbeat defect, not TCG nondeterminism, and is retained as pre-fix history. QEMU timings are neither matrix evidence nor hardware results. See [docs/QEMU_TARGET.md](docs/QEMU_TARGET.md). |
 
 ### What the core implements
@@ -292,10 +293,10 @@ IDs, commands and the parent gate reviews.
 
 ## Known limitations
 
-- **Not working and not claimed:** kernel tracing is `BLOCKED`,
-  HAM is `BLOCKED/DEFERRED`, and the native resource manager is `BLOCKED`
-  (`pathspace_denied`). The dashboard shows these as Unsupported or Disabled
-  with their real reasons and no timeline.
+- **Privileged optional features:** kernel tracing, the native resource
+  manager and HAM work only when an operator grants the trace or path-space ability to
+  the project binary for a bounded run. Without it they report Unsupported or
+  Disabled with the real reason. Neither is part of the default matrix.
 - **QEMU:** on a 3-vCPU TCG guest with a rebuilt 512.56 MiB `/data`, the final
   build passed deploy, smoke, 10/10 consecutive protected C02 attempts and each
   core row once (B01/B02/C01/D01/D02), all with independent verifier verdicts.
@@ -305,8 +306,10 @@ IDs, commands and the parent gate reviews.
   the full three-round matrix was not repeated on QEMU.
 - **Targets:** the multi-target architecture is single-node only; a second QNX
   VM and multi-node runs are `NOT_RUN`. No physical hardware was tested.
-- **Diagnostics:** deterministic and rule-based only. No LLM is integrated, no
-  model credential was used and nothing is sent to an external service.
+- **Diagnostics:** rule-based by default, nothing leaves the machine. The
+  optional DeepSeek mode sends a sanitised, size-capped summary of one run to
+  the provider only when explicitly enabled. Its output is advisory and can be
+  wrong; citations are machine-checked, conclusions are not.
 - VMware/QNX virtual timing is not a hardware real-time guarantee. Percentiles
   are never averaged; the tables use median and range.
 - Unverified or partially verified, as recorded in `docs/STATUS.md`:

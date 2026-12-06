@@ -271,3 +271,14 @@ Scope: approved post-G3 engineering. Historical **G0: PASS**; earlier run sectio
 - `scripts/rl_package.py` `DEFAULT_MATRIX` and `scripts/rl_release.py` `MATRIX_ID` now point at `20261206T153820Z-20b12e7f`. The final package has **not** been rebuilt because the documentation and constant changes are uncommitted; `package --ref HEAD` would archive the previous docs. After the lead commits the working tree, run `.venv\Scripts\python.exe scripts/rl.py package --matrix 20261206T153820Z-20b12e7f --ref HEAD --tag-name <label>` and verify it, as in `docs/RELEASE_PACKAGE.md`.
 - `release-check` session `20261206T161420Z-8a113396` exited `0` against the final matrix: 11/11 automated checks, 11 human-required items not counted. The README results table matches `20261206T153820Z-20b12e7f/SUMMARY.md`.
 - Nothing was published, uploaded, tagged or submitted.
+
+## Post-submission additions (2026-12-07)
+
+- State: **PASS (optional features)**. The project was already submitted to Devpost; these additions do not change the matrix `20261206T153820Z-20b12e7f` or build `20261206T153409Z-9498a1a7` (15/15 release files re-hashed, identical).
+- **Kernel tracing (P1-03), LIVE_QNX:** session `20261206T172625Z-e86f15ec`, 75 s capture during protected C02 run `473f2a27-a638-4aca-b265-b76b5a2fb449`, 1,389,790 events, 0 dropped; dropped detection proven on a separate 60 s capture (4,850). Receipt `artifacts/baseline/p0-g3/20261206T172625Z-e86f15ec/p1-03-trace-live.json`.
+- **Resource manager (P2-02), LIVE_QNX:** same session, 9/9 checks, node removed on SIGTERM and SIGKILL. Receipt `.../p2-02-resmgr-live.json`.
+- **HAM (P1-04), LIVE_QNX:** session `20261206T181053Z-8238f0b9`, optional package installed into the host SDP, one bounded root session, VMware snapshot `pre-ham-20261207`. Receipt `.../p1-04-ham-live.json`. No HAM-versus-supervisor benchmark is claimed.
+- Privilege: each feature needs an operator-granted ability (`on -A`) or root on the guest. The route used was the documented `mkqnximage` default; nothing persistent changed on accounts, policy, boot image or kernel. Snapshots `pre-trace-resmgr-20261207` and `pre-ham-20261207` are the undo points.
+- **LLM diagnostics (P2-01b), LIVE_LLM:** DeepSeek `deepseek-flash`, opt-in. Three real runs, 58 citations verified, 0 unknown. Receipt `artifacts/baseline/p0-g3/LLM_DIAGNOSTICS_RECEIPT.md`.
+- **YouTube:** manual English captions from `artifacts/media/out/resiliencelab-demo.srt` published through YouTube Studio.
+- Tests after the last edit: see the commit message.

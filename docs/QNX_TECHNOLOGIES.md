@@ -6,7 +6,7 @@ file and function pointers, and separates:
 - **implemented and exercised** in a live QNX run (labelled from
   `docs/STATUS.md`);
 - **implemented and exercised on the host only** (HOST_ONLY/REPLAY);
-- **not used**, including the two mechanisms that are blocked on this guest.
+- **optional**, live-validated only with an operator-granted guest privilege (resource manager, kernel tracing, HAM).
 
 Line numbers are not quoted because they move; the function names are stable
 and can be found with a search in the named file. Only public repository files
@@ -31,9 +31,9 @@ are cited.
 | Wall clock | `clock_gettime(CLOCK_REALTIME)` | `gateway/main.cpp` boot UUID, supervisor evidence | Implemented |
 | Pipes and poll | `pipe`, `poll`, non-blocking `write`, `PIPE_BUF` framing | `telemetry.hpp`, supervisor collector | Implemented; live telemetry |
 | SDK OpenSSL | `EVP_DigestInit/Update/Final` with SHA-256 | `target/common/contracts.cpp`, supervisor `sha256_file` | Implemented |
-| Resource manager | `resmgr_attach`, `iofunc_*` | optional `target/resmgr/`; `docs/RESOURCE_MANAGER.md` | **Source + host cross-build only; live validation NOT_RUN; not accepted** |
-| Kernel tracing | `tracelogger` / instrumented kernel | none | **BLOCKED** on this guest |
-| HAM | HAM recovery API/binaries | none | **BLOCKED/unsupported** on this guest |
+| Resource manager | `resmgr_attach`, `iofunc_*` | optional `target/resmgr/`; `docs/RESOURCE_MANAGER.md` | **PASS, optional: live with an operator-granted path-space ability (session `20261206T172625Z-e86f15ec`)** |
+| Kernel tracing | `tracelogger` / instrumented kernel | `scripts/rl_trace.py`, `scripts/target/trace_session.sh` | **PASS, optional: live with an operator-granted trace ability** |
+| HAM | `libham`, `ha/ham.h`, `ham`, `hamctrl` | optional `target/ham/`, `target/ham.mk` | **PASS, optional: live in one bounded root session; supervisor stays default** |
 
 ## 1. Channels and explicit ownership
 
@@ -283,46 +283,17 @@ of the control loop and cannot inject an arbitrary fault.
 
 ### Resource manager
 
-The default build does not produce a resource manager. An optional,
-experimental source tree exists at `target/resmgr/` with its own
-`target/resmgr.mk`; it registers a virtual sensor at
-`/dev/resiliencelab/sensor0` and uses `resmgr_attach`, `iofunc_*` and
-`dispatch_block`/`dispatch_handler`.
+The default build does not produce a resource manager. The optional tree `target/resmgr/` (own `target/resmgr.mk`, 47,848 B, SHA-256 `50fa5362...`) registers `/dev/resiliencelab/sensor0` (0644) and `sensor0.ctl` (0600) with `resmgr_attach`, `iofunc_*` and `dispatch_*`. Without the path-space ability it exits 20 with `RESMGR_UNAVAILABLE reason=pathspace_denied`. Started once through `on -u qnxuser -A pathspace,allow,all`, it served real `stat`, `read`, `devctl`, stale-freeze, expiry, anomaly and out-of-range checks (9/9 PASS), and SIGTERM and SIGKILL both removed the node. It is not in the default build, deploy or v1 event contract. Receipt: `artifacts/baseline/p0-g3/20261206T172625Z-e86f15ec/p2-02-resmgr-live.json`. Details: `docs/RESOURCE_MANAGER.md`.
 
-`docs/RESOURCE_MANAGER.md` records its design, fixed record layout, devctl
-contract, bounded fault control and opt-in build steps. That page states the
-validation boundary explicitly:
+### Kernel tracing
 
-- source, opt-in build wiring and host cross-compilation are implemented;
-- **live QNX validation is `NOT_RUN`**;
-- it is not in `target/Makefile`, `target/sdv.mk`, the default `ELFS`/
-  `ARTIFACTS` set, the default deploy or the v1 event contract;
-- the host capability surface reports `resource_manager: disabled` with the
-  reason that no resource-manager device is implemented in this build;
-- the orchestrator, API, suite runner and evidence verifier do not use it.
+The guest boots `procnto-smp-instr` and ships `tracelogger`; `traceprinter` runs on the host. As the unprivileged account, `tracelogger` fails with `tracelog_start: Operation not permitted`. With a trace ability granted through `on -u qnxuser -A trace,allow,all`, a 75 s capture during a protected C02 run produced 1,389,790 events (582,133 scheduler, 182,346 IPC kernel calls) with 0 dropped. A separate 60 s capture proves dropped-event detection (4,850 dropped). Kernel trace and application events stay separate. The trace start is anchored by two process-create events that agree within 15.7 ms; there are no `TraceEvent()` user markers, so no identity join is claimed. Receipt: `artifacts/baseline/p0-g3/20261206T172625Z-e86f15ec/p1-03-trace-live.json`.
 
-Treat it as an optional, live-unvalidated source. Do not claim
-resource-manager compliance or a successful live `/dev` node from this
-repository.
+### HAM
 
-### Kernel tracing - BLOCKED
+HAM is an optional QNX add-on package (`com.qnx.qnx800.target.os_services.ham` 0.0.2) installed into the host SDP (23 files, exit 0, no new EULA) and deployed to the guest for one bounded root session (session `20261206T181053Z-8238f0b9`, VMware snapshot `pre-ham-20261207`). HAM's own log shows a HAM-owned probe dying at 34.403950 s and being restarted at 34.404554 s (604 us); `rl-ham` measured 739 us death-to-restart signal. A supervisor-owned C02 run on the same guest took 103,738 us from exit to restart, which includes the frozen 100 ms backoff. The two numbers measure different things (HAM restarts a fixed probe, the supervisor restarts Fusion with a generation handoff) and are not a benchmark. One-owner guards refuse a run the supervisor already owns (exit 5) and refuse without explicit opt-in (exit 64). HAM is deprecated in the QNX 8.0 documentation in favour of QPLMS.
 
-The guest boots `procnto-smp-instr` and ships `/system/bin/tracelogger`; the
-SDK also has `traceprinter` on the host. The read-only P1-03 probe ran
-`tracelogger -s 1` as the unprivileged project account and it failed with
-`tracelog_start: Operation not permitted`, writing 0 bytes. Kernel tracing is
-therefore blocked for this runner account. It would require a trace privilege
-granted by the guest administrator, which was not requested or attempted. The
-project does not present application event logs as a kernel trace, and the
-capability response reports `kernel_trace: unsupported` with this reason.
-
-### HAM - BLOCKED/unsupported
-
-No HAM binaries or libraries exist in the SDK target tree or in guest
-`/system/bin`. There is no lawful HAM component to compare against, so the
-project cannot test or claim HAM recovery. The supervisor is the only active
-recovery backend; the capability response reports both `ham` and the recovery
-`backends[].ham` as unsupported with that reason.
+Receipt: `artifacts/baseline/p0-g3/20261206T181053Z-8238f0b9/p1-04-ham-live.json`.
 
 ### Other unused primitives
 
@@ -348,7 +319,7 @@ From `docs/STATUS.md` and the T10 matrix:
   faults.
 - **HOST_ONLY:** host API/UI tests, synthetic fixtures and the mock dashboard
   server. They are not QNX evidence.
-- **BLOCKED / NOT_RUN:** kernel tracing, HAM, the native resource manager, a
+- **NOT_RUN:** a
   fresh controlled telemetry overflow and a physical board. The full matrix was
   also not run on the separate QEMU target. See
   [REPRODUCIBILITY.md](REPRODUCIBILITY.md) and
