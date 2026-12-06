@@ -792,7 +792,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Caption,Segoe UI,38,&H00FFFFFF,&H000000FF,&H00101010,&H90000000,-1,0,0,0,100,100,0,0,1,2,1,2,40,40,40,1
+Style: Caption,Segoe UI,38,&H00FFFFFF,&H000000FF,&H00000000,&HA0000000,-1,0,0,0,100,100,0,0,3,1,0,2,40,40,44,1
 Style: LabelLive,Segoe UI Semibold,24,&H00A0E8B8,&H000000FF,&HA0000000,&HA0000000,-1,0,0,0,100,100,0,0,3,1,0,8,40,40,26,1
 Style: LabelHost,Segoe UI Semibold,24,&H00E8C070,&H000000FF,&HA0000000,&HA0000000,-1,0,0,0,100,100,0,0,3,1,0,8,40,40,26,1
 Style: LabelMatrix,Segoe UI Semibold,24,&H0068C8F0,&H000000FF,&HA0000000,&HA0000000,-1,0,0,0,100,100,0,0,3,1,0,8,40,40,26,1
@@ -830,12 +830,23 @@ def _segment(
     duration: float,
     start: float = 0.0,
     speed: float = 1.0,
+    zoom: bool = False,
+    crop: str | None = None,
 ) -> None:
     if duration <= 0:
         raise SystemExit(f"zero duration for {source.name}")
     if kind == "image":
-        vf = (f"scale={W}:{H}:flags=lanczos,fps={FPS},format=yuv420p,"
-              f"trim=duration={duration:.3f},setpts=PTS-STARTPTS")
+        if zoom:
+            frames = max(1, int(round(duration * FPS)))
+            vf = (
+                f"zoompan=z='min(1.05,1+0.05*on/{frames})':"
+                f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                f"d=1:s={W}x{H}:fps={FPS},format=yuv420p,"
+                f"trim=duration={duration:.3f},setpts=PTS-STARTPTS"
+            )
+        else:
+            vf = (f"scale={W}:{H}:flags=lanczos,fps={FPS},format=yuv420p,"
+                  f"trim=duration={duration:.3f},setpts=PTS-STARTPTS")
         args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                 "-loop", "1", "-framerate", str(FPS), "-i", str(source),
                 "-vf", vf, "-t", f"{duration:.3f}",
@@ -847,8 +858,10 @@ def _segment(
         span = duration * speed
         available = max(0.0, _probe_source(source) - start)
         hold = max(0.0, span - available) / max(speed, 1e-6)
-        vf = (
-            f"setpts=(PTS-STARTPTS)/{speed:.6f},fps={FPS},"
+        vf = f"setpts=(PTS-STARTPTS)/{speed:.6f},fps={FPS},"
+        if crop:
+            vf += f"crop={crop},"
+        vf += (
             f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags=lanczos,"
             f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x0b0e14,setsar=1"
         )
@@ -889,6 +902,8 @@ def _compose_scene(scene: dict[str, Any], spec: dict[str, Any]) -> Path:
             duration=duration,
             start=float(item.get("start", 0.0)),
             speed=float(item.get("speed", 1.0)),
+            zoom=bool(item.get("zoom", False)),
+            crop=item.get("crop"),
         )
         parts.append(out)
     concat = work / "concat.txt"
@@ -986,8 +1001,9 @@ def compose() -> int:
 
     burned = WORK / "video-burned.mp4"
     duration = float(voice["total_seconds"])
+    ass_path = ASS_FILE.relative_to(ROOT).as_posix()
     vf = (
-        f"ass={ASS_FILE.as_posix().replace(':', chr(92) + ':')},"
+        f"ass={ass_path},"
         f"fade=t=in:st=0:d=0.4,fade=t=out:st={max(0.0, duration - 0.6):.2f}:d=0.6"
     )
     _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(silent),

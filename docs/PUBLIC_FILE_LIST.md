@@ -14,12 +14,12 @@ this list must not be published.
 | --- | --- | --- |
 | Root docs and metadata | `README.md`, `AGENTS.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `.env.example`, `.gitignore`, `.gitattributes` | Build/run instructions, agent rules, security and third-party disclosures, contribution notes, configuration template and ignore policy. No values. |
 | Status and setup | `docs/STATUS.md`, `docs/environment.md`, `docs/quickstart.md`, `docs/T10_PERFORMANCE_PARAMETERS.md`, `docs/API_REFERENCE.md`, `docs/ARCHITECTURE.md`, `docs/EXPERIMENT_DSL.md`, `docs/QNX_TECHNOLOGIES.md`, `docs/REPRODUCIBILITY.md`, `docs/RESOURCE_MANAGER.md`, `docs/openapi.json` | Honest gate status, environment facts, repeatable commands, frozen measurement plan, design references and the generated API contract. |
-| Release docs | `docs/PUBLIC_FILE_LIST.md`, `docs/TUTORIAL.md`, `docs/DEMO_SCRIPT.md`, `docs/SUBMISSION_CHECKLIST.md`, `docs/P1_HAM_ASSESSMENT.md`, `docs/P1_KERNEL_TRACE_ASSESSMENT.md`, `docs/P1_OVERHEAD_BENCHMARK.md`, `docs/P1_ACCEPTANCE_REPORT.md`, `docs/P2_ACCEPTANCE_REPORT.md`, `docs/QEMU_TARGET.md` | Publication boundary, tutorial, demo storyboard, human submission checklist, explicit P1 capability assessments with non-claims and the QEMU target bring-up/validation record. |
+| Release docs | `docs/PUBLIC_FILE_LIST.md`, `docs/TUTORIAL.md`, `docs/DEMO_SCRIPT.md`, `docs/DEMO_PRODUCTION.md`, `docs/SUBMISSION_CHECKLIST.md`, `docs/P1_HAM_ASSESSMENT.md`, `docs/P1_KERNEL_TRACE_ASSESSMENT.md`, `docs/P1_OVERHEAD_BENCHMARK.md`, `docs/P1_ACCEPTANCE_REPORT.md`, `docs/P2_ACCEPTANCE_REPORT.md`, `docs/QEMU_TARGET.md` | Publication boundary, tutorial, demo storyboard, human submission checklist, explicit P1 capability assessments with non-claims and the QEMU target bring-up/validation record. |
 | Review records | `docs/SECURITY_REVIEW.md`, `docs/CLEANROOM_REPORT.md` | QA-05 security/compliance findings and the QA-04 public-tree dry-run results, including honest NOT_RUN markers. |
 | Competition guide | `docs/QNX_HACKATHON_2026_GUIDE.md` | Compliance reference used for the checklist. |
 | Contracts | `schemas/*.schema.json`, `experiments/*.yaml`, `tests/fixtures/contract/v1.ndjson` | Frozen v1 interface, experiment configs and the shared 73-case fixture. |
 | Host | `host/pyproject.toml`, `host/requirements.lock`, `host/resiliencelab/*`, `host/tests/*` | Verifier, metrics, reports, orchestrator, REST/SSE API and host-only tests. |
-| Runner | `scripts/*.py`, `scripts/rl.ps1`, `scripts/qnx-env.cmd`, `scripts/target/capabilities.sh`, `scripts/tests/*` | Allowlisted build/deploy/integration/matrix/release commands, the separate QEMU bring-up/deploy/probe commands, and their evidence tests. |
+| Runner | `scripts/*.py`, `scripts/rl_demo.py`, `scripts/rl.ps1`, `scripts/qnx-env.cmd`, `scripts/target/capabilities.sh`, `scripts/tests/*` | Allowlisted build/deploy/integration/matrix/release commands, the separate QEMU bring-up/deploy/probe commands, and their evidence tests. |
 | Experiments and suites | `experiments/*.yaml`, `experiments/suites/*.yaml` | Frozen presets, the P1 CPU-load and sensor-fault presets, and the serial regression suite. |
 | Codelab and notes | `docs/CODELAB.md`, `codelab/**`, `docs/HARDWARE_PORTABILITY.md`, `docs/MULTI_TARGET.md` | Standalone QNX IPC codelab with its exercise sources; portability and multi-target design notes with explicit non-claims. |
 | QNX native | `target/**` | Workloads, supervisor, gateway, contracts validator, probes, Makefiles and the vendored nlohmann/json header with its MIT licence. |
@@ -31,7 +31,7 @@ this list must not be published.
 | --- | --- |
 | `docs/RESILIENCELAB_AGENT_PLAN_WINDOWS.md` | Local implementation plan: strategy, internal sequencing and operator notes. Gitignored; not a public design document. |
 | `docs/RESILIENCELAB_ENV_SETUP_PROMPT.md` | Local setup prompt with machine-specific workflow. Gitignored. |
-| `docs/POST_G3_EXECUTION_PLAN.md`, `docs/DEFECT_REGISTER.md`, `docs/RELEASE_PLAN.md`, `docs/RELEASE_AUTHORIZATION.md` | Internal task and release records; only reviewed summaries belong in a public package. |
+| `docs/POST_G3_EXECUTION_PLAN.md`, `docs/DEFECT_REGISTER.md`, `docs/RELEASE_PLAN.md`, `docs/RELEASE_AUTHORIZATION.md`, `docs/SUBMISSION_REPORT.md` | Internal task and release records; only reviewed summaries belong in a public package. |
 | `.env.local` | Local SDK, VM and account configuration. Never commit values. |
 | `artifacts/` | Raw run logs, event streams, receipts, matrix bundles and screenshots. Contains guest identity, PIDs and local paths; only a reviewed, curated evidence bundle may be published separately. The formal `MANIFEST.sha256` stays with that bundle. |
 | `.venv/`, `build/`, `ui/node_modules/`, `ui/dist/`, `ui/coverage/` | Installed or generated outputs; not source. |
@@ -97,6 +97,7 @@ docs/ARCHITECTURE.md
 docs/CLEANROOM_REPORT.md
 docs/CODELAB.md
 docs/DEVPOST_SUBMISSION.md
+docs/FINAL_ACCEPTANCE_REPORT.md
 docs/DEMO_SCRIPT.md
 docs/EXPERIMENT_DSL.md
 docs/HARDWARE_PORTABILITY.md

@@ -182,20 +182,20 @@ export function Timeline({
             No fault or recovery markers in this event slice.
           </span>
         ) : null}
-        {markers.map((marker, index) => (
-          <span
-            key={`${marker.kind}-${marker.atUs}-${index}`}
-            className={`tl-marker tl-marker--${marker.tone}`}
-            style={{
-              left: `${percent(marker.atUs, startUs, durationUs)}%`,
-              top: `${(index % 4) * 20}px`
-            }}
-            title={`${marker.kind} @ ${formatRelativeMicros(marker.atUs, startUs)}`}
-          >
-            <span className="tl-marker__line" aria-hidden="true" />
-            <span className="tl-marker__label">{marker.label}</span>
-          </span>
-        ))}
+        {markers.map((marker, index) => {
+          const at = percent(marker.atUs, startUs, durationUs);
+          return (
+            <span
+              key={`${marker.kind}-${marker.atUs}-${index}`}
+              className={`tl-marker tl-marker--${marker.tone}${at > 50 ? " tl-marker--flip" : ""}`}
+              style={{ left: `${at}%`, top: `${(index % 4) * 20}px` }}
+              title={`${marker.kind} @ ${formatRelativeMicros(marker.atUs, startUs)}`}
+            >
+              <span className="tl-marker__line" aria-hidden="true" />
+              <span className="tl-marker__label">{marker.label}</span>
+            </span>
+          );
+        })}
       </div>
 
       <div className="timeline__lanes">

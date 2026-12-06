@@ -1196,6 +1196,7 @@ button {
 }
 
 .timeline {
+  --tl-label-w: 154px;
   background: var(--recorder);
   color: var(--recorder-ink);
 }
@@ -1217,7 +1218,7 @@ button {
 .timeline__axis {
   position: relative;
   height: 22px;
-  margin: 8px 0 0;
+  margin: 8px 0 0 var(--tl-label-w);
   border-top: 1px solid var(--recorder-line);
 }
 
@@ -1242,6 +1243,7 @@ button {
 .timeline__markers {
   position: relative;
   height: 88px;
+  margin-left: var(--tl-label-w);
   border-top: 1px solid var(--recorder-line);
   border-bottom: 1px solid var(--recorder-line);
 }
@@ -1260,18 +1262,21 @@ button {
 
 .tl-marker {
   position: absolute;
-  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  max-width: 220px;
+  max-width: min(220px, 50%);
+}
+
+.tl-marker--flip {
+  transform: translateX(-100%);
+  align-items: flex-end;
 }
 
 .tl-marker__line {
   width: 1px;
   height: 12px;
   background: currentColor;
-  margin-left: 50%;
 }
 
 .tl-marker__label {
@@ -1286,7 +1291,12 @@ button {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 220px;
+  max-width: 100%;
+}
+
+.tl-marker--flip .tl-marker__label {
+  border-left: 0;
+  border-right: 2px solid currentColor;
 }
 
 .tl-marker--fault {
@@ -1308,7 +1318,7 @@ button {
 
 .tl-lane {
   display: grid;
-  grid-template-columns: 154px minmax(0, 1fr);
+  grid-template-columns: var(--tl-label-w) minmax(0, 1fr);
   min-height: 34px;
   align-items: center;
   border-top: 1px solid var(--recorder-line);
