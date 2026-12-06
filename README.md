@@ -157,23 +157,25 @@ shows that label persistently, along with OFFLINE/FAIL/INVALID states.
 
 ## Measured results
 
-Formal T10 matrix `20261205T170231Z-b4ac436f`, build
-`20261205T163017Z-994fa6c8`, source revision `UNBORN`, three rounds per core
-case. Environment: VMware QNX 8.0.0 guest, 2 vCPU / 2048 MiB, no nested
-virtualization, SCHED_FIFO priority 10 granted (policy code 1,
-`sched_error=0`), Windows 11 AMD64 host, host CPU median 14.61% (min 6.08%,
-max 39.93%, n=256 2 s samples). Values are median `[min, max]`; `null` means no
-stable recovery was observed and is never filled with `0`. "Dropped" is the
-frozen `telemetry.required_dropped` metric.
+Formal T10 matrix `20261206T160300Z-a3b00233`, build
+`20261206T095529Z-f60ac6a6`, source revision
+`050f6e3fb257d434736b09ed5fdef642c40db9b6` (a clean, committed tree), three
+rounds per core case. Environment: VMware QNX 8.0.0 guest, 2 vCPU / 2048 MiB, no
+nested virtualization, SCHED_FIFO priority 10, Windows 11 AMD64 host, host CPU
+median 5.46% (min 0%, max 17.75%, n=253 2 s samples). Values are median
+`[min, max]`; `null` means no stable recovery was observed and is never filled
+with `0`. "Dropped" is the frozen `telemetry.required_dropped` metric. All 24
+matrix entries passed: 18 core runs, N01, and E01 to E05. 22 are live QNX runs;
+E01 and E03 are host-side checks with no run of their own.
 
 <!-- release-check:results:start -->
 | Case | Mode | Deadline miss rate | Valid output rate | Recovery ms | Dropped |
 | --- | --- | --- | --- | --- | --- |
 | B01 | protected | 0 [0, 0] | 1 [1, 1] | null | 0 [0, 0] |
 | B02 | unprotected (advisory) | 0 [0, 0] | 1 [1, 1] | null | 0 [0, 0] |
-| C01 | unprotected (advisory) | 0 [0, 0] | 0.2 [0.2, 0.2] | null | 0 [0, 0] |
-| C02 | protected | 0 [0, 0] | 1 [1, 1] | 190.144 [170.167, 190.427] | 0 [0, 0] |
-| D01 | unprotected (advisory) | 0.101 [0.101, 0.101] | 0.914 [0.912, 0.919] | null | 0 [0, 0] |
+| C01 | unprotected (advisory) | 0 [0, 0] | 0.201 [0.2, 0.201] | null | 0 [0, 0] |
+| C02 | protected | 0 [0, 0] | 1 [1, 1] | 190.063 [189.698, 190.22] | 0 [0, 0] |
+| D01 | unprotected (advisory) | 0.101 [0.101, 0.101] | 0.921 [0.917, 0.921] | null | 0 [0, 0] |
 | D02 | protected | 0 [0, 0] | 1 [1, 1] | null | 0 [0, 0] |
 <!-- release-check:results:end -->
 
@@ -183,8 +185,8 @@ How to read this table:
   deadline; there is nothing to recover, so recovery is `null`.
 - **C01/C02** apply a real `process_crash` to the registered Fusion process at
   +4.0 s. C02 (protected) restarts Fusion, hands off generation 2 and returns to
-  normal output with a 190.144 ms median recovery against the frozen 500 ms
-  target. C01 (unprotected) never restarts and its valid-output rate is 0.2.
+  normal output with a 190.063 ms median recovery against the frozen 500 ms
+  target. C01 (unprotected) never restarts and its valid-output rate is about 0.2.
 - **D01/D02** apply a real 30 ms `ipc_delay` for 1000 ms. D02 (protected)
   degrades to the fallback and returns to valid output. D01 (unprotected) has a
   10.1% deadline-miss rate because the 30 ms delay exceeds the 10 ms period and
@@ -202,8 +204,11 @@ How to read this table:
   rerun reached 1193/1200 cycles with 7 misses, still within the 1% target.
 
 Raw evidence for every row is local under
-`artifacts/matrix/20261205T170231Z-b4ac436f/` (`SUMMARY.md`, `matrix.json`,
+`artifacts/matrix/20261206T160300Z-a3b00233/` (`SUMMARY.md`, `matrix.json`,
 `MANIFEST.sha256`, `runs/*/events.ndjson`) and is intentionally not committed.
+The earlier matrix `20261205T170231Z-b4ac436f` (build
+`20261205T163017Z-994fa6c8`, source revision `UNBORN`) is kept unchanged as
+historical evidence; its C02 median was 190.144 ms.
 `release-check` verifies the 74 manifest hashes and the README table against
 `SUMMARY.md` when that bundle is present. Failures and INVALIDs are retained;
 no row was replaced by a rerun. See [docs/STATUS.md](docs/STATUS.md) for run

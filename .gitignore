@@ -29,3 +29,6 @@ _tmp_*
 
 /ui/dist/
 /ui/coverage/
+
+# Project-local third-party tools (QEMU etc.); never published
+/tools/

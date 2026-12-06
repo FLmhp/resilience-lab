@@ -190,6 +190,7 @@ scripts/rl_config.py
 scripts/rl_evidence.py
 scripts/rl_host.py
 scripts/rl_matrix.py
+scripts/rl_provenance.py
 scripts/rl_release.py
 scripts/rl_sdk.py
 scripts/rl_storage.py
