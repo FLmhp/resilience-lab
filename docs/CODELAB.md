@@ -8,9 +8,8 @@ can reproduce against the ResilienceLab guest. The hands-on sections contain a
 Everything marked **recorded** below comes from the repository's local
 `artifacts/` tree. Commands that require the QNX SDK, a QNX guest and SSH are
 not runnable on the public tree alone. The codelab exercise under `codelab/`
-compiles with the same QNX 8.0 x86_64 toolchain as the product but has not been
-executed on a QNX guest in this checkout; its runtime output is explicitly
-marked **illustrative**.
+compiles with the same QNX 8.0 x86_64 toolchain as the product and was run on
+the project's QNX 8.0 VMware guest; section 10.3 holds that recorded output.
 
 ## 0. How to use this lab
 
@@ -284,7 +283,7 @@ P03 late_reply_rc=-1 late_reply_errno=ESRCH late_reply_errno_value=3 late_reply_
 
 ```powershell
 # On the host, build the codelab (details in section 10):
-cmd /d /v:off /c "call <SDP>\qnxsdp-env.bat && make -f codelab\Makefile BUILD_DIR=codelab\build CXX_DRIVER=q++.exe"
+cmd /d /v:off /c "call <SDP>\qnxsdp-env.bat && mkdir codelab\build && make -f codelab/Makefile BUILD_DIR=codelab/build CXX_DRIVER=q++.exe"
 ```
 
 Copy both binaries to `<guest-workdir>`, then on the guest:
@@ -296,8 +295,8 @@ Copy both binaries to `<guest-workdir>`, then on the guest:
 
 Pass when the client prints `expected=ETIMEDOUT ... ok=1`, then
 `recovery_ok=1`, then `result=PASS`. The server must print
-`late_reply ... errno=ESRCH`. (This is the runtime check that still needs a QNX
-guest; see section 10 for validation status.)
+`late_reply ... errno=ESRCH`. Section 10.3 holds the output recorded on a
+QNX 8.0 guest.
 
 ## 5. Pulses: heartbeat and death notification
 
@@ -435,15 +434,14 @@ same connection. Expected shape:
 
 ```text
 CLB client kill reply_ok=1 errno=OK (0)
-CLB client kill next_send rc=-1 errno=ESRCH (3) peer_gone=1
+CLB client kill next_send rc=-1 errno=EBADF (9) peer_gone=1
 CLB client kill reopen_ok=0 errno=ENOENT (2)
 CLB client kill result=PASS
 ```
 
-The exact errno for the second send can be `ESRCH` or, on some QNX versions,
-`ETIMEDOUT`/`EBADF`; the client accepts all three and prints the one it saw.
-`reopen_ok=0` proves the name was released. (Illustrative output: the text is
-produced by `codelab/client.cpp`; values depend on the run.)
+On the recorded run the second send failed with `EBADF`. The client also
+accepts `ESRCH` and `ETIMEDOUT` and prints the one it saw. `reopen_ok=0`
+proves the name was released. Section 10.3 holds the full recorded output.
 
 ### Checkpoint 5 — the product crash case
 
@@ -689,14 +687,14 @@ checkout used the same toolchain and flags with a temporary output directory
 (exit `0`, two QNX ELF64 x86-64 binaries):
 
 ```bat
-cmd /d /v:off /c "call <SDP>\qnxsdp-env.bat && make -f codelab\Makefile BUILD_DIR=codelab\build CXX_DRIVER=q++.exe"
+cmd /d /v:off /c "call <SDP>\qnxsdp-env.bat && mkdir codelab\build && make -f codelab/Makefile BUILD_DIR=codelab/build CXX_DRIVER=q++.exe"
 ```
 
 If your SDK installs `qcc.exe` but not `q++.exe`, use the product runner's
 fallback driver:
 
 ```bat
-cmd /d /v:off /c "call <SDP>\qnxsdp-env.bat && make -f codelab\Makefile BUILD_DIR=codelab\build CXX_DRIVER=qcc.exe CXX_MODE=-lang-c++"
+cmd /d /v:off /c "call <SDP>\qnxsdp-env.bat && mkdir codelab\build && make -f codelab/Makefile BUILD_DIR=codelab/build CXX_DRIVER=qcc.exe CXX_MODE=-lang-c++"
 ```
 
 If `make` is not on `PATH` after the SDK initialization, replace `make` with
@@ -746,54 +744,55 @@ In a second shell:
 `stall` can use the running server; `kill` makes the server exit, so start a
 fresh server before repeating the kill demo.
 
-### 10.3 Illustrative output
+### 10.3 Recorded output
 
-The following is **illustrative**, not a recorded QNX run. Its shape comes
-directly from the `printf` calls in `codelab/server.cpp` and
-`codelab/client.cpp`; the numbers are placeholders:
+This output was recorded on the project's QNX 8.0 x86_64 VMware guest from the
+binaries built by the command above (`artifacts/env/20261206T110001Z-a3b00161/`).
+Process IDs and timings vary from run to run. The server was started as
+`./codelab-server --stall-ms 500`.
 
 ```text
-CLB server ready name=codelab-echo pid=1234 chid=1 stall_ms=500
-CLB client connected name=codelab-echo coid=1073741825 pid=1235
-CLB server req seq=1 type=PING peer=1235 service_us=41
-CLB client reply seq=1 server_pid=1234 rtt_us=212
+CLB client reply seq=1 server_pid=40947737 rtt_us=35
 CLB client pulse=HEARTBEAT value=1
-CLB server req seq=2 type=PING peer=1235 service_us=37
-CLB client reply seq=2 server_pid=1234 rtt_us=198
-CLB client pulse=HEARTBEAT value=2
+...
 CLB client ping ok=5/5 heartbeats=5 result=PASS
-```
-
-Stall and kill shapes (also illustrative):
-
-```text
+CLB client bench cycles=200 period_ms=10 rtt_min_us=14 rtt_max_us=106 start_jitter_max_us=1244 misses=0 result=PASS
 CLB client stall expected=ETIMEDOUT rc=-1 errno=ETIMEDOUT (260) ok=1
-CLB server late_reply seq=1 errno=ESRCH (3)
 CLB client stall recovery_ok=1 errno=OK (0)
 CLB client stall result=PASS
-
 CLB client kill reply_ok=1 errno=OK (0)
-CLB server exit_on_kill seq=1
-CLB client kill next_send rc=-1 errno=ESRCH (3) peer_gone=1
+CLB client kill next_send rc=-1 errno=EBADF (9) peer_gone=1
 CLB client kill reopen_ok=0 errno=ENOENT (2)
 CLB client kill result=PASS
 ```
 
+Server side, in the same run:
+
+```text
+CLB server late_reply seq=1 errno=ESRCH (3)
+CLB server pulse=DISCONNECT scoid=65537
+CLB server exit_on_kill seq=1
+CLB server stopped
+```
+
+Two details differ from what you might expect. After the server exits, the
+client's next `MsgSend` on the old connection fails with `EBADF`, not `ESRCH`.
+`ESRCH` appears on the server side, when it replies to a client whose send had
+already timed out. The jitter figure is a VMware guest measurement, not a
+real-time guarantee.
+
+An early version of this exercise answered every message with `ENOSYS` because
+the guard for the `_IO_*` probe was inverted. It is fixed in `codelab/server.cpp`;
+that failure was caught by this live run.
+
 ### 10.4 Validation status of this exercise
 
-- Cross-compile: **PASS** in this checkout with the QNX 8.0 `q++` driver,
-  `-Vgcc_ntox86_64`, `-Wall -Wextra -std=gnu++17`; both binaries are ELF64
-  x86-64 PIE with the QNX interpreter `/usr/lib/ldqnx-64.so.2`.
-- Build isolation: the compile check wrote to a temporary directory outside the
-  repository and was removed afterwards. It did not touch `artifacts/build`,
-  the deployed release, or the QNX guest.
-- Commands and exits: `q++ ... codelab/server.cpp` exit `0`;
-  `q++ ... codelab/client.cpp` exit `0`;
-  `make -f codelab/Makefile BUILD_DIR=<temp> CXX_DRIVER=q++.exe` exit `0`;
-  `ntox86_64-readelf.exe -h -l` on both binaries exit `0`.
-- Guest execution: **NOT_RUN** here. It needs the SDP, a QNX guest and SSH,
-  which are external to the public tree. Use the commands above and treat the
-  runtime output as unverified until you record it.
+- Cross-compile: **PASS** with the QNX 8.0 `q++` driver, `-Vgcc_ntox86_64`,
+  `-Wall -Wextra -std=gnu++17`.
+- Guest execution: **PASS** on the VMware guest for `ping`, `bench`, `stall`
+  and `kill` as recorded above (exit `0` each). The guest directory used was
+  removed afterwards and no project processes remained.
+- Not run: the QEMU target and physical hardware.
 
 ## 11. Reproducible product experiment
 

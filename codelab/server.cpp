@@ -129,11 +129,12 @@ int main(int argc, char** argv) {
         }
 
         /*
-         * name_open can probe the channel with an _IO_* message. Answer it
-         * with ENOSYS so the probe is not mistaken for a malformed request.
+         * name_open can probe the channel with an _IO_* message, identified
+         * by a leading 16-bit type at or below _IO_MAX. Answer only that
+         * probe with ENOSYS; everything else is validated as a request.
          */
-        if (info.msglen < static_cast<int64_t>(sizeof(uint16_t)) ||
-            static_cast<uint16_t>(message.request.magic) > _IO_MAX) {
+        if (info.msglen >= static_cast<int64_t>(sizeof(uint16_t)) &&
+            static_cast<uint16_t>(message.request.magic) <= _IO_MAX) {
             (void)MsgError(rcvid, ENOSYS);
             continue;
         }
