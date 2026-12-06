@@ -14,12 +14,12 @@ this list must not be published.
 | --- | --- | --- |
 | Root docs and metadata | `README.md`, `AGENTS.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `.env.example`, `.gitignore`, `.gitattributes` | Build/run instructions, agent rules, security and third-party disclosures, contribution notes, configuration template and ignore policy. No values. |
 | Status and setup | `docs/STATUS.md`, `docs/environment.md`, `docs/quickstart.md`, `docs/T10_PERFORMANCE_PARAMETERS.md`, `docs/API_REFERENCE.md`, `docs/ARCHITECTURE.md`, `docs/EXPERIMENT_DSL.md`, `docs/QNX_TECHNOLOGIES.md`, `docs/REPRODUCIBILITY.md`, `docs/RESOURCE_MANAGER.md`, `docs/openapi.json` | Honest gate status, environment facts, repeatable commands, frozen measurement plan, design references and the generated API contract. |
-| Release docs | `docs/PUBLIC_FILE_LIST.md`, `docs/TUTORIAL.md`, `docs/DEMO_SCRIPT.md`, `docs/DEMO_PRODUCTION.md`, `docs/SUBMISSION_CHECKLIST.md`, `docs/P1_HAM_ASSESSMENT.md`, `docs/P1_KERNEL_TRACE_ASSESSMENT.md`, `docs/P1_OVERHEAD_BENCHMARK.md`, `docs/P1_ACCEPTANCE_REPORT.md`, `docs/P2_ACCEPTANCE_REPORT.md`, `docs/QEMU_TARGET.md` | Publication boundary, tutorial, demo storyboard, human submission checklist, explicit P1 capability assessments with non-claims and the QEMU target bring-up/validation record. |
+| Release docs | `docs/PUBLIC_FILE_LIST.md`, `docs/RELEASE_PACKAGE.md`, `docs/TUTORIAL.md`, `docs/DEMO_SCRIPT.md`, `docs/DEMO_PRODUCTION.md`, `docs/SUBMISSION_CHECKLIST.md`, `docs/P1_HAM_ASSESSMENT.md`, `docs/P1_KERNEL_TRACE_ASSESSMENT.md`, `docs/P1_OVERHEAD_BENCHMARK.md`, `docs/P1_ACCEPTANCE_REPORT.md`, `docs/P2_ACCEPTANCE_REPORT.md`, `docs/QEMU_TARGET.md` | Publication boundary, release packaging and offline verification, tutorial, demo storyboard, human submission checklist, explicit P1 capability assessments with non-claims and the QEMU target bring-up/validation record. |
 | Review records | `docs/SECURITY_REVIEW.md`, `docs/CLEANROOM_REPORT.md` | QA-05 security/compliance findings and the QA-04 public-tree dry-run results, including honest NOT_RUN markers. |
 | Competition guide | `docs/QNX_HACKATHON_2026_GUIDE.md` | Compliance reference used for the checklist. |
 | Contracts | `schemas/*.schema.json`, `experiments/*.yaml`, `tests/fixtures/contract/v1.ndjson` | Frozen v1 interface, experiment configs and the shared 73-case fixture. |
 | Host | `host/pyproject.toml`, `host/requirements.lock`, `host/resiliencelab/*`, `host/tests/*` | Verifier, metrics, reports, orchestrator, REST/SSE API and host-only tests. |
-| Runner | `scripts/*.py`, `scripts/rl_demo.py`, `scripts/rl.ps1`, `scripts/qnx-env.cmd`, `scripts/target/capabilities.sh`, `scripts/tests/*` | Allowlisted build/deploy/integration/matrix/release commands, the separate QEMU bring-up/deploy/probe commands, and their evidence tests. |
+| Runner | `scripts/*.py`, `scripts/rl_package.py`, `scripts/rl_demo.py`, `scripts/rl_demo_tts.py`, `scripts/rl.ps1`, `scripts/qnx-env.cmd`, `scripts/target/capabilities.sh`, `scripts/tests/*`, `scripts/tests/test_package.py` | Allowlisted build/deploy/integration/matrix/release/package commands, the separate QEMU bring-up/deploy/probe commands, and their evidence tests. |
 | Experiments and suites | `experiments/*.yaml`, `experiments/suites/*.yaml` | Frozen presets, the P1 CPU-load and sensor-fault presets, and the serial regression suite. |
 | Codelab and notes | `docs/CODELAB.md`, `codelab/**`, `docs/HARDWARE_PORTABILITY.md`, `docs/MULTI_TARGET.md` | Standalone QNX IPC codelab with its exercise sources; portability and multi-target design notes with explicit non-claims. |
 | QNX native | `target/**` | Workloads, supervisor, gateway, contracts validator, probes, Makefiles and the vendored nlohmann/json header with its MIT licence. |
@@ -111,6 +111,7 @@ docs/PUBLIC_FILE_LIST.md
 docs/QEMU_TARGET.md
 docs/QNX_HACKATHON_2026_GUIDE.md
 docs/QNX_TECHNOLOGIES.md
+docs/RELEASE_PACKAGE.md
 docs/REPRODUCIBILITY.md
 docs/RESOURCE_MANAGER.md
 docs/SECURITY_REVIEW.md
@@ -194,6 +195,7 @@ scripts/rl_config.py
 scripts/rl_evidence.py
 scripts/rl_host.py
 scripts/rl_matrix.py
+scripts/rl_package.py
 scripts/rl_provenance.py
 scripts/rl_qemu.py
 scripts/rl_release.py
@@ -202,6 +204,7 @@ scripts/rl_storage.py
 scripts/rl_target.py
 scripts/target/capabilities.sh
 scripts/tests/test_matrix_retention.py
+scripts/tests/test_package.py
 scripts/tests/test_p1_integration.py
 scripts/tests/test_release_check.py
 scripts/tests/test_resmgr_build.py

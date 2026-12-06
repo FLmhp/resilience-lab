@@ -75,7 +75,8 @@ class Parser(argparse.ArgumentParser):
         """Reject invalid arguments without printing arbitrary values."""
         self.exit(64, "Usage: rl.py ACTION [--session ID] [--case CASE] "
                   "[--sdk-path PATH --env-script PATH --vm-dir PATH] "
-                  "[--release BUILD_ID --run UUID --archive]\n"
+                  "[--release BUILD_ID --run UUID --archive] "
+                  "[--ref REF --matrix ID --tag-name NAME] [--verify DIR]\n"
                   "Invalid arguments. Use --help for accepted actions and options.\n")
 
 
@@ -86,7 +87,7 @@ def _new_session() -> str:
 def _args(argv: list[str]) -> argparse.Namespace:
     parser = Parser(allow_abbrev=False)
     parser.add_argument("action", choices=("doctor", *TARGET_ACTIONS, *HOST_ACTIONS, *UI_ACTIONS,
-                                           "integration", "matrix", "release-check",
+                                           "integration", "matrix", "release-check", "package",
                                            *FUTURE_ACTIONS))
     parser.add_argument("--session", action="append")
     parser.add_argument("--case", action="append")
@@ -97,6 +98,10 @@ def _args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--run", default=None, action="append")
     parser.add_argument("--archive", action="store_true")
     parser.add_argument("--approver", default=None)
+    parser.add_argument("--ref", default=None)
+    parser.add_argument("--matrix", default=None)
+    parser.add_argument("--tag-name", default=None)
+    parser.add_argument("--verify", default=None)
     for name in ("sdk-path", "env-script", "vm-dir"):
         parser.add_argument(f"--{name}", default=None, action="append")
     args = parser.parse_args(argv)
@@ -137,6 +142,29 @@ def _args(argv: list[str]) -> argparse.Namespace:
         or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}", args.approver)
     ):
         parser.error("invalid --approver")
+    package_options = (args.ref, args.matrix, args.tag_name, args.verify)
+    if args.action != "package" and any(value is not None for value in package_options):
+        parser.error("--ref/--matrix/--tag-name/--verify are only valid for package")
+    if args.action == "package":
+        if args.verify is not None:
+            if not args.verify or "\x00" in args.verify or any(
+                value is not None for value in (args.ref, args.matrix, args.tag_name)
+            ):
+                parser.error("invalid package verify arguments")
+        else:
+            if args.matrix is None or not BUILD_ID_RE.fullmatch(args.matrix):
+                parser.error("package requires a valid --matrix")
+            if args.ref is not None and (
+                not args.ref
+                or len(args.ref) > 200
+                or args.ref.startswith("-")
+                or any(character.isspace() or ord(character) < 32 for character in args.ref)
+            ):
+                parser.error("invalid --ref")
+            if args.tag_name is not None and not re.fullmatch(
+                r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", args.tag_name
+            ):
+                parser.error("invalid --tag-name")
     return args
 
 
@@ -286,6 +314,12 @@ def main(argv: list[str]) -> int:
     if os.name != "nt" or sys.version_info[:2] != (3, 12):
         print("BLOCKED: Run on native Windows with CPython 3.12.", file=sys.stderr)
         return 3
+    if args.action == "package":
+        from rl_package import package as run_package, verify as verify_package
+
+        if args.verify is not None:
+            return verify_package(Path(args.verify))
+        return run_package(args.ref or "HEAD", args.matrix, args.tag_name)
     session = args.session[0] if args.session else _new_session()
     if args.action in HOST_ACTIONS:
         print(f"Evidence session: {session}")

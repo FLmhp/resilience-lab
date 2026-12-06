@@ -1,7 +1,8 @@
 """Produce the local ResilienceLab demo video from real recorded evidence.
 
 This script is additive: it does not touch the QNX runner or the host API. It
-builds the narration with the built-in Windows speech synthesizer, renders the
+builds the narration with Kokoro (a local neural voice run from a separate
+virtual environment, no network), renders the
 title/architecture/matrix cards with the installed Chrome (no network), and
 composes the already-recorded live clips into one 1920x1080 H.264/AAC file with
 a burned caption track and an SRT sidecar.
@@ -18,7 +19,7 @@ All outputs live under ``artifacts/media`` (git-ignored).  The live dashboard
 clips are recorded separately from the real Host API; see
 ``docs/DEMO_PRODUCTION.md`` for the exact recording procedure and the run IDs.
 
-The speech is local (System.Speech), the cards are local HTML rendered by the
+The speech is local (Kokoro ONNX, no network), the cards are local HTML rendered by the
 installed Chrome, and the matrix numbers are read from the final matrix JSON.
 Nothing is uploaded and no third-party voice, music or footage is used.
 """
@@ -48,11 +49,16 @@ FINAL_MP4 = OUT / "resiliencelab-demo.mp4"
 FINAL_SRT = OUT / "resiliencelab-demo.srt"
 ASS_FILE = OUT / "resiliencelab-demo.ass"
 
-SPEECH_RATE = 3
-SPEECH_VOICE = "Microsoft David Desktop"
-LEAD_S = 0.45
-TAIL_S = 0.85
-GAP_S = 0.32
+TTS_HOME = Path(os.environ.get("LOCALAPPDATA", "")) / "ResilienceLab" / "tts"
+TTS_PYTHON = TTS_HOME / "venv" / "Scripts" / "python.exe"
+TTS_MODEL = TTS_HOME / "kokoro-v1.0.onnx"
+TTS_VOICES = TTS_HOME / "voices-v1.0.bin"
+SPEECH_ENGINE = "Kokoro-82M v1.0 (kokoro-onnx, local ONNX, synthetic voice)"
+SPEECH_VOICE = "af_heart"
+SPEECH_RATE = 1.04
+LEAD_S = 0.3
+TAIL_S = 0.5
+GAP_S = 0.22
 
 W, H, FPS = 1920, 1080, 30
 BG = "0x0b0e14"
@@ -72,8 +78,8 @@ class Scene:
 SCENES: list[Scene] = [
     Scene("01_problem", "Problem", None, "LabelInfo", [
         "A control loop is only as good as its weakest input.",
-        "When the sensor feed crashes, or its reply is late, a naive loop blocks or publishes stale data.",
-        "ResilienceLab measures that failure on QNX, and proves a protected path.",
+        "When the sensor feed crashes or arrives late, a naive loop blocks, or publishes stale data.",
+        "ResilienceLab measures that failure on QNX, and shows what a protected path recovers.",
     ]),
     Scene("02_architecture", "Architecture and QNX technologies", "ARCHITECTURE", "LabelInfo", [
         "Four native QNX programs: sensor at ten milliseconds, fusion at twenty, control with a ten millisecond deadline, and a supervisor.",
@@ -84,11 +90,9 @@ SCENES: list[Scene] = [
         "The host only orchestrates and verifies.",
     ]),
     Scene("04_c02", "Live protected crash (C02)", "LIVE QNX", "LabelLive", [
-        "This is a live run through the real host API and dashboard.",
-        "I select fusion-crash, protected mode, and start. The run executes on the VMware QNX guest.",
+        "This is a live run, started from the dashboard through the real host API, on the VMware QNX guest.",
         "At four seconds, a real process crash kills fusion with signal nine.",
-        "The supervisor sees the exit, spawns generation two, and control falls back to zero speed.",
-        "Three valid cycles later, recovery is stable.",
+        "The supervisor sees the exit and starts generation two, while control falls back to zero speed.",
         "This run took about one hundred ninety milliseconds, and the host verdict is pass.",
     ]),
     Scene("05_c01", "Unprotected contrast (C01)", "LIVE QNX", "LabelLive", [
@@ -100,34 +104,30 @@ SCENES: list[Scene] = [
     Scene("06_timeline", "Recovery and diagnostic timeline", "LIVE QNX", "LabelLive", [
         "The timeline uses real events only.",
         "Fault applied, fusion exited, generation two started, control fell back, and recovery became stable.",
-        "The host re-derives the verdict from the raw NDJSON.",
+        "The host re-derives the verdict from the raw event log.",
         "The dependency graph and rule-based diagnosis cite the same event IDs.",
     ]),
     Scene("07_matrix", "Protected versus unprotected results", "FINAL MATRIX · STORED REAL RUNS", "LabelMatrix", [
-        "The final matrix keeps three rounds of each core case.",
         "Protected recovery: median 190.063 milliseconds, range 189.698 to 190.220.",
-        "Unprotected valid output: 0.201. All twenty-four entries passed; twenty-two are live QNX runs.",
-        "Unprotected rows remain advisory.",
+        "Unprotected valid output: 0.201, which is advisory. Across three rounds, all twenty-four entries passed, and twenty-two are live QNX runs.",
     ]),
     Scene("08_capabilities", "P1/P2 capability status", "HOST-ONLY VIEW", "LabelHost", [
         "P1 adds CPU-load and sensor-fault experiments; both passed live.",
-        "The dashboard lists each optional feature with its real status and reason.",
-        "HAM and kernel tracing are unsupported on this guest, and no synthetic timeline is shown.",
+        "HAM and kernel tracing are unsupported on this guest, and the dashboard says so, with no synthetic timeline.",
     ]),
     Scene("09_benchmarks", "Observability overhead", "HOST-ONLY VIEW", "LabelHost", [
         "The overhead benchmark ran forty runs across five configurations.",
         "Every ninety-five percent interval includes zero, so overhead is not distinguishable, and none is claimed.",
     ]),
     Scene("10_diagnosis", "Dependency graph and rule-based diagnosis", "LIVE RUN ANALYSIS · RULE-BASED", "LabelRule", [
-        "The dependency graph is built from real events, with confirmed and rule-inferred edges separated.",
-        "Diagnosis is rule-based, cites evidence, and uses no model or network.",
-        "The resource manager is blocked on this unprivileged guest, and is shown that way.",
+        "The dependency graph comes from real events, with confirmed and rule-inferred edges kept apart.",
+        "The diagnosis is rule-based, cites its evidence, and uses no model or network.",
     ]),
     Scene("11_conclusion", "Reproducibility and limits", "REPRODUCIBLE", "LabelInfo", [
         "Frozen configs, hash-pinned builds, one matrix command, and a read-only release check make this reproducible.",
         "This is a VMware guest, not a hardware real-time guarantee.",
         "The source and exact Windows commands are in the repository.",
-        "Licence and publication are still pending.",
+        "License and publication are still pending.",
     ]),
 ]
 
@@ -221,7 +221,7 @@ def _wrap(text: str, width: int = 62) -> list[str]:
 
 
 # --------------------------------------------------------------------------- #
-# narration (local System.Speech only)
+# narration (local Kokoro neural voice)
 # --------------------------------------------------------------------------- #
 
 def _voice_units() -> list[dict[str, Any]]:
@@ -237,34 +237,25 @@ def _voice_units() -> list[dict[str, Any]]:
     return units
 
 
-def _write_voice_script(units: list[dict[str, Any]], manifest: Path) -> Path:
-    script = WORK / "synthesize.ps1"
-    payload = json.dumps({"voice": SPEECH_VOICE, "rate": SPEECH_RATE, "units": units})
-    manifest.write_text(payload, encoding="utf-8")
-    script.write_text(
-        "Add-Type -AssemblyName System.Speech\n"
-        "$ErrorActionPreference = 'Stop'\n"
-        f"$manifest = Get-Content -Raw -LiteralPath '{manifest}' | ConvertFrom-Json\n"
-        "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer\n"
-        "try { $s.SelectVoice($manifest.voice) } catch { Write-Warning ('voice fallback: ' + $_.Exception.Message) }\n"
-        "$s.Rate = [int]$manifest.rate\n"
-        "$s.Volume = 100\n"
-        "$fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(48000, "
-        "[System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, "
-        "[System.Speech.AudioFormat.AudioChannel]::Mono)\n"
-        "foreach ($u in $manifest.units) {\n"
-        "  $path = $u.wav\n"
-        "  $dir = Split-Path -Parent $path\n"
-        "  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }\n"
-        "  $s.SetOutputToWaveFile($path, $fmt)\n"
-        "  $s.Speak($u.text)\n"
-        "  $s.SetOutputToNull()\n"
-        "}\n"
-        "$s.Dispose()\n"
-        "Write-Output ('SYNTHESIZED ' + $manifest.units.Count)\n",
-        encoding="ascii",
-    )
-    return script
+def _synthesize(units: list[dict[str, Any]], manifest: Path) -> None:
+    """Run Kokoro in its own venv, then resample each unit to 48 kHz mono PCM."""
+    for needed in (TTS_PYTHON, TTS_MODEL, TTS_VOICES):
+        if not needed.is_file():
+            raise SystemExit(f"missing TTS component: {needed.name} (see docs/DEMO_PRODUCTION.md)")
+    manifest.write_text(json.dumps({
+        "voice": SPEECH_VOICE, "speed": SPEECH_RATE,
+        "model": str(TTS_MODEL), "voices": str(TTS_VOICES),
+        "units": [{"id": u["id"], "text": u["text"], "wav": str(ROOT / u["wav"])} for u in units],
+    }), encoding="utf-8")
+    result = _run([str(TTS_PYTHON), str(ROOT / "scripts" / "rl_demo_tts.py"), str(manifest)],
+                  timeout=1800)
+    print(result.stdout.strip().splitlines()[-1])
+    for unit in units:
+        raw = ROOT / unit["wav"]
+        tmp = raw.with_suffix(".48k.wav")
+        _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(raw),
+              "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp)], timeout=120)
+        tmp.replace(raw)
 
 
 def _concat_wavs(parts: list[Path], out: Path, gaps: list[float]) -> float:
@@ -294,10 +285,7 @@ def voice() -> int:
     if not units:
         raise SystemExit("no narration units")
     manifest = WORK / "voice-units.json"
-    script = _write_voice_script(units, manifest)
-    result = _run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                   "-File", str(script)], timeout=1800)
-    print(result.stdout.strip())
+    _synthesize(units, manifest)
 
     durations: dict[str, float] = {}
     for unit in units:
@@ -370,7 +358,8 @@ def voice() -> int:
 
     manifest_out = {
         "voice": SPEECH_VOICE,
-        "rate": SPEECH_RATE,
+        "engine": SPEECH_ENGINE,
+        "speed": SPEECH_RATE,
         "total_seconds": clock,
         "scenes": scenes,
         "cues": all_cues,
@@ -850,7 +839,7 @@ def _segment(
         args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                 "-loop", "1", "-framerate", str(FPS), "-i", str(source),
                 "-vf", vf, "-t", f"{duration:.3f}",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+                "-c:v", "libx264", "-preset", "slow", "-crf", "14",
                 "-pix_fmt", "yuv420p", "-an", str(out)]
     elif kind == "clip":
         if speed <= 0:
@@ -871,8 +860,8 @@ def _segment(
         args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                 "-ss", f"{start:.3f}", "-t", f"{min(span, available):.3f}",
                 "-i", str(source), "-vf", vf, "-t", f"{duration:.3f}",
-                "-r", str(FPS), "-c:v", "libx264", "-preset", "medium",
-                "-crf", "18", "-pix_fmt", "yuv420p", "-an", str(out)]
+                "-r", str(FPS), "-c:v", "libx264", "-preset", "slow",
+                "-crf", "14", "-pix_fmt", "yuv420p", "-an", str(out)]
     else:
         raise SystemExit(f"unknown segment kind {kind}")
     _run(args, timeout=900)
@@ -1007,13 +996,14 @@ def compose() -> int:
         f"fade=t=in:st=0:d=0.4,fade=t=out:st={max(0.0, duration - 0.6):.2f}:d=0.6"
     )
     _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(silent),
-          "-vf", vf, "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+          "-vf", vf, "-c:v", "libx264", "-preset", "slow", "-crf", "14",
           "-pix_fmt", "yuv420p", "-an", str(burned)], timeout=1800)
 
     voice_wav = VOICE / "narration.wav"
     _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
           "-i", str(burned), "-i", str(voice_wav),
           "-map", "0:v:0", "-map", "1:a:0",
+          "-af", "loudnorm=I=-16:TP=-1.5:LRA=7",
           "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
           "-ac", "1", "-movflags", "+faststart", "-shortest", str(FINAL_MP4)],
          timeout=600)
