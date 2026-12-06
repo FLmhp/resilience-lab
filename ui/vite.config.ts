@@ -8,7 +8,9 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     fs: {
-      allow: [".."]
+      // The dashboard imports the frozen experiment YAML from the repo root.
+      // Keep the dev server from exposing every file under the repository.
+      allow: ["../experiments"]
     }
   },
   preview: {

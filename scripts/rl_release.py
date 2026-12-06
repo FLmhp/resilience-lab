@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -50,15 +51,21 @@ REQUIRED_DOCS = (
     "target/common/ipc.hpp",
 )
 
-# Private environment strings. The profile name is checked as a reminder, not
-# because it is a credential.
+# Private environment strings are derived at run time from the current host
+# and the ignored local configuration. No personal profile name or guest
+# account is committed. The profile name is a reminder, not a credential.
 PRIVATE_PATTERNS = (
-    ("windows-profile", re.compile(r"SoloEternity", re.I)),
     ("users-path", re.compile(r"C:[\\/]+Users[\\/]", re.I)),
-    ("qnx-account", re.compile(r"\bqnxuser\b", re.I)),
     ("ssh-key-name", re.compile(r"\bid_(?:rsa|ecdsa|ed25519)\b")),
     ("known-hosts", re.compile(r"known_hosts", re.I)),
 )
+# Common account names would make the host-derived reminder noisy on CI or a
+# shared build machine. They are not evidence of a personal-data leak.
+_HOME_NAME_EXCLUDE = {
+    "admin", "builder", "build", "ci", "code", "dev", "guest", "home",
+    "root", "runner", "runneradmin", "test", "ubuntu", "user", "windows",
+}
+_ENV_LOCAL_LIMIT = 65_536
 IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 SECRET_PATTERNS = (
     ("private-key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
@@ -101,19 +108,65 @@ def _is_test_file(rel: str) -> bool:
     return any(hint in rel for hint in TEST_HINTS)
 
 
-def check_private_strings(files: list[str]) -> list[str]:
+def _configured_guest_account(root: Path) -> str:
+    """Read ``QNX_SSH_USER`` from the ignored local config, never echoing it."""
+    try:
+        raw = (root / ".env.local").read_bytes()
+    except OSError:
+        return ""
+    if len(raw) > _ENV_LOCAL_LIMIT:
+        return ""
+    for line in raw.decode("utf-8", errors="replace").splitlines():
+        key, separator, value = line.partition("=")
+        if separator and key.strip() == "QNX_SSH_USER":
+            value = value.strip()
+            return value if re.fullmatch(r"[A-Za-z0-9_-]{3,32}", value) else ""
+    return ""
+
+
+def _private_patterns(
+    root: Path = ROOT, *, profile: str | None = None
+) -> tuple[tuple[str, re.Pattern[str]], ...]:
+    """Return committed plus host-derived private-string patterns.
+
+    The Windows profile name comes from the current host, and the guest
+    account comes from the ignored ``.env.local``. Neither value is written to
+    this public file or to the release-check output.
+    """
+    patterns = list(PRIVATE_PATTERNS)
+    name = profile
+    if name is None and os.name == "nt":
+        name = Path.home().name
+    if name and 3 <= len(name) <= 64 and name.casefold() not in _HOME_NAME_EXCLUDE:
+        patterns.insert(
+            0,
+            (
+                "windows-profile",
+                re.compile(rf"(?<![A-Za-z0-9]){re.escape(name)}(?![A-Za-z0-9])", re.I),
+            ),
+        )
+    account = _configured_guest_account(root)
+    if account:
+        patterns.append(("qnx-account", re.compile(rf"\b{re.escape(account)}\b", re.I)))
+    return tuple(patterns)
+
+
+def check_private_strings(
+    files: list[str], root: Path = ROOT, *, profile: str | None = None
+) -> list[str]:
     problems: list[str] = []
+    patterns = _private_patterns(root, profile=profile)
     for rel in files:
         if rel in PRIVATE_SCAN_EXCLUDE:
             continue
-        path = ROOT / rel
+        path = root / rel
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             problems.append(f"{rel}: unreadable")
             continue
         if rel != ".gitignore":
-            for name, pattern in PRIVATE_PATTERNS:
+            for name, pattern in patterns:
                 if pattern.search(text):
                     problems.append(f"{rel}: private pattern {name}")
         for match in IPV4.finditer(text):

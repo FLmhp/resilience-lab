@@ -34,10 +34,24 @@ ENV = REPO / "artifacts" / "env"
 MATRIX = REPO / "artifacts" / "matrix"
 
 
+def _require_local_artifact(path: Path) -> Path:
+    """Skip when an optional, local-only historical artifact is absent.
+
+    ``artifacts/`` is intentionally excluded from the public tree, so a clean
+    public checkout cannot run the rule cases that cite preserved live runs.
+    """
+    if not path.is_file():
+        pytest.skip(f"local-only historical artifact is absent: {path.name}")
+    return path
+
+
 def _load_run(
     run_id: str, *, report: bool = True
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     directory = RUNS / run_id
+    _require_local_artifact(directory / "events.ndjson")
+    if report:
+        _require_local_artifact(directory / "report.json")
     report_doc = (
         json.loads((directory / "report.json").read_text(encoding="utf-8"))
         if report
@@ -243,11 +257,10 @@ def test_invalid_integrity_reasons_without_drop_event_are_still_incomplete() -> 
 
 
 def test_gateway_loss_recovered_receipt_is_transport_not_workload_proof() -> None:
-    receipt = json.loads(
-        (MATRIX / "pilot-20261206T100001Z-a3b00125" / "E05.json").read_text(
-            encoding="utf-8"
-        )
+    receipt_path = _require_local_artifact(
+        MATRIX / "pilot-20261206T100001Z-a3b00125" / "E05.json"
     )
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     events = _load_run("5b0489df-56fb-4d6c-b232-0e6e57ce86c8", report=False)[1]
     result = diagnose(
         receipt,
@@ -284,13 +297,10 @@ def test_gateway_invalid_stream_is_not_called_a_workload_defect() -> None:
 
 
 def test_watchdog_timeout_receipt_is_expected_diagnostic_outcome() -> None:
-    receipt = json.loads(
-        (
-            ENV
-            / "20261206T100001Z-a3b00130"
-            / "integration-t02-watchdog.json"
-        ).read_text(encoding="utf-8")
+    receipt_path = _require_local_artifact(
+        ENV / "20261206T100001Z-a3b00130" / "integration-t02-watchdog.json"
     )
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     result = diagnose(receipt, [], None, None, [])
     document = result.to_dict()
     assert document["provenance"] == "rule_based"

@@ -12,9 +12,10 @@ this list must not be published.
 
 | Area | Files | Why it is public |
 | --- | --- | --- |
-| Root docs and metadata | `README.md`, `AGENTS.md`, `.env.example`, `.gitignore`, `.gitattributes` | Build/run instructions, agent rules, configuration template and ignore policy. No values. |
-| Status and setup | `docs/STATUS.md`, `docs/environment.md`, `docs/quickstart.md`, `docs/T10_PERFORMANCE_PARAMETERS.md`, `docs/openapi.json` | Honest gate status, environment facts, repeatable commands, frozen measurement plan and the generated API contract. |
-| Release docs | `docs/PUBLIC_FILE_LIST.md`, `docs/TUTORIAL.md`, `docs/DEMO_SCRIPT.md`, `docs/SUBMISSION_CHECKLIST.md` | Publication boundary, tutorial, demo storyboard and human submission checklist. |
+| Root docs and metadata | `README.md`, `AGENTS.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `.env.example`, `.gitignore`, `.gitattributes` | Build/run instructions, agent rules, security and third-party disclosures, contribution notes, configuration template and ignore policy. No values. |
+| Status and setup | `docs/STATUS.md`, `docs/environment.md`, `docs/quickstart.md`, `docs/T10_PERFORMANCE_PARAMETERS.md`, `docs/API_REFERENCE.md`, `docs/ARCHITECTURE.md`, `docs/EXPERIMENT_DSL.md`, `docs/QNX_TECHNOLOGIES.md`, `docs/REPRODUCIBILITY.md`, `docs/RESOURCE_MANAGER.md`, `docs/openapi.json` | Honest gate status, environment facts, repeatable commands, frozen measurement plan, design references and the generated API contract. |
+| Release docs | `docs/PUBLIC_FILE_LIST.md`, `docs/TUTORIAL.md`, `docs/DEMO_SCRIPT.md`, `docs/SUBMISSION_CHECKLIST.md`, `docs/P1_HAM_ASSESSMENT.md`, `docs/P1_KERNEL_TRACE_ASSESSMENT.md`, `docs/P1_OVERHEAD_BENCHMARK.md` | Publication boundary, tutorial, demo storyboard, human submission checklist and explicit P1 capability assessments with non-claims. |
+| Review records | `docs/SECURITY_REVIEW.md`, `docs/CLEANROOM_REPORT.md` | QA-05 security/compliance findings and the QA-04 public-tree dry-run results, including honest NOT_RUN markers. |
 | Competition guide | `docs/QNX_HACKATHON_2026_GUIDE.md` | Compliance reference used for the checklist. |
 | Contracts | `schemas/*.schema.json`, `experiments/*.yaml`, `tests/fixtures/contract/v1.ndjson` | Frozen v1 interface, experiment configs and the shared 73-case fixture. |
 | Host | `host/pyproject.toml`, `host/requirements.lock`, `host/resiliencelab/*`, `host/tests/*` | Verifier, metrics, reports, orchestrator, REST/SSE API and host-only tests. |
@@ -53,13 +54,16 @@ password assignments. Results and edits:
 
 - `.env.example` no longer names a candidate guest account; it says to use the
   non-root account confirmed in the VM console. `QNX_SSH_USER` is empty.
+- The release checker no longer commits a Windows profile name or guest
+  account. It derives the profile from the current host and the account from
+  the ignored `.env.local`, so the public file contains neither value.
 - The only IPv4 literals in public files are `127.0.0.1` (loopback for the host
   API, gateway tunnel, UI dev server and tests). No guest, VMnet or LAN address
   is published.
 - The only absolute Windows paths are standard product locations used by
-  host discovery (`C:\Program Files\VMware\Workstation\...`) and a deliberate
-  invalid-path test (`C:/Windows/win.ini`). Neither contains a username or a
-  user profile path.
+  host discovery (`C:\Program Files\VMware\Workstation\...`), a deliberate
+  invalid-path test (`C:/Windows/win.ini`) and synthetic test-fixture paths
+  such as `D:\vm-images\...`. None contains a username or a user profile path.
 - No private keys, host keys, tokens or passwords are present. Host tests use
   obviously synthetic token strings and are labelled as tests.
 - No `LICENSE` file was added: licensing is a decision for the repository owner.
@@ -77,18 +81,33 @@ evidence were not modified.
 .gitattributes
 .gitignore
 AGENTS.md
+CHANGELOG.md
+CONTRIBUTING.md
 README.md
+SECURITY.md
+THIRD_PARTY_NOTICES.md
 codelab/.gitignore
 codelab/Makefile
 codelab/client.cpp
 codelab/common.hpp
 codelab/server.cpp
+docs/API_REFERENCE.md
+docs/ARCHITECTURE.md
+docs/CLEANROOM_REPORT.md
 docs/CODELAB.md
 docs/DEMO_SCRIPT.md
+docs/EXPERIMENT_DSL.md
 docs/HARDWARE_PORTABILITY.md
 docs/MULTI_TARGET.md
+docs/P1_HAM_ASSESSMENT.md
+docs/P1_KERNEL_TRACE_ASSESSMENT.md
+docs/P1_OVERHEAD_BENCHMARK.md
 docs/PUBLIC_FILE_LIST.md
 docs/QNX_HACKATHON_2026_GUIDE.md
+docs/QNX_TECHNOLOGIES.md
+docs/REPRODUCIBILITY.md
+docs/RESOURCE_MANAGER.md
+docs/SECURITY_REVIEW.md
 docs/STATUS.md
 docs/SUBMISSION_CHECKLIST.md
 docs/T10_PERFORMANCE_PARAMETERS.md
@@ -175,6 +194,8 @@ scripts/rl_target.py
 scripts/target/capabilities.sh
 scripts/tests/test_matrix_retention.py
 scripts/tests/test_p1_integration.py
+scripts/tests/test_release_check.py
+scripts/tests/test_resmgr_build.py
 scripts/tests/test_storage_archive.py
 scripts/tests/test_storage_budget.py
 scripts/tests/test_t02_evidence.py
@@ -194,6 +215,10 @@ target/probes/hello_qnx.c
 target/probes/ipc_probe.c
 target/probes/priority_probe.c
 target/probes/timing_probe.c
+target/resmgr.mk
+target/resmgr/main.cpp
+target/resmgr/protocol.hpp
+target/resmgr/sensor_state.hpp
 target/sdv.mk
 target/supervisor/main.cpp
 target/vendor/nlohmann/LICENSE.MIT
