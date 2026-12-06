@@ -7,9 +7,9 @@ is injected.  Each clip is captured from a 1920x1080 physical screen region
 with ffmpeg's Desktop Duplication grabber; there is no upscaling.
 
 Outputs (git-ignored):
-  artifacts/media/captures_v2/*.mp4
-  artifacts/media/captures_v2/measurements/*.json
-  artifacts/media/captures_v2/session.json
+  artifacts/media/captures_v3/*.mp4
+  artifacts/media/captures_v3/measurements/*.json
+  artifacts/media/captures_v3/session.json
 
 Prerequisites: the real Host API on 127.0.0.1:8000 and the built dashboard on
 127.0.0.1:5173, plus the project `.venv` and ffmpeg on PATH.
@@ -38,14 +38,14 @@ from pathlib import Path
 from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "artifacts" / "media" / "captures_v2"
+OUT = ROOT / "artifacts" / "media" / "captures_v3"
 MEAS = OUT / "measurements"
 WORK = ROOT / "artifacts" / "media" / "work"
 API = "http://127.0.0.1:8000"
 UI = "http://127.0.0.1:5173"
 VIDEO_W, VIDEO_H = 1920, 1080
 FPS = 30
-PROFILE = Path(tempfile.gettempdir()) / "rl-demo-capture-v2"
+PROFILE = Path(tempfile.gettempdir()) / "rl-demo-capture-v3"
 CHROME_CANDIDATES = (
     Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
     Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"),
@@ -854,7 +854,7 @@ class Capture:
             raise RuntimeError(f"timeline containment check failed for {name}: {path}")
         return measurement
 
-    def _start_run(self, mode: str, name: str) -> str:
+    def _start_run(self, mode: str, name: str, scenario: str = "fusion-crash") -> str:
         ui = self._require_ui()
         ui.goto("#/scenarios")
         ui.wait_text("Available scenarios", 30)
@@ -871,7 +871,7 @@ class Capture:
 
         def action() -> None:
             time.sleep(0.8)
-            ui.select_scenario("fusion-crash")
+            ui.select_scenario(scenario)
             time.sleep(1.2)
             ui.set_mode(mode)
             time.sleep(1.0)
@@ -910,7 +910,7 @@ class Capture:
         return info
 
     def clip_c02_start(self) -> str:
-        run_id = self._start_run("protected", "c02_start_v2")
+        run_id = self._start_run("protected", "c02_start_v3")
         self.runs["c02"] = {"run_id": run_id, "mode": "protected"}
         record = self._require_ui().wait_terminal_run(run_id)
         self.runs["c02"].update(
@@ -940,7 +940,7 @@ class Capture:
                 ui.scroll_to_y(ui.js("document.body.scrollHeight") * 0.6, 1600)
             time.sleep(1.0)
 
-        info = self._record("c02_report_v2", action, hold=4.0)
+        info = self._record("c02_report_v3", action, hold=4.0)
         info["run_id"] = run_id
 
     def clip_c02_timeline(self, run_id: str) -> None:
@@ -951,16 +951,16 @@ class Capture:
         time.sleep(1.0)
         ui.scroll_to_timeline()
         time.sleep(0.7)
-        self._measure("c02_timeline_v2", require=True, phase="before")
+        self._measure("c02_timeline_v3", require=True, phase="before")
 
         def action() -> None:
             # The whole timeline fits in the 1080p viewport; do not scroll it
             # out of frame.  Hold long enough to read the fault markers.
             time.sleep(7.0)
 
-        info = self._record("c02_timeline_v2", action, hold=2.0)
+        info = self._record("c02_timeline_v3", action, hold=2.0)
         info["run_id"] = run_id
-        self._measure("c02_timeline_v2", require=True, phase="after")
+        self._measure("c02_timeline_v3", require=True, phase="after")
 
     def clip_c02_diagnosis(self, run_id: str) -> None:
         ui = self._require_ui()
@@ -968,10 +968,10 @@ class Capture:
         ui.wait_text("Fault dependency graph", 40)
         ui.wait_text("Diagnosis", 40)
         time.sleep(1.5)
-        self._measure("c02_diagnosis_v2", require=True, phase="before")
+        self._measure("c02_diagnosis_v3", require=True, phase="before")
         ui.scroll_to_heading("Fault dependency graph", 1200)
         time.sleep(0.6)
-        self._measure("c02_diagnosis_v2", require=True, phase="scrolled")
+        self._measure("c02_diagnosis_v3", require=True, phase="scrolled")
 
         def action() -> None:
             time.sleep(2.4)
@@ -980,12 +980,12 @@ class Capture:
                 ui.scroll_to_y(ui.js("window.scrollY") + 500, 1600)
             time.sleep(1.5)
 
-        info = self._record("c02_diagnosis_v2", action, hold=5.0)
+        info = self._record("c02_diagnosis_v3", action, hold=5.0)
         info["run_id"] = run_id
-        self._measure("c02_diagnosis_v2", require=True, phase="after")
+        self._measure("c02_diagnosis_v3", require=True, phase="after")
 
     def clip_c01_start(self) -> str:
-        run_id = self._start_run("unprotected", "c01_start_v2")
+        run_id = self._start_run("unprotected", "c01_start_v3")
         self.runs["c01"] = {"run_id": run_id, "mode": "unprotected"}
         record = self._require_ui().wait_terminal_run(run_id)
         self.runs["c01"].update(
@@ -1015,7 +1015,68 @@ class Capture:
                 ui.scroll_to_y(ui.js("document.body.scrollHeight") * 0.6, 1500)
             time.sleep(1.0)
 
-        info = self._record("c01_report_v2", action, hold=4.5)
+        info = self._record("c01_report_v3", action, hold=4.5)
+        info["run_id"] = run_id
+
+    def clip_live_start(self, scenario: str, name: str) -> str:
+        """Start one allowlisted P1 scenario from the real Scenarios view."""
+        run_id = self._start_run("protected", name, scenario=scenario)
+        record = self._require_ui().wait_terminal_run(run_id, timeout=180.0)
+        report_ready = False
+        try:
+            self._require_ui().wait_report(run_id, timeout=120.0)
+            report_ready = True
+        except TimeoutError:
+            pass
+        metrics: dict[str, Any] = {}
+        assertions: list[dict[str, Any]] = []
+        if report_ready:
+            try:
+                report = api_get(f"/api/v1/runs/{run_id}/report?format=json")
+                metrics = dict(report.get("metrics") or {})
+                assertions = list(report.get("assertions") or [])
+            except Exception:
+                report_ready = False
+        self.runs[scenario] = {
+            "run_id": run_id,
+            "mode": "protected",
+            "state": record.get("state"),
+            "verdict": record.get("verdict"),
+            "events": (record.get("events") or {}).get("count"),
+            "finished_at": record.get("finished_at"),
+            "report_ready": report_ready,
+            "metrics": metrics,
+            "assertions": assertions,
+        }
+        log(
+            f"{scenario} terminal: {record.get('state')} verdict={record.get('verdict')} "
+            f"events={(record.get('events') or {}).get('count')} metrics={len(metrics)}"
+        )
+        return run_id
+
+    def clip_p1_report(self, run_id: str, name: str, key: str, hold: float = 4.5) -> None:
+        ui = self._require_ui()
+        ui.wait_report(run_id, timeout=120.0)
+        ui.goto(f"#/reports/{run_id}")
+        ui.wait_text("Host verdict", 30)
+        ui.wait_text("Metrics", 30)
+        ui.js("window.scrollTo(0, 0)")
+        time.sleep(0.6)
+        report = api_get(f"/api/v1/runs/{run_id}/report?format=json")
+        target = self.runs.setdefault(key, {})
+        target["metrics"] = dict(report.get("metrics") or {})
+        target["assertions"] = list(report.get("assertions") or [])
+
+        def action() -> None:
+            time.sleep(2.2)
+            ui.scroll_to_heading("Metrics", 1600)
+            time.sleep(3.4)
+            moved = ui.scroll_to_heading("Assertions", 1500)
+            if not moved:
+                ui.scroll_to_y(ui.js("document.body.scrollHeight") * 0.58, 1500)
+            time.sleep(1.2)
+
+        info = self._record(name, action, hold=hold)
         info["run_id"] = run_id
 
     def clip_capabilities(self) -> None:
@@ -1035,7 +1096,7 @@ class Capture:
             ui.scroll_to_heading("Recovery backend selection", 1600)
             time.sleep(1.0)
 
-        self._record("capabilities_v2", action, hold=4.5)
+        self._record("capabilities_v3", action, hold=4.5)
 
     def clip_benchmarks(self) -> None:
         ui = self._require_ui()
@@ -1056,13 +1117,13 @@ class Capture:
                 ui.scroll_to_y(ui.js("window.scrollY") + 420, 1500)
             time.sleep(1.0)
 
-        self._record("benchmarks_v2", action, hold=4.5)
+        self._record("benchmarks_v3", action, hold=4.5)
 
     # -- terminal ----------------------------------------------------------
     def terminal(self) -> dict[str, Any]:
         go = WORK / "terminal.go"
         done = WORK / "terminal.done"
-        script = WORK / "terminal_capture_v2.ps1"
+        script = WORK / "terminal_capture_v3.ps1"
         WORK.mkdir(parents=True, exist_ok=True)
         for path in (go, done):
             path.unlink(missing_ok=True)
@@ -1130,7 +1191,7 @@ Start-Sleep -Seconds 7
             if not _foreground(hwnd):
                 raise RuntimeError("could not bring the terminal window to the foreground")
             time.sleep(1.5)
-            path = OUT / "terminal_target_smoke_v2.mp4"
+            path = OUT / "terminal_target_smoke_v3.mp4"
             self.recorder.start(path)
             time.sleep(1.2)
             go.write_text("go", encoding="ascii")
@@ -1149,26 +1210,188 @@ Start-Sleep -Seconds 7
             except subprocess.TimeoutExpired:
                 process.terminate()
 
+    # -- QEMU TCG terminal -------------------------------------------------
+    def qemu_terminal(self) -> None:
+        """Film the real QEMU bring-up, C02 attempts, receipt and stop."""
+        stage = WORK / "qemu"
+        stage.mkdir(parents=True, exist_ok=True)
+        for item in stage.glob("*"):
+            item.unlink()
+        script = WORK / "qemu_capture_v3.ps1"
+        ps1 = r"""
+$ErrorActionPreference = 'Continue'
+Set-Location (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
+$host.UI.RawUI.WindowTitle = 'RL QEMU TCG'
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ConFontQ {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct CONSOLE_FONT_INFO_EX {
+    public uint cbSize; public uint nFont; public short dwFontSizeX; public short dwFontSizeY;
+    public int FontFamily; public int FontWeight;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string FaceName;
+  }
+  [DllImport("kernel32.dll", SetLastError=true)] public static extern IntPtr GetStdHandle(int n);
+  [DllImport("kernel32.dll", SetLastError=true)] public static extern bool SetCurrentConsoleFontEx(IntPtr h, bool max, ref CONSOLE_FONT_INFO_EX f);
+  public static void Set(int size) {
+    IntPtr h = GetStdHandle(-11);
+    var f = new CONSOLE_FONT_INFO_EX();
+    f.cbSize = (uint)Marshal.SizeOf(f); f.FaceName = "Consolas"; f.FontFamily = 54;
+    f.dwFontSizeX = 0; f.dwFontSizeY = (short)size; f.FontWeight = 400;
+    SetCurrentConsoleFontEx(h, false, ref f);
+  }
+}
+'@
+[ConFontQ]::Set(23)
+try {
+  $b = $Host.UI.RawUI.BufferSize; $b.Width = 160; $b.Height = 70; $Host.UI.RawUI.BufferSize = $b
+} catch { }
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ConWinQ {
+  [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int i, int v);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+}
+'@
+$h = [ConWinQ]::GetConsoleWindow()
+[void][ConWinQ]::SetWindowLong($h, -16, 0x96000000)
+[void][ConWinQ]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, 1920, 1080, 0x0060)
+[Console]::CursorVisible = $false
+Clear-Host
+Write-Host 'ResilienceLab · QEMU TCG target · software emulation' -ForegroundColor Cyan
+Write-Host '3 vCPU · 1 GiB · real QNX 8.0 image' -ForegroundColor DarkGray
+Write-Host ''
+function Wait-Stage($name) {
+  while (-not (Test-Path ("artifacts\media\work\qemu\" + $name + ".go"))) { Start-Sleep -Milliseconds 200 }
+}
+function Finish-Stage($name) {
+  Set-Content -Path ("artifacts\media\work\qemu\" + $name + ".done") -Value 'done'
+}
+Wait-Stage 'bringup'
+Write-Host ''
+Write-Host 'PS> .\scripts\rl.ps1 qemu-bringup' -ForegroundColor Cyan
+& .\scripts\rl.ps1 qemu-bringup
+Finish-Stage 'bringup'
+Wait-Stage 'c02'
+Write-Host ''
+$passed = $false
+$attempt = 0
+while (-not $passed -and $attempt -lt 3) {
+  $attempt++
+  Write-Host ("PS> .\scripts\rl.ps1 qemu-c02   # attempt {0} of up to 3" -f $attempt) -ForegroundColor Cyan
+  & .\scripts\rl.ps1 qemu-c02
+  if ($LASTEXITCODE -eq 0) {
+    $passed = $true
+  } else {
+    Write-Host ("attempt {0}: exit {1}; no PASS, retrying under TCG timing" -f $attempt, $LASTEXITCODE) -ForegroundColor Yellow
+  }
+}
+Set-Content -Path 'artifacts\media\work\qemu\attempts.txt' -Value $attempt
+Finish-Stage 'c02'
+Wait-Stage 'receipt'
+Write-Host ''
+Write-Host 'PS> receipt: artifacts\qemu\qemu-c02.json' -ForegroundColor Cyan
+$r = Get-Content 'artifacts\qemu\qemu-c02.json' -Raw | ConvertFrom-Json
+Write-Host ''
+Write-Host 'QEMU TCG · C02 receipt' -ForegroundColor Cyan
+Write-Host ("build       {0}" -f $r.build_id)
+Write-Host ("run_id      {0}" -f $r.run_id)
+Write-Host ("result      {0}" -f $r.result)
+Write-Host ("verdict     {0}" -f $r.verification.verdict)
+Write-Host ("recovery_ms {0}" -f $r.verification.metrics.'recovery.duration_ms')
+Write-Host ("events      {0}" -f $r.events.count)
+Write-Host ("events_sha  {0}" -f $r.events.sha256)
+Write-Host ("attempts    {0}" -f $attempt)
+Finish-Stage 'receipt'
+Wait-Stage 'stop'
+Write-Host ''
+Write-Host 'PS> .\scripts\rl.ps1 qemu-stop' -ForegroundColor Cyan
+& .\scripts\rl.ps1 qemu-stop
+Finish-Stage 'stop'
+Write-Host ''
+Write-Host 'QEMU TCG target stopped.' -ForegroundColor Green
+Start-Sleep -Seconds 8
+"""
+        script.write_text(ps1, encoding="utf-8-sig")
+        process = subprocess.Popen(
+            ["conhost.exe", "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+             "-File", str(script)],
+            cwd=ROOT,
+            creationflags=subprocess.CREATE_NEW_CONSOLE,
+        )
+        clips: list[dict[str, Any]] = []
+        try:
+            hwnd = wait_until(lambda: _find_window_by_title("RL QEMU TCG"), 40, "QEMU terminal window")
+            if not _foreground(hwnd):
+                raise RuntimeError("could not bring the QEMU terminal window to the foreground")
+            time.sleep(1.6)
+            stages = (
+                ("bringup", 3.0, 320),
+                ("c02", 4.0, 360),
+                ("receipt", 5.0, 90),
+                ("stop", 2.5, 60),
+            )
+            for name, hold, timeout in stages:
+                path = OUT / f"qemu_{name}_v3.mp4"
+                self.recorder.start(path)
+                time.sleep(1.0)
+                (stage / f"{name}.go").write_text("go", encoding="ascii")
+                wait_until((stage / f"{name}.done").exists, timeout, f"QEMU {name}")
+                time.sleep(hold)
+                info = self.recorder.stop()
+                info["name"] = path.stem
+                info["stage"] = name
+                self.clips = [clip for clip in self.clips if clip.get("name") != info["name"]]
+                self.clips.append(info)
+                clips.append(info)
+                log(f"qemu stage {name}: {info['duration']:.2f}s")
+            attempts_file = stage / "attempts.txt"
+            self.report["qemu"] = {
+                "stages": clips,
+                "attempts": int(attempts_file.read_text().strip()) if attempts_file.is_file() else None,
+            }
+            self.measurements.append({"qemu": "no timeline in this terminal scene"})
+        finally:
+            # Always stop the module-owned QEMU target, even if capture failed.
+            subprocess.run(
+                [str(ROOT / ".venv" / "Scripts" / "python.exe"), str(ROOT / "scripts" / "rl.py"),
+                 "qemu-stop"],
+                cwd=ROOT, capture_output=True, text=True, timeout=90,
+            )
+            try:
+                process.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                process.terminate()
+
     # -- orchestration -----------------------------------------------------
     def run_all(self) -> None:
         self.setup()
         c02 = self.clip_c02_start()
-        self.trim_start("c02_start_v2")
+        self.trim_start("c02_start_v3")
         self.clip_c02_report(c02)
         self.clip_c02_timeline(c02)
         self.clip_c02_diagnosis(c02)
         c01 = self.clip_c01_start()
-        self.trim_start("c01_start_v2")
+        self.trim_start("c01_start_v3")
         self.clip_c01_report(c01)
+        for scenario, name in (("cpu-load", "cpu_load_start_v3"),
+                               ("sensor-fault", "sensor_fault_start_v3")):
+            run_id = self.clip_live_start(scenario, name)
+            self.trim_start(name, seconds=4.55)
+            self.clip_p1_report(run_id, f"{scenario.replace('-', '_')}_report_v3", scenario, hold=4.5)
         self.clip_capabilities()
         self.clip_benchmarks()
-        self.terminal()
+        self.qemu_terminal()
         self.save()
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("setup", "all", "terminal", "trim", "table", "stop"), nargs="?", default="all")
+    parser.add_argument("action", choices=("setup", "all", "terminal", "qemu", "trim", "table", "stop"), nargs="?", default="all")
     parser.add_argument("--keep-chrome", action="store_true", help="leave the capture Chrome running")
     args = parser.parse_args()
     if args.action == "table":
@@ -1200,9 +1423,12 @@ def main() -> int:
         elif args.action == "terminal":
             capture.terminal()
             capture.save()
+        elif args.action == "qemu":
+            capture.qemu_terminal()
+            capture.save()
         elif args.action == "trim":
-            capture.trim_start("c02_start_v2")
-            capture.trim_start("c01_start_v2")
+            capture.trim_start("c02_start_v3")
+            capture.trim_start("c01_start_v3")
             capture.save()
         else:
             capture.run_all()

@@ -44,21 +44,32 @@ CARDS = MEDIA / "cards"
 VOICE = MEDIA / "vo"
 CAPTURES = MEDIA / "captures"
 OUT = MEDIA / "out"
-MATRIX = ROOT / "artifacts" / "matrix" / "20261206T160300Z-a3b00233" / "matrix.json"
+MATRIX = ROOT / "artifacts" / "matrix" / "20261206T134658Z-6b7c7edc" / "matrix.json"
 FINAL_MP4 = OUT / "resiliencelab-demo.mp4"
 FINAL_SRT = OUT / "resiliencelab-demo.srt"
 ASS_FILE = OUT / "resiliencelab-demo.ass"
+CAPTURES = MEDIA / "captures_v3"
+# The manifest of the final build names its parent revision 7457a45 because the
+# FIX-010 change was uncommitted at build time.  The lead verified that every
+# hashed source in that manifest is byte-identical (LF/CRLF aside) to this
+# commit, so this is the tree that actually ran the final matrix.
+TESTED_REVISION = "2e5876b683fd00e4a885fa168c83ace6d6c7327c"
+MANIFEST_SOURCE = "7457a45c91da5b7833070e17037cfa8904ba03cb"
 
 TTS_HOME = Path(os.environ.get("LOCALAPPDATA", "")) / "ResilienceLab" / "tts"
 TTS_PYTHON = TTS_HOME / "venv" / "Scripts" / "python.exe"
 TTS_MODEL = TTS_HOME / "kokoro-v1.0.onnx"
 TTS_VOICES = TTS_HOME / "voices-v1.0.bin"
 SPEECH_ENGINE = "Kokoro-82M v1.0 (kokoro-onnx, local ONNX, synthetic voice)"
-SPEECH_VOICE = "af_heart"
-SPEECH_RATE = 1.04
-LEAD_S = 0.3
-TAIL_S = 0.5
-GAP_S = 0.22
+# af_sky is the softest/warmest of the five installed Kokoro English voices by
+# measured median F0 and spectral centroid (see docs/DEMO_PRODUCTION.md).  The
+# slower rate and the short inter-sentence pauses replace the earlier brisk
+# af_heart at 1.04.
+SPEECH_VOICE = "af_sky"
+SPEECH_RATE = 0.94
+LEAD_S = 0.32
+TAIL_S = 0.40
+GAP_S = 0.24
 
 W, H, FPS = 1920, 1080, 30
 BG = "0x0b0e14"
@@ -76,58 +87,66 @@ class Scene:
 
 
 SCENES: list[Scene] = [
-    Scene("01_problem", "Problem", None, "LabelInfo", [
+    Scene("01_problem", "Problem", "STORED · CARD", "LabelStored", [
         "A control loop is only as good as its weakest input.",
-        "When the sensor feed crashes or arrives late, a naive loop blocks, or publishes stale data.",
-        "ResilienceLab measures that failure on QNX, and shows what a protected path recovers.",
+        "When a service dies, a naive loop stalls, or publishes stale data.",
+        "ResilienceLab measures that on QNX, then shows a protected recovery.",
     ]),
-    Scene("02_architecture", "Architecture and QNX technologies", "ARCHITECTURE", "LabelInfo", [
-        "Four native QNX programs: sensor at ten milliseconds, fusion at twenty, control with a ten millisecond deadline, and a supervisor.",
-        "Every RPC arms a combined send and reply timeout before MsgSend.",
+    Scene("02_architecture", "Architecture and QNX technologies", "STORED · CARD", "LabelStored", [
+        "Four small QNX programs: sensor, fusion, control, and a supervisor.",
+        "Every call arms a send and reply timeout before it sends.",
+        "The host only orchestrates. It is never in the control loop.",
     ]),
-    Scene("03_terminal", "Real guest probe", "LIVE QNX", "LabelLive", [
-        "The supervisor owns only its own children, and restarts them with a new generation.",
-        "The host only orchestrates and verifies.",
+    Scene("03_c02", "Live protected crash (C02)", "LIVE · QNX", "LabelLive", [
+        "This is a live protected crash, started from the dashboard.",
+        "At four seconds, fusion is killed with signal nine.",
+        "The supervisor starts generation two, and control falls back to zero speed.",
+        "Recovery: about one hundred ninety milliseconds. Verdict: pass.",
     ]),
-    Scene("04_c02", "Live protected crash (C02)", "LIVE QNX", "LabelLive", [
-        "This is a live run, started from the dashboard through the real host API, on the VMware QNX guest.",
-        "At four seconds, a real process crash kills fusion with signal nine.",
-        "The supervisor sees the exit and starts generation two, while control falls back to zero speed.",
-        "This run took about one hundred ninety milliseconds, and the host verdict is pass.",
+    Scene("04_c01", "Unprotected contrast (C01)", "LIVE · QNX", "LabelLive", [
+        "Same crash, unprotected.",
+        "Nobody restarts fusion, so control waits on the dead endpoint.",
+        "Valid output falls to about twenty percent. This is an advisory comparison.",
     ]),
-    Scene("05_c01", "Unprotected contrast (C01)", "LIVE QNX", "LabelLive", [
-        "Same fault, unprotected policy.",
-        "Nobody restarts fusion, so control keeps waiting on the dead endpoint.",
-        "Valid output collapses to about twenty percent.",
-        "This is an advisory comparison, not protected acceptance.",
-    ]),
-    Scene("06_timeline", "Recovery and diagnostic timeline", "LIVE QNX", "LabelLive", [
-        "The timeline uses real events only.",
-        "Fault applied, fusion exited, generation two started, control fell back, and recovery became stable.",
+    Scene("05_timeline", "Recovery and diagnostic timeline", "LIVE · QNX", "LabelLive", [
+        "The timeline uses real events: fault, exit, generation two, fallback, and stable recovery.",
         "The host re-derives the verdict from the raw event log.",
-        "The dependency graph and rule-based diagnosis cite the same event IDs.",
     ]),
-    Scene("07_matrix", "Protected versus unprotected results", "FINAL MATRIX · STORED REAL RUNS", "LabelMatrix", [
-        "Protected recovery: median 190.063 milliseconds, range 189.698 to 190.220.",
-        "Unprotected valid output: 0.201, which is advisory. Across three rounds, all twenty-four entries passed, and twenty-two are live QNX runs.",
+    Scene("06_cpu", "Live CPU-load preset", "LIVE · QNX", "LabelLive", [
+        "Now two bounded fault presets, live on the same guest.",
+        "CPU load: zero deadline misses, and p95 latency about one millisecond.",
     ]),
-    Scene("08_capabilities", "P1/P2 capability status", "HOST-ONLY VIEW", "LabelHost", [
-        "P1 adds CPU-load and sensor-fault experiments; both passed live.",
-        "HAM and kernel tracing are unsupported on this guest, and the dashboard says so, with no synthetic timeline.",
+    Scene("07_sensor", "Live sensor-fault preset", "LIVE · QNX", "LabelLive", [
+        "The sensor fault degrades output to about sixteen percent, then recovers in about thirty milliseconds.",
+        "Both presets pass, started from the dashboard, on this build.",
     ]),
-    Scene("09_benchmarks", "Observability overhead", "HOST-ONLY VIEW", "LabelHost", [
-        "The overhead benchmark ran forty runs across five configurations.",
-        "Every ninety-five percent interval includes zero, so overhead is not distinguishable, and none is claimed.",
+    Scene("08_qemu", "QEMU TCG target", "QEMU · TCG", "LabelQemu", [
+        "This is the QEMU target: software emulation, one gigabyte, three virtual CPUs.",
+        "Its protected crash recovers in about two hundred thirty milliseconds.",
+        "Earlier, one of three attempts passed. This attempt passed first time.",
+        "The receipt is retained locally, with the event hash.",
     ]),
-    Scene("10_diagnosis", "Dependency graph and rule-based diagnosis", "LIVE RUN ANALYSIS · RULE-BASED", "LabelRule", [
-        "The dependency graph comes from real events, with confirmed and rule-inferred edges kept apart.",
-        "The diagnosis is rule-based, cites its evidence, and uses no model or network.",
+    Scene("09_matrix", "Protected versus unprotected results", "STORED · MATRIX", "LabelStored", [
+        "The final matrix: three rounds, twenty four passes, twenty two live QNX runs.",
+        "Protected recovery: median one hundred ninety milliseconds.",
+        "Unprotected valid output: zero point two zero one, advisory. Delay misses one in ten deadlines.",
     ]),
-    Scene("11_conclusion", "Reproducibility and limits", "REPRODUCIBLE", "LabelInfo", [
-        "Frozen configs, hash-pinned builds, one matrix command, and a read-only release check make this reproducible.",
-        "This is a VMware guest, not a hardware real-time guarantee.",
-        "The source and exact Windows commands are in the repository.",
-        "License and publication are still pending.",
+    Scene("10_capabilities", "Capability status", "HOST-ONLY", "LabelHost", [
+        "Kernel tracing, HAM, and the resource manager are unsupported on this guest.",
+        "The dashboard says so.",
+    ]),
+    Scene("11_benchmarks", "Observability overhead", "HOST-ONLY", "LabelHost", [
+        "Forty runs, five configurations. Every interval includes zero.",
+        "No overhead is claimed.",
+    ]),
+    Scene("12_diagnosis", "Dependency graph and rule-based diagnosis", "LIVE · ANALYSIS", "LabelLive", [
+        "The dependency graph and diagnosis come from real events.",
+        "The rules cite their evidence. No model, no network.",
+    ]),
+    Scene("13_conclusion", "Reproducibility and limits", "STORED · CARD", "LabelStored", [
+        "Frozen configs, hash pinned builds, and one matrix command make this reproducible.",
+        "This is a VMware guest, not a hardware real time guarantee.",
+        "Source and commands are in the repository. Licence and publication are still pending.",
     ]),
 ]
 
@@ -436,7 +455,6 @@ def _card_title() -> str:
         "<span class='pill warn'>STORED EVIDENCE LABELLED</span>"
         "<span class='pill'>NO SYNTHETIC FOOTAGE</span>"
         "</div>"
-        "<div class='footer'>Local recording · 2026-12-06 · demo build of the final matrix</div>"
     )
 
 
@@ -457,7 +475,6 @@ def _card_problem() -> str:
         "ResilienceLab measures the deadline cost on a real QNX guest, and proves a "
         "<span class='accent'>protected path</span> that keeps a valid, defined output through the crash."
         "</div>"
-        "<div class='footer'>No claim of physical hard real-time. VMware guest timing is not hardware timing.</div>"
     )
 
 
@@ -495,12 +512,15 @@ def _card_architecture() -> str:
         "<span class='pill accent'>bounded SPSC + NDJSON</span>"
         "<span class='pill accent'>generation handoff</span>"
         "</div>"
-        "<div class='footer'>Source: target/common/ipc.hpp, target/supervisor/main.cpp, target/workloads/fallback.hpp</div>"
     )
 
 
 def _matrix_values() -> dict[str, Any]:
     data = json.loads(MATRIX.read_text(encoding="utf-8"))
+    if data["matrix_id"] != "20261206T134658Z-6b7c7edc":
+        raise SystemExit(f"unexpected matrix id: {data['matrix_id']}")
+    if data["environment"]["build_id"] != "20261206T134007Z-6ce91bd9":
+        raise SystemExit(f"unexpected build id: {data['environment']['build_id']}")
     aggregates = data["aggregates"]
     rows = data["rows"]
     live = sum(1 for row in rows if row.get("run_id") not in (None, "-"))
@@ -508,7 +528,8 @@ def _matrix_values() -> dict[str, Any]:
     return {
         "matrix_id": data["matrix_id"],
         "build_id": data["environment"]["build_id"],
-        "source": data["environment"]["source_revision"],
+        "source": TESTED_REVISION,
+        "manifest_source": data["environment"].get("source_revision") or MANIFEST_SOURCE,
         "rounds": data["environment"]["rounds"],
         "valid": {k: aggregates[k]["control.valid_output_rate"]["median"] for k in ("B01", "B02", "C01", "C02", "D01", "D02")},
         "miss": {k: aggregates[k]["control.deadline_miss_rate"]["median"] for k in ("B01", "B02", "C01", "C02", "D01", "D02")},
@@ -543,7 +564,7 @@ def _card_matrix() -> str:
         "<div><div class='kicker'>Final matrix · protected vs unprotected</div>"
         "<h1 style='font-size:52px;margin-top:8px'>Protected runs keep valid output through the fault</h1></div>"
         "<div class='mono' style='font-size:17px;text-align:right;color:#8b949e'>"
-        f"matrix {values['matrix_id']}<br>build {values['build_id']}<br>source {values['source'][:12]}…<br>"
+        f"matrix {values['matrix_id']}<br>build {values['build_id']}<br>tested tree {values['source'][:12]}…<br>"
         f"{values['rounds']} rounds · {values['rows']} entries · {values['passed']} PASS</div></div>"
         "<div style='display:grid;grid-template-columns:1fr 520px;gap:34px;margin-top:20px'>"
         "<div class='card'>"
@@ -567,7 +588,6 @@ def _card_matrix() -> str:
         f"{values['passed']}/{values['rows']} entries PASS · {values['live']} live QNX runs</div>"
         "<div style='font-size:17px;color:#8b949e;margin-top:6px'>E01 and E03 are host-side checks with no run of their own.</div></div>"
         "</div></div>"
-        "<div class='footer'>Raw evidence retained locally under artifacts/matrix/&lt;id&gt;/ · VMware guest, not physical hardware.</div>"
     )
 
 
@@ -594,36 +614,6 @@ def _card_conclusion() -> str:
         "Limits: VMware guest, not physical hardware; percentiles are not averaged; "
         "unprotected rows are advisory; licence and publication are pending."
         "</div>"
-        "<div class='footer'>docs/TUTORIAL.md · docs/REPRODUCIBILITY.md · docs/P1_ACCEPTANCE_REPORT.md · docs/P2_ACCEPTANCE_REPORT.md</div>"
-    )
-
-
-def _card_p1() -> str:
-    report = (ROOT / "docs" / "P1_ACCEPTANCE_REPORT.md").read_text(encoding="utf-8")
-    build = "20261206T074434Z-bbd23631"
-    if build not in report:
-        raise SystemExit("P1 acceptance report does not contain the expected build")
-    return _page(
-        "<div class='kicker'>P1 acceptance · LIVE_QNX · earlier accepted build</div>"
-        "<h1 style='font-size:54px;margin-top:10px'>Bounded faults, measured on the same guest</h1>"
-        f"<div class='mono' style='font-size:18px;color:#8b949e;margin-top:6px'>build {build} · accepted 2026-12-06</div>"
-        "<div style='display:grid;grid-template-columns:1fr 1fr;gap:26px;margin-top:24px'>"
-        "<div class='card' style='border-color:#1f6f66'><h3 class='accent'>CPU load · cpu-load</h3>"
-        "<div style='font-size:21px;line-height:1.9;color:#c9d1d9' class='mono'>"
-        "deadline misses&nbsp;&nbsp;&nbsp;0<br>"
-        "latency p95&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1,243 µs<br>"
-        "jitter p99&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1,506 µs<br>"
-        "recovery&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;19.7 ms"
-        "</div></div>"
-        "<div class='card' style='border-color:#1f6f66'><h3 class='accent'>Sensor fault · sensor-fault</h3>"
-        "<div style='font-size:21px;line-height:1.9;color:#c9d1d9' class='mono'>"
-        "deadline misses&nbsp;&nbsp;&nbsp;0<br>"
-        "degraded rate&nbsp;&nbsp;&nbsp;&nbsp;0.158<br>"
-        "recovery&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;30.2 ms<br>"
-        "required drops&nbsp;&nbsp;&nbsp;0"
-        "</div></div></div>"
-        "<div class='footer'>Source: docs/P1_ACCEPTANCE_REPORT.md. A fresh rerun on the final-matrix build is not shown here; "
-        "the dashboard below is the current capability state.</div>"
     )
 
 
@@ -632,16 +622,16 @@ def _card_end() -> str:
     return _page(
         "<div class='kicker'>ResilienceLab</div>"
         "<h1 style='font-size:72px;margin-top:24px'>A real crash.<br>A defined recovery.</h1>"
-        "<div style='margin-top:44px;font-size:24px;line-height:1.9;color:#a9b4c0' class='mono'>"
-        f"matrix&nbsp;&nbsp;{values['matrix_id']}<br>"
-        f"build&nbsp;&nbsp;&nbsp;{values['build_id']}<br>"
-        f"source&nbsp;&nbsp;{values['source']}"
+        "<div style='margin-top:36px;font-size:23px;line-height:1.85;color:#a9b4c0' class='mono'>"
+        f"matrix&nbsp;&nbsp;&nbsp;{values['matrix_id']}<br>"
+        f"build&nbsp;&nbsp;&nbsp;&nbsp;{values['build_id']}<br>"
+        f"tree&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{values['source']}"
         "</div>"
-        "<div style='margin-top:40px;font-size:22px;color:#8b949e'>"
+        "<div style='margin-top:30px;font-size:21px;line-height:1.7;color:#8b949e'>"
         "VMware QNX 8.0.0 x86_64 guest · 2 vCPU / 2048 MiB · SCHED_FIFO priority 10<br>"
-        "Nothing was published or uploaded. Licence pending."
+        "QEMU TCG target · 3 vCPU / 1 GiB · earlier session: 1 PASS of 3 C02 attempts<br>"
+        "Nothing was published or uploaded. Licence pending. No REPLAY segment or label."
         "</div>"
-        "<div class='footer'>Local demo recording · real runs only · replays would be labelled REPLAY</div>"
     )
 
 
@@ -655,7 +645,6 @@ def cards() -> int:
         "architecture.png": _card_architecture(),
         "matrix.png": _card_matrix(),
         "conclusion.png": _card_conclusion(),
-        "p1.png": _card_p1(),
         "end.png": _card_end(),
     }
     for name, html in pages.items():
@@ -781,17 +770,17 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Caption,Segoe UI,38,&H00FFFFFF,&H000000FF,&H00000000,&HA0000000,-1,0,0,0,100,100,0,0,3,1,0,2,40,40,44,1
-Style: LabelLive,Segoe UI Semibold,24,&H00A0E8B8,&H000000FF,&HA0000000,&HA0000000,-1,0,0,0,100,100,0,0,3,1,0,8,40,40,26,1
-Style: LabelHost,Segoe UI Semibold,24,&H00E8C070,&H000000FF,&HA0000000,&HA0000000,-1,0,0,0,100,100,0,0,3,1,0,8,40,40,26,1
-Style: LabelMatrix,Segoe UI Semibold,24,&H0068C8F0,&H000000FF,&HA0000000,&HA0000000,-1,0,0,0,100,100,0,0,3,1,0,8,40,40,26,1
-Style: LabelRule,Segoe UI Semibold,24,&H00C8A0F0,&H000000FF,&HA0000000,&HA0000000,-1,0,0,0,100,100,1,8,40,40,26,1
-Style: LabelInfo,Segoe UI Semibold,24,&H00D0D0D0,&H000000FF,&HA0000000,&HA0000000,-1,0,0,0,100,100,0,8,40,40,26,1
+Style: Caption,Segoe UI Semibold,42,&H00FFFFFF,&H000000FF,&H00000000,&HFF000000,0,0,0,0,100,100,0,0,1,2.8,0,2,70,70,52,1
+Style: LabelLive,Segoe UI Semibold,27,&H00A0E8B8,&H000000FF,&H00000000,&HFF000000,0,0,0,0,100,100,0,0,1,2.6,0,8,40,40,26,1
+Style: LabelHost,Segoe UI Semibold,27,&H00E8C070,&H000000FF,&H00000000,&HFF000000,0,0,0,0,100,100,0,0,1,2.6,0,8,40,40,26,1
+Style: LabelStored,Segoe UI Semibold,27,&H0068C8F0,&H000000FF,&H00000000,&HFF000000,0,0,0,0,100,100,0,0,1,2.6,0,8,40,40,26,1
+Style: LabelQemu,Segoe UI Semibold,27,&H00C8A0F0,&H000000FF,&H00000000,&HFF000000,0,0,0,0,100,100,0,0,1,2.6,0,8,40,40,26,1
+Style: LabelRule,Segoe UI Semibold,27,&H00C8A0F0,&H000000FF,&H00000000,&HFF000000,0,0,0,0,100,100,0,0,1,2.6,0,8,40,40,26,1
+Style: LabelInfo,Segoe UI Semibold,27,&H00E0E0E0,&H000000FF,&H00000000,&HFF000000,0,0,0,0,100,100,0,0,1,2.6,0,8,40,40,26,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-
 
 def _read_voice() -> dict[str, Any]:
     path = MEDIA / "voice.json"
@@ -809,6 +798,15 @@ def _manifest() -> dict[str, Any]:
 
 def _probe_source(path: Path) -> float:
     return _ffprobe_duration(path)
+
+
+def _probe_size(path: Path) -> tuple[int, int]:
+    result = _run([
+        "ffprobe", "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", str(path),
+    ])
+    width, _, height = result.stdout.strip().partition("x")
+    return int(width), int(height)
 
 
 def _segment(
@@ -834,12 +832,15 @@ def _segment(
                 f"trim=duration={duration:.3f},setpts=PTS-STARTPTS"
             )
         else:
-            vf = (f"scale={W}:{H}:flags=lanczos,fps={FPS},format=yuv420p,"
+            # Cards are rendered at 1920x1080; scaling them again only softens
+            # the text.  Only resize when the source really is another size.
+            prefix = "" if _probe_size(source) == (W, H) else f"scale={W}:{H}:flags=lanczos,"
+            vf = (f"{prefix}fps={FPS},format=yuv420p,"
                   f"trim=duration={duration:.3f},setpts=PTS-STARTPTS")
         args = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                 "-loop", "1", "-framerate", str(FPS), "-i", str(source),
                 "-vf", vf, "-t", f"{duration:.3f}",
-                "-c:v", "libx264", "-preset", "slow", "-crf", "14",
+                "-c:v", "libx264", "-preset", "slow", "-crf", "12",
                 "-pix_fmt", "yuv420p", "-an", str(out)]
     elif kind == "clip":
         if speed <= 0:
@@ -850,10 +851,14 @@ def _segment(
         vf = f"setpts=(PTS-STARTPTS)/{speed:.6f},fps={FPS},"
         if crop:
             vf += f"crop={crop},"
-        vf += (
-            f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags=lanczos,"
-            f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x0b0e14,setsar=1"
-        )
+        # Native 1920x1080 clips are passed through untouched; the old blanket
+        # scale/pad resampled them a second time and softened the UI text.
+        if crop or _probe_size(source) != (W, H):
+            vf += (
+                f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x0b0e14,"
+            )
+        vf += "setsar=1"
         if hold > 0.01:
             vf += f",tpad=stop_mode=clone:stop_duration={hold:.3f}"
         vf += f",trim=duration={duration:.3f},setpts=PTS-STARTPTS"
@@ -861,7 +866,7 @@ def _segment(
                 "-ss", f"{start:.3f}", "-t", f"{min(span, available):.3f}",
                 "-i", str(source), "-vf", vf, "-t", f"{duration:.3f}",
                 "-r", str(FPS), "-c:v", "libx264", "-preset", "slow",
-                "-crf", "14", "-pix_fmt", "yuv420p", "-an", str(out)]
+                "-crf", "12", "-pix_fmt", "yuv420p", "-an", str(out)]
     else:
         raise SystemExit(f"unknown segment kind {kind}")
     _run(args, timeout=900)
@@ -909,28 +914,9 @@ def _compose_scene(scene: dict[str, Any], spec: dict[str, Any]) -> Path:
     return scene_out
 
 
-def _scene_notes(manifest: dict[str, Any]) -> dict[str, str]:
-    return {
-        key: value["note"]
-        for key, value in (manifest.get("scenes") or {}).items()
-        if value.get("note")
-    }
-
-
 def _cue_texts(voice: dict[str, Any], manifest: dict[str, Any]) -> list[dict[str, Any]]:
-    """Attach each scene's cut/speed note to its first caption cue."""
-    notes = _scene_notes(manifest)
-    seen: set[str] = set()
-    cues: list[dict[str, Any]] = []
-    for cue in voice["cues"]:
-        text = cue["text"]
-        if cue["scene"] not in seen:
-            seen.add(cue["scene"])
-            note = notes.get(cue["scene"])
-            if note:
-                text = f"{note}  {text}"
-        cues.append({**cue, "display": text})
-    return cues
+    """Return narration cues; cut/speed notes stay in the production docs."""
+    return [{**cue, "display": cue["text"]} for cue in voice["cues"]]
 
 
 def _write_ass(voice: dict[str, Any], manifest: dict[str, Any]) -> None:
@@ -996,7 +982,7 @@ def compose() -> int:
         f"fade=t=in:st=0:d=0.4,fade=t=out:st={max(0.0, duration - 0.6):.2f}:d=0.6"
     )
     _run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(silent),
-          "-vf", vf, "-c:v", "libx264", "-preset", "slow", "-crf", "14",
+          "-vf", vf, "-c:v", "libx264", "-preset", "slow", "-crf", "12",
           "-pix_fmt", "yuv420p", "-an", str(burned)], timeout=1800)
 
     voice_wav = VOICE / "narration.wav"
@@ -1040,12 +1026,23 @@ def verify() -> int:
         problems.append("audio codec is not aac")
     stills = WORK / "stills"
     stills.mkdir(parents=True, exist_ok=True)
-    for index in range(10):
-        seconds = duration * (index + 0.5) / 10
+    # One still per narrated scene, taken a little after its label appears and
+    # before the caption of the last sentence ends.  This covers every live
+    # dashboard segment, the timeline, the QEMU receipt and both end cards.
+    voice = _read_voice()
+    picks: list[tuple[str, float]] = []
+    for index, scene in enumerate(voice.get("scenes", [])):
+        start = float(scene["start"])
+        length = float(scene["duration"])
+        picks.append((f"scene_{index:02d}_{scene['id']}", start + min(4.0, length / 2)))
+    picks.append(("timeline_early", next(
+        (float(scene["start"]) + 2.0 for scene in voice["scenes"] if scene["id"] == "05_timeline"
+         and scene["duration"] > 2.0), duration * 0.4)))
+    for index, (name, seconds) in enumerate(picks):
         _run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
               "-ss", f"{seconds:.2f}", "-i", str(FINAL_MP4), "-frames:v", "1",
-              str(stills / f"still_{index:02d}.png")])
-    print(f"stills: {stills}")
+              str(stills / f"{index:02d}_{name}.png")])
+    print(f"stills: {stills} ({len(picks)} frames)")
     print(f"sha256 mp4: {_sha256(FINAL_MP4)}")
     print(f"sha256 srt: {_sha256(FINAL_SRT) if FINAL_SRT.is_file() else 'missing'}")
     if problems:
