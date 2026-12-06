@@ -1,0 +1,52 @@
+{
+  "case": "deadline-boundary",
+  "description": "Eight on-schedule cycles; response exactly 10000 us equals the deadline and is not a miss, 10001 us is one miss. Nearest-rank P99 on N=8.",
+  "run_id": "11111111-1111-4111-8111-111111111111",
+  "boot_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "start_us": 1000000,
+  "experiment": {
+    "name": "golden-deadline",
+    "duration_ms": 80,
+    "warmup_ms": 0,
+    "mode": "protected",
+    "fault": null,
+    "assertions": [
+      {"metric": "control.deadline_miss_rate", "op": "<=", "value": 0.125},
+      {"metric": "control.valid_output_rate", "op": ">=", "value": 0.99},
+      {"metric": "telemetry.required_dropped", "op": "==", "value": 0}
+    ]
+  },
+  "events": {
+    "cycles": [
+      {"index": 0, "release_offset_us": 0, "start_offset_us": 500, "finish_offset_us": 9999, "mode": "NORMAL", "valid": true},
+      {"index": 1, "release_offset_us": 10000, "start_offset_us": 500, "finish_offset_us": 10000, "mode": "NORMAL", "valid": true},
+      {"index": 2, "release_offset_us": 20000, "start_offset_us": 500, "finish_offset_us": 10001, "mode": "NORMAL", "valid": true},
+      {"index": 3, "release_offset_us": 30000, "start_offset_us": 500, "finish_offset_us": 5000, "mode": "NORMAL", "valid": true},
+      {"index": 4, "release_offset_us": 40000, "start_offset_us": 500, "finish_offset_us": 10000, "mode": "NORMAL", "valid": true},
+      {"index": 5, "release_offset_us": 50000, "start_offset_us": 500, "finish_offset_us": 9999, "mode": "NORMAL", "valid": true},
+      {"index": 6, "release_offset_us": 60000, "start_offset_us": 500, "finish_offset_us": 10000, "mode": "NORMAL", "valid": true},
+      {"index": 7, "release_offset_us": 70000, "start_offset_us": 500, "finish_offset_us": 10000, "mode": "NORMAL", "valid": true}
+    ],
+    "skips": [],
+    "end_offset_us": 80000
+  },
+  "expected": {
+    "expected_cycles": 8,
+    "completed_cycles": 8,
+    "skipped_cycles": 0,
+    "missing_cycles": 0,
+    "deadline_miss_rate": "0.125",
+    "valid_output_rate": "1",
+    "fallback_rate": "0",
+    "recovery_duration_ms": null,
+    "required_dropped": 0,
+    "latency": {"p50_us": 10000, "p95_us": 10001, "p99_us": 10001, "max_us": 10001, "sample_count": 8, "skipped_count": 0},
+    "verdict": "PASS",
+    "assertion_statuses": {
+      "control.deadline_miss_rate": "PASS",
+      "control.valid_output_rate": "PASS",
+      "telemetry.required_dropped": "PASS"
+    },
+    "invalid_reason_prefixes": []
+  }
+}

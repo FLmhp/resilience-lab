@@ -1,0 +1,3185 @@
+{
+  "$defs": {
+    "AckResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "const": true,
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "request_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/RunState"
+        },
+        "type": {
+          "const": "ACK",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "request_id",
+        "run_id",
+        "ok",
+        "status"
+      ],
+      "title": "AckResponse",
+      "type": "object"
+    },
+    "Assertion": {
+      "additionalProperties": false,
+      "properties": {
+        "metric": {
+          "$ref": "#/$defs/Metric"
+        },
+        "op": {
+          "$ref": "#/$defs/Op"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "metric",
+        "op",
+        "value"
+      ],
+      "title": "Assertion",
+      "type": "object"
+    },
+    "CleanupResultData": {
+      "additionalProperties": false,
+      "properties": {
+        "active_faults": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Active Faults",
+          "type": "integer"
+        },
+        "remaining_workloads": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Remaining Workloads",
+          "type": "integer"
+        },
+        "status": {
+          "pattern": "^[A-Z][A-Z0-9_]{0,31}$",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "remaining_workloads",
+        "active_faults",
+        "status"
+      ],
+      "title": "CleanupResultData",
+      "type": "object"
+    },
+    "CleanupResultEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/CleanupResultData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "CLEANUP_RESULT",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "CleanupResultEvent",
+      "type": "object"
+    },
+    "ControlCycleData": {
+      "additionalProperties": false,
+      "properties": {
+        "cycle_index": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Cycle Index",
+          "type": "integer"
+        },
+        "deadline_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Deadline Us",
+          "type": "integer"
+        },
+        "finish_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Finish Us",
+          "type": "integer"
+        },
+        "output_mode": {
+          "$ref": "#/$defs/OutputMode"
+        },
+        "output_valid": {
+          "title": "Output Valid",
+          "type": "boolean"
+        },
+        "release_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Release Us",
+          "type": "integer"
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Id"
+        },
+        "sample_age_us": {
+          "anyOf": [
+            {
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sample Age Us"
+        },
+        "speed_mm_s": {
+          "anyOf": [
+            {
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speed Mm S"
+        },
+        "start_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Start Us",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cycle_index",
+        "release_us",
+        "start_us",
+        "finish_us",
+        "deadline_us",
+        "output_mode",
+        "output_valid"
+      ],
+      "title": "ControlCycleData",
+      "type": "object"
+    },
+    "ControlCycleEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/ControlCycleData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "CONTROL_CYCLE",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "ControlCycleEvent",
+      "type": "object"
+    },
+    "CrashFault": {
+      "additionalProperties": false,
+      "properties": {
+        "at_ms": {
+          "maximum": 59999,
+          "minimum": 0,
+          "title": "At Ms",
+          "type": "integer"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "target": {
+          "const": "fusion",
+          "title": "Target",
+          "type": "string"
+        },
+        "type": {
+          "const": "process_crash",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "target",
+        "at_ms"
+      ],
+      "title": "CrashFault",
+      "type": "object"
+    },
+    "CycleSkippedData": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        },
+        "first_cycle_index": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "First Cycle Index",
+          "type": "integer"
+        },
+        "reason": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "first_cycle_index",
+        "count",
+        "reason"
+      ],
+      "title": "CycleSkippedData",
+      "type": "object"
+    },
+    "CycleSkippedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/CycleSkippedData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "CYCLE_SKIPPED",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "CycleSkippedEvent",
+      "type": "object"
+    },
+    "DelayFault": {
+      "additionalProperties": false,
+      "properties": {
+        "at_ms": {
+          "maximum": 59999,
+          "minimum": 0,
+          "title": "At Ms",
+          "type": "integer"
+        },
+        "delay_ms": {
+          "maximum": 30,
+          "minimum": 1,
+          "title": "Delay Ms",
+          "type": "integer"
+        },
+        "hold_ms": {
+          "maximum": 2000,
+          "minimum": 1,
+          "title": "Hold Ms",
+          "type": "integer"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "target": {
+          "const": "fusion",
+          "title": "Target",
+          "type": "string"
+        },
+        "type": {
+          "const": "ipc_delay",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "target",
+        "at_ms",
+        "delay_ms",
+        "hold_ms"
+      ],
+      "title": "DelayFault",
+      "type": "object"
+    },
+    "ErrorBody": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "pattern": "^[A-Z][A-Z0-9_]{0,31}$",
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "title": "Message",
+          "type": "string"
+        },
+        "retryable": {
+          "title": "Retryable",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "title": "ErrorBody",
+      "type": "object"
+    },
+    "ErrorResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/ErrorBody"
+        },
+        "ok": {
+          "const": false,
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "request_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run Id"
+        },
+        "type": {
+          "const": "ERROR",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "request_id",
+        "ok",
+        "error"
+      ],
+      "title": "ErrorResponse",
+      "type": "object"
+    },
+    "EventFrame": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Cursor",
+          "type": "integer"
+        },
+        "event": {
+          "discriminator": {
+            "mapping": {
+              "CLEANUP_RESULT": "#/$defs/CleanupResultEvent",
+              "CONTROL_CYCLE": "#/$defs/ControlCycleEvent",
+              "CYCLE_SKIPPED": "#/$defs/CycleSkippedEvent",
+              "FALLBACK_ENTER": "#/$defs/FallbackEnterEvent",
+              "FALLBACK_EXIT": "#/$defs/FallbackExitEvent",
+              "FAULT_APPLIED": "#/$defs/FaultAppliedEvent",
+              "FAULT_CLEARED": "#/$defs/FaultClearedEvent",
+              "FAULT_REQUESTED": "#/$defs/FaultRequestedEvent",
+              "HEALTH_CHANGED": "#/$defs/HealthChangedEvent",
+              "HEARTBEAT": "#/$defs/HeartbeatEvent",
+              "IPC_RESULT": "#/$defs/IpcResultEvent",
+              "PROCESS_EXITED": "#/$defs/ProcessExitedEvent",
+              "PROCESS_STARTED": "#/$defs/ProcessStartedEvent",
+              "RECOVERY_FAILED": "#/$defs/RecoveryFailedEvent",
+              "RECOVERY_STABLE": "#/$defs/RecoveryStableEvent",
+              "RECOVERY_STARTED": "#/$defs/RecoveryStartedEvent",
+              "RUN_END": "#/$defs/RunEndEvent",
+              "RUN_START": "#/$defs/RunStartEvent",
+              "SOURCE_SUMMARY": "#/$defs/SourceSummaryEvent",
+              "TELEMETRY_DROPPED": "#/$defs/TelemetryDroppedEvent"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/RunStartEvent"
+            },
+            {
+              "$ref": "#/$defs/RunEndEvent"
+            },
+            {
+              "$ref": "#/$defs/SourceSummaryEvent"
+            },
+            {
+              "$ref": "#/$defs/ProcessStartedEvent"
+            },
+            {
+              "$ref": "#/$defs/ProcessExitedEvent"
+            },
+            {
+              "$ref": "#/$defs/HeartbeatEvent"
+            },
+            {
+              "$ref": "#/$defs/HealthChangedEvent"
+            },
+            {
+              "$ref": "#/$defs/FaultRequestedEvent"
+            },
+            {
+              "$ref": "#/$defs/FaultAppliedEvent"
+            },
+            {
+              "$ref": "#/$defs/FaultClearedEvent"
+            },
+            {
+              "$ref": "#/$defs/IpcResultEvent"
+            },
+            {
+              "$ref": "#/$defs/ControlCycleEvent"
+            },
+            {
+              "$ref": "#/$defs/CycleSkippedEvent"
+            },
+            {
+              "$ref": "#/$defs/FallbackEnterEvent"
+            },
+            {
+              "$ref": "#/$defs/FallbackExitEvent"
+            },
+            {
+              "$ref": "#/$defs/RecoveryStartedEvent"
+            },
+            {
+              "$ref": "#/$defs/RecoveryStableEvent"
+            },
+            {
+              "$ref": "#/$defs/RecoveryFailedEvent"
+            },
+            {
+              "$ref": "#/$defs/TelemetryDroppedEvent"
+            },
+            {
+              "$ref": "#/$defs/CleanupResultEvent"
+            }
+          ],
+          "title": "Event"
+        },
+        "request_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "type": {
+          "const": "EVENT",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "request_id",
+        "run_id",
+        "cursor",
+        "event"
+      ],
+      "title": "EventFrame",
+      "type": "object"
+    },
+    "EventsEnd": {
+      "additionalProperties": false,
+      "properties": {
+        "has_more": {
+          "title": "Has More",
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Next Cursor",
+          "type": "integer"
+        },
+        "request_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "type": {
+          "const": "EVENTS_END",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "request_id",
+        "run_id",
+        "next_cursor",
+        "has_more"
+      ],
+      "title": "EventsEnd",
+      "type": "object"
+    },
+    "Experiment": {
+      "additionalProperties": false,
+      "properties": {
+        "assertions": {
+          "items": {
+            "$ref": "#/$defs/Assertion"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "title": "Assertions",
+          "type": "array"
+        },
+        "fault": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "ipc_delay": "#/$defs/DelayFault",
+                  "process_crash": "#/$defs/CrashFault"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/CrashFault"
+                },
+                {
+                  "$ref": "#/$defs/DelayFault"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fault"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "recovery": {
+          "$ref": "#/$defs/RecoverySpec"
+        },
+        "run": {
+          "$ref": "#/$defs/RunSpec"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seed": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Seed",
+          "type": "integer"
+        },
+        "workload": {
+          "const": "virtual_sdv",
+          "title": "Workload",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "name",
+        "workload",
+        "seed",
+        "run",
+        "fault",
+        "recovery",
+        "assertions"
+      ],
+      "title": "Experiment",
+      "type": "object"
+    },
+    "FallbackData": {
+      "additionalProperties": false,
+      "properties": {
+        "cycle_index": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Cycle Index",
+          "type": "integer"
+        },
+        "reason": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "title": "Reason",
+          "type": "string"
+        },
+        "service": {
+          "$ref": "#/$defs/Service"
+        }
+      },
+      "required": [
+        "reason",
+        "service",
+        "cycle_index"
+      ],
+      "title": "FallbackData",
+      "type": "object"
+    },
+    "FallbackEnterEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/FallbackData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "FALLBACK_ENTER",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "FallbackEnterEvent",
+      "type": "object"
+    },
+    "FallbackExitEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/FallbackData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "FALLBACK_EXIT",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "FallbackExitEvent",
+      "type": "object"
+    },
+    "FaultAppliedData": {
+      "additionalProperties": false,
+      "properties": {
+        "actual_time_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Actual Time Us",
+          "type": "integer"
+        },
+        "fault_id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Fault Id",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "title": "Reason",
+          "type": "string"
+        },
+        "target": {
+          "const": "fusion",
+          "title": "Target",
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/FaultType"
+        }
+      },
+      "required": [
+        "fault_id",
+        "type",
+        "target",
+        "reason",
+        "actual_time_us"
+      ],
+      "title": "FaultAppliedData",
+      "type": "object"
+    },
+    "FaultAppliedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/FaultAppliedData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "FAULT_APPLIED",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "FaultAppliedEvent",
+      "type": "object"
+    },
+    "FaultClearedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/FaultEventData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "FAULT_CLEARED",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "FaultClearedEvent",
+      "type": "object"
+    },
+    "FaultEventData": {
+      "additionalProperties": false,
+      "properties": {
+        "fault_id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Fault Id",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "title": "Reason",
+          "type": "string"
+        },
+        "target": {
+          "const": "fusion",
+          "title": "Target",
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/FaultType"
+        }
+      },
+      "required": [
+        "fault_id",
+        "type",
+        "target",
+        "reason"
+      ],
+      "title": "FaultEventData",
+      "type": "object"
+    },
+    "FaultRequestedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/FaultEventData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "FAULT_REQUESTED",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "FaultRequestedEvent",
+      "type": "object"
+    },
+    "FaultType": {
+      "enum": [
+        "process_crash",
+        "ipc_delay"
+      ],
+      "title": "FaultType",
+      "type": "string"
+    },
+    "GetEventsCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "payload": {
+          "$ref": "#/$defs/GetEventsPayload"
+        },
+        "request_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "type": {
+          "const": "GET_EVENTS",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "request_id",
+        "run_id",
+        "payload"
+      ],
+      "title": "GetEventsCommand",
+      "type": "object"
+    },
+    "GetEventsPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Cursor",
+          "type": "integer"
+        },
+        "limit": {
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cursor",
+        "limit"
+      ],
+      "title": "GetEventsPayload",
+      "type": "object"
+    },
+    "GetStatusCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "type": {
+          "const": "GET_STATUS",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "request_id",
+        "run_id"
+      ],
+      "title": "GetStatusCommand",
+      "type": "object"
+    },
+    "HealthChangedData": {
+      "additionalProperties": false,
+      "properties": {
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "reason": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "title": "Reason",
+          "type": "string"
+        },
+        "service": {
+          "$ref": "#/$defs/Service"
+        },
+        "state": {
+          "$ref": "#/$defs/ServiceState"
+        }
+      },
+      "required": [
+        "service",
+        "generation",
+        "state",
+        "reason"
+      ],
+      "title": "HealthChangedData",
+      "type": "object"
+    },
+    "HealthChangedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/HealthChangedData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "HEALTH_CHANGED",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "HealthChangedEvent",
+      "type": "object"
+    },
+    "HeartbeatData": {
+      "additionalProperties": false,
+      "properties": {
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "reason": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "title": "Reason",
+          "type": "string"
+        },
+        "service": {
+          "$ref": "#/$defs/Service"
+        },
+        "state": {
+          "$ref": "#/$defs/ServiceState"
+        }
+      },
+      "required": [
+        "service",
+        "generation",
+        "state",
+        "reason"
+      ],
+      "title": "HeartbeatData",
+      "type": "object"
+    },
+    "HeartbeatEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/HeartbeatData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "HEARTBEAT",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "HeartbeatEvent",
+      "type": "object"
+    },
+    "HelloAck": {
+      "additionalProperties": false,
+      "properties": {
+        "boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Boot Id",
+          "type": "string"
+        },
+        "capabilities": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Capabilities",
+          "type": "array"
+        },
+        "qnx_version": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "title": "Qnx Version",
+          "type": "string"
+        },
+        "request_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "session_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Session Id",
+          "type": "string"
+        },
+        "type": {
+          "const": "HELLO_ACK",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "request_id",
+        "boot_id",
+        "session_id",
+        "qnx_version",
+        "capabilities"
+      ],
+      "title": "HelloAck",
+      "type": "object"
+    },
+    "HelloCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "client_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Client Id",
+          "type": "string"
+        },
+        "request_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "token": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Token",
+          "type": "string"
+        },
+        "type": {
+          "const": "HELLO",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "request_id",
+        "token",
+        "client_id"
+      ],
+      "title": "HelloCommand",
+      "type": "object"
+    },
+    "IpcResultData": {
+      "additionalProperties": false,
+      "properties": {
+        "elapsed_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Elapsed Us",
+          "type": "integer"
+        },
+        "errno": {
+          "anyOf": [
+            {
+              "maximum": 9223372036854775807,
+              "minimum": -9223372036854775808,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Errno"
+        },
+        "peer": {
+          "$ref": "#/$defs/Service"
+        },
+        "request_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "result": {
+          "pattern": "^[A-Z][A-Z0-9_]{0,31}$",
+          "title": "Result",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "peer",
+        "elapsed_us",
+        "result"
+      ],
+      "title": "IpcResultData",
+      "type": "object"
+    },
+    "IpcResultEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/IpcResultData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "IPC_RESULT",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "IpcResultEvent",
+      "type": "object"
+    },
+    "Metric": {
+      "enum": [
+        "control.deadline_miss_rate",
+        "control.valid_output_rate",
+        "recovery.duration_ms",
+        "telemetry.required_dropped"
+      ],
+      "title": "Metric",
+      "type": "string"
+    },
+    "Mode": {
+      "enum": [
+        "protected",
+        "unprotected"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "Op": {
+      "enum": [
+        "==",
+        "<=",
+        ">=",
+        "<",
+        ">"
+      ],
+      "title": "Op",
+      "type": "string"
+    },
+    "OutputMode": {
+      "enum": [
+        "NORMAL",
+        "DEGRADED",
+        "UNAVAILABLE"
+      ],
+      "title": "OutputMode",
+      "type": "string"
+    },
+    "PingCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "type": {
+          "const": "PING",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "request_id"
+      ],
+      "title": "PingCommand",
+      "type": "object"
+    },
+    "PongResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "type": {
+          "const": "PONG",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "request_id"
+      ],
+      "title": "PongResponse",
+      "type": "object"
+    },
+    "ProcessExitedData": {
+      "additionalProperties": false,
+      "properties": {
+        "exit_status": {
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "title": "Exit Status",
+          "type": "integer"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "pid": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Pid",
+          "type": "integer"
+        },
+        "service": {
+          "$ref": "#/$defs/Service"
+        }
+      },
+      "required": [
+        "service",
+        "generation",
+        "pid",
+        "exit_status"
+      ],
+      "title": "ProcessExitedData",
+      "type": "object"
+    },
+    "ProcessExitedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/ProcessExitedData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "PROCESS_EXITED",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "ProcessExitedEvent",
+      "type": "object"
+    },
+    "ProcessStartedData": {
+      "additionalProperties": false,
+      "properties": {
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "pid": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Pid",
+          "type": "integer"
+        },
+        "service": {
+          "$ref": "#/$defs/Service"
+        }
+      },
+      "required": [
+        "service",
+        "generation",
+        "pid"
+      ],
+      "title": "ProcessStartedData",
+      "type": "object"
+    },
+    "ProcessStartedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/ProcessStartedData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "PROCESS_STARTED",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "ProcessStartedEvent",
+      "type": "object"
+    },
+    "RecoveryData": {
+      "additionalProperties": false,
+      "properties": {
+        "fault_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fault Id"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "reason": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "title": "Reason",
+          "type": "string"
+        },
+        "service": {
+          "$ref": "#/$defs/Service"
+        }
+      },
+      "required": [
+        "service",
+        "generation",
+        "reason"
+      ],
+      "title": "RecoveryData",
+      "type": "object"
+    },
+    "RecoveryFailedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/RecoveryData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "RECOVERY_FAILED",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "RecoveryFailedEvent",
+      "type": "object"
+    },
+    "RecoverySpec": {
+      "additionalProperties": false,
+      "properties": {
+        "backoff_ms": {
+          "const": 100,
+          "title": "Backoff Ms",
+          "type": "integer"
+        },
+        "max_restarts": {
+          "maximum": 3,
+          "minimum": 0,
+          "title": "Max Restarts",
+          "type": "integer"
+        },
+        "restart": {
+          "title": "Restart",
+          "type": "boolean"
+        },
+        "stable_cycles": {
+          "const": 3,
+          "title": "Stable Cycles",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "restart",
+        "max_restarts",
+        "backoff_ms",
+        "stable_cycles"
+      ],
+      "title": "RecoverySpec",
+      "type": "object"
+    },
+    "RecoveryStableEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/RecoveryData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "RECOVERY_STABLE",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "RecoveryStableEvent",
+      "type": "object"
+    },
+    "RecoveryStartedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/RecoveryData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "RECOVERY_STARTED",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "RecoveryStartedEvent",
+      "type": "object"
+    },
+    "RunEndData": {
+      "additionalProperties": false,
+      "properties": {
+        "cleanup_ok": {
+          "title": "Cleanup Ok",
+          "type": "boolean"
+        },
+        "end_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "End Us",
+          "type": "integer"
+        },
+        "expected_cycles": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Expected Cycles",
+          "type": "integer"
+        },
+        "source_summaries": {
+          "items": {
+            "$ref": "#/$defs/RunEndSummary"
+          },
+          "maxItems": 5,
+          "title": "Source Summaries",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "COMPLETED",
+            "ABORTED",
+            "ERROR"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "end_us",
+        "cleanup_ok",
+        "expected_cycles",
+        "source_summaries"
+      ],
+      "title": "RunEndData",
+      "type": "object"
+    },
+    "RunEndEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/RunEndData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "RUN_END",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "RunEndEvent",
+      "type": "object"
+    },
+    "RunEndSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "dropped": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Dropped",
+          "type": "integer"
+        },
+        "first_seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "First Seq",
+          "type": "integer"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "last_seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Last Seq",
+          "type": "integer"
+        },
+        "produced": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Produced",
+          "type": "integer"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        }
+      },
+      "required": [
+        "first_seq",
+        "last_seq",
+        "produced",
+        "dropped",
+        "generation",
+        "source_id"
+      ],
+      "title": "RunEndSummary",
+      "type": "object"
+    },
+    "RunSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "deadline_us": {
+          "const": 10000,
+          "title": "Deadline Us",
+          "type": "integer"
+        },
+        "duration_ms": {
+          "maximum": 60000,
+          "minimum": 1,
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "ipc_timeout_us": {
+          "enum": [
+            3000,
+            30000
+          ],
+          "title": "Ipc Timeout Us",
+          "type": "integer"
+        },
+        "max_sample_age_us": {
+          "const": 60000,
+          "title": "Max Sample Age Us",
+          "type": "integer"
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        },
+        "period_us": {
+          "const": 10000,
+          "title": "Period Us",
+          "type": "integer"
+        },
+        "warmup_ms": {
+          "maximum": 59999,
+          "minimum": 0,
+          "title": "Warmup Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "duration_ms",
+        "warmup_ms",
+        "period_us",
+        "deadline_us",
+        "mode",
+        "ipc_timeout_us",
+        "max_sample_age_us"
+      ],
+      "title": "RunSpec",
+      "type": "object"
+    },
+    "RunStartData": {
+      "additionalProperties": false,
+      "properties": {
+        "config_hash": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Config Hash",
+          "type": "string"
+        },
+        "duration_us": {
+          "maximum": 60000000,
+          "minimum": 1,
+          "title": "Duration Us",
+          "type": "integer"
+        },
+        "environment_id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Environment Id",
+          "type": "string"
+        },
+        "expected_sources": {
+          "items": {
+            "$ref": "#/$defs/SourceId"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Expected Sources",
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        },
+        "start_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Start Us",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "config_hash",
+        "mode",
+        "start_us",
+        "duration_us",
+        "expected_sources",
+        "environment_id"
+      ],
+      "title": "RunStartData",
+      "type": "object"
+    },
+    "RunStartEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/RunStartData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "RUN_START",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "RunStartEvent",
+      "type": "object"
+    },
+    "RunState": {
+      "enum": [
+        "QUEUED",
+        "CONNECTING",
+        "RUNNING",
+        "COLLECTING",
+        "VERIFYING",
+        "COMPLETED",
+        "ABORTED",
+        "ERROR"
+      ],
+      "title": "RunState",
+      "type": "string"
+    },
+    "Service": {
+      "enum": [
+        "sensor",
+        "fusion",
+        "control",
+        "supervisor"
+      ],
+      "title": "Service",
+      "type": "string"
+    },
+    "ServiceState": {
+      "enum": [
+        "STARTING",
+        "RUNNING",
+        "EXITED",
+        "RESTARTING",
+        "LATCHED_FAILED"
+      ],
+      "title": "ServiceState",
+      "type": "string"
+    },
+    "Severity": {
+      "enum": [
+        "INFO",
+        "WARN",
+        "ERROR"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "SourceId": {
+      "enum": [
+        "sensor",
+        "fusion",
+        "control",
+        "supervisor",
+        "gateway"
+      ],
+      "title": "SourceId",
+      "type": "string"
+    },
+    "SourceSummaryData": {
+      "additionalProperties": false,
+      "properties": {
+        "dropped": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Dropped",
+          "type": "integer"
+        },
+        "first_seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "First Seq",
+          "type": "integer"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "last_seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Last Seq",
+          "type": "integer"
+        },
+        "produced": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Produced",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "first_seq",
+        "last_seq",
+        "produced",
+        "dropped",
+        "generation"
+      ],
+      "title": "SourceSummaryData",
+      "type": "object"
+    },
+    "SourceSummaryEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/SourceSummaryData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "SOURCE_SUMMARY",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "SourceSummaryEvent",
+      "type": "object"
+    },
+    "StartRunCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "payload": {
+          "$ref": "#/$defs/StartRunPayload"
+        },
+        "request_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "type": {
+          "const": "START_RUN",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "request_id",
+        "run_id",
+        "payload"
+      ],
+      "title": "StartRunCommand",
+      "type": "object"
+    },
+    "StartRunPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "$ref": "#/$defs/Experiment"
+        },
+        "config_hash": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Config Hash",
+          "type": "string"
+        }
+      },
+      "required": [
+        "config",
+        "config_hash"
+      ],
+      "title": "StartRunPayload",
+      "type": "object"
+    },
+    "StopRunCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "type": {
+          "const": "STOP_RUN",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "request_id",
+        "run_id"
+      ],
+      "title": "StopRunCommand",
+      "type": "object"
+    },
+    "TelemetryDroppedData": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        },
+        "reason": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "title": "Reason",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceId"
+        }
+      },
+      "required": [
+        "source",
+        "count",
+        "reason"
+      ],
+      "title": "TelemetryDroppedData",
+      "type": "object"
+    },
+    "TelemetryDroppedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/TelemetryDroppedData"
+        },
+        "event_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-z][a-z0-9_-]{0,63}/[1-9][0-9]*/[1-9][0-9]*$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "generation": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Generation",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "TELEMETRY_DROPPED",
+          "title": "Kind",
+          "type": "string"
+        },
+        "mono_us": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Mono Us",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "source_id": {
+          "$ref": "#/$defs/SourceId"
+        },
+        "target_boot_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Target Boot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "target_boot_id",
+        "source_id",
+        "generation",
+        "seq",
+        "mono_us",
+        "kind",
+        "severity",
+        "data"
+      ],
+      "title": "TelemetryDroppedEvent",
+      "type": "object"
+    }
+  },
+  "$id": "https://resiliencelab.local/schemas/protocol.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "discriminator": {
+    "mapping": {
+      "ACK": "#/$defs/AckResponse",
+      "ERROR": "#/$defs/ErrorResponse",
+      "EVENT": "#/$defs/EventFrame",
+      "EVENTS_END": "#/$defs/EventsEnd",
+      "GET_EVENTS": "#/$defs/GetEventsCommand",
+      "GET_STATUS": "#/$defs/GetStatusCommand",
+      "HELLO": "#/$defs/HelloCommand",
+      "HELLO_ACK": "#/$defs/HelloAck",
+      "PING": "#/$defs/PingCommand",
+      "PONG": "#/$defs/PongResponse",
+      "START_RUN": "#/$defs/StartRunCommand",
+      "STOP_RUN": "#/$defs/StopRunCommand"
+    },
+    "propertyName": "type"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/HelloCommand"
+    },
+    {
+      "$ref": "#/$defs/PingCommand"
+    },
+    {
+      "$ref": "#/$defs/StartRunCommand"
+    },
+    {
+      "$ref": "#/$defs/GetStatusCommand"
+    },
+    {
+      "$ref": "#/$defs/StopRunCommand"
+    },
+    {
+      "$ref": "#/$defs/GetEventsCommand"
+    },
+    {
+      "$ref": "#/$defs/HelloAck"
+    },
+    {
+      "$ref": "#/$defs/AckResponse"
+    },
+    {
+      "$ref": "#/$defs/PongResponse"
+    },
+    {
+      "$ref": "#/$defs/ErrorResponse"
+    },
+    {
+      "$ref": "#/$defs/EventFrame"
+    },
+    {
+      "$ref": "#/$defs/EventsEnd"
+    }
+  ],
+  "title": "ResilienceLab protocol v1"
+}

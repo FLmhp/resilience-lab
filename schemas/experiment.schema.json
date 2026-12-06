@@ -1,0 +1,302 @@
+{
+  "$defs": {
+    "Assertion": {
+      "additionalProperties": false,
+      "properties": {
+        "metric": {
+          "$ref": "#/$defs/Metric"
+        },
+        "op": {
+          "$ref": "#/$defs/Op"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "metric",
+        "op",
+        "value"
+      ],
+      "title": "Assertion",
+      "type": "object"
+    },
+    "CrashFault": {
+      "additionalProperties": false,
+      "properties": {
+        "at_ms": {
+          "maximum": 59999,
+          "minimum": 0,
+          "title": "At Ms",
+          "type": "integer"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "target": {
+          "const": "fusion",
+          "title": "Target",
+          "type": "string"
+        },
+        "type": {
+          "const": "process_crash",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "target",
+        "at_ms"
+      ],
+      "title": "CrashFault",
+      "type": "object"
+    },
+    "DelayFault": {
+      "additionalProperties": false,
+      "properties": {
+        "at_ms": {
+          "maximum": 59999,
+          "minimum": 0,
+          "title": "At Ms",
+          "type": "integer"
+        },
+        "delay_ms": {
+          "maximum": 30,
+          "minimum": 1,
+          "title": "Delay Ms",
+          "type": "integer"
+        },
+        "hold_ms": {
+          "maximum": 2000,
+          "minimum": 1,
+          "title": "Hold Ms",
+          "type": "integer"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "target": {
+          "const": "fusion",
+          "title": "Target",
+          "type": "string"
+        },
+        "type": {
+          "const": "ipc_delay",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "target",
+        "at_ms",
+        "delay_ms",
+        "hold_ms"
+      ],
+      "title": "DelayFault",
+      "type": "object"
+    },
+    "Metric": {
+      "enum": [
+        "control.deadline_miss_rate",
+        "control.valid_output_rate",
+        "recovery.duration_ms",
+        "telemetry.required_dropped"
+      ],
+      "title": "Metric",
+      "type": "string"
+    },
+    "Mode": {
+      "enum": [
+        "protected",
+        "unprotected"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "Op": {
+      "enum": [
+        "==",
+        "<=",
+        ">=",
+        "<",
+        ">"
+      ],
+      "title": "Op",
+      "type": "string"
+    },
+    "RecoverySpec": {
+      "additionalProperties": false,
+      "properties": {
+        "backoff_ms": {
+          "const": 100,
+          "title": "Backoff Ms",
+          "type": "integer"
+        },
+        "max_restarts": {
+          "maximum": 3,
+          "minimum": 0,
+          "title": "Max Restarts",
+          "type": "integer"
+        },
+        "restart": {
+          "title": "Restart",
+          "type": "boolean"
+        },
+        "stable_cycles": {
+          "const": 3,
+          "title": "Stable Cycles",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "restart",
+        "max_restarts",
+        "backoff_ms",
+        "stable_cycles"
+      ],
+      "title": "RecoverySpec",
+      "type": "object"
+    },
+    "RunSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "deadline_us": {
+          "const": 10000,
+          "title": "Deadline Us",
+          "type": "integer"
+        },
+        "duration_ms": {
+          "maximum": 60000,
+          "minimum": 1,
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "ipc_timeout_us": {
+          "enum": [
+            3000,
+            30000
+          ],
+          "title": "Ipc Timeout Us",
+          "type": "integer"
+        },
+        "max_sample_age_us": {
+          "const": 60000,
+          "title": "Max Sample Age Us",
+          "type": "integer"
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        },
+        "period_us": {
+          "const": 10000,
+          "title": "Period Us",
+          "type": "integer"
+        },
+        "warmup_ms": {
+          "maximum": 59999,
+          "minimum": 0,
+          "title": "Warmup Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "duration_ms",
+        "warmup_ms",
+        "period_us",
+        "deadline_us",
+        "mode",
+        "ipc_timeout_us",
+        "max_sample_age_us"
+      ],
+      "title": "RunSpec",
+      "type": "object"
+    }
+  },
+  "$id": "https://resiliencelab.local/schemas/experiment.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "assertions": {
+      "items": {
+        "$ref": "#/$defs/Assertion"
+      },
+      "maxItems": 4,
+      "minItems": 1,
+      "title": "Assertions",
+      "type": "array"
+    },
+    "fault": {
+      "anyOf": [
+        {
+          "discriminator": {
+            "mapping": {
+              "ipc_delay": "#/$defs/DelayFault",
+              "process_crash": "#/$defs/CrashFault"
+            },
+            "propertyName": "type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/CrashFault"
+            },
+            {
+              "$ref": "#/$defs/DelayFault"
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Fault"
+    },
+    "name": {
+      "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+      "title": "Name",
+      "type": "string"
+    },
+    "recovery": {
+      "$ref": "#/$defs/RecoverySpec"
+    },
+    "run": {
+      "$ref": "#/$defs/RunSpec"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "seed": {
+      "maximum": 4294967295,
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
+    },
+    "workload": {
+      "const": "virtual_sdv",
+      "title": "Workload",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "name",
+    "workload",
+    "seed",
+    "run",
+    "fault",
+    "recovery",
+    "assertions"
+  ],
+  "title": "ResilienceLab experiment v1",
+  "type": "object"
+}

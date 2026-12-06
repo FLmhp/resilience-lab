@@ -1,0 +1,214 @@
+# Public file list
+
+This page records what ships in the public repository and what stays local, and
+why. It is also the allowlist audited by `scripts/rl.ps1 release-check`.
+
+The public set is machine-derived, never hand-maintained: it is exactly
+`git ls-files --cached --others --exclude-standard` on the release snapshot.
+The list below was generated on 2026-12-06 (142 files). A file that is not in
+this list must not be published.
+
+## What ships
+
+| Area | Files | Why it is public |
+| --- | --- | --- |
+| Root docs and metadata | `README.md`, `AGENTS.md`, `.env.example`, `.gitignore`, `.gitattributes` | Build/run instructions, agent rules, configuration template and ignore policy. No values. |
+| Status and setup | `docs/STATUS.md`, `docs/environment.md`, `docs/quickstart.md`, `docs/T10_PERFORMANCE_PARAMETERS.md`, `docs/openapi.json` | Honest gate status, environment facts, repeatable commands, frozen measurement plan and the generated API contract. |
+| Release docs | `docs/PUBLIC_FILE_LIST.md`, `docs/TUTORIAL.md`, `docs/DEMO_SCRIPT.md`, `docs/SUBMISSION_CHECKLIST.md` | Publication boundary, tutorial, demo storyboard and human submission checklist. |
+| Competition guide | `docs/QNX_HACKATHON_2026_GUIDE.md` | Compliance reference used for the checklist. |
+| Contracts | `schemas/*.schema.json`, `experiments/*.yaml`, `tests/fixtures/contract/v1.ndjson` | Frozen v1 interface, experiment configs and the shared 73-case fixture. |
+| Host | `host/pyproject.toml`, `host/requirements.lock`, `host/resiliencelab/*`, `host/tests/*` | Verifier, metrics, reports, orchestrator, REST/SSE API and host-only tests. |
+| Runner | `scripts/*.py`, `scripts/rl.ps1`, `scripts/qnx-env.cmd`, `scripts/target/capabilities.sh`, `scripts/tests/*` | Allowlisted build/deploy/integration/matrix/release commands and their evidence tests. |
+| QNX native | `target/**` | Workloads, supervisor, gateway, contracts validator, probes, Makefiles and the vendored nlohmann/json header with its MIT licence. |
+| Dashboard | `ui/**` | Vite/React/TypeScript source, lockfile, tests and the clearly labelled HOST_ONLY mock. |
+
+## What stays local and why
+
+| Path or pattern | Reason |
+| --- | --- |
+| `docs/RESILIENCELAB_AGENT_PLAN_WINDOWS.md` | Local implementation plan: strategy, internal sequencing and operator notes. Gitignored; not a public design document. |
+| `docs/RESILIENCELAB_ENV_SETUP_PROMPT.md` | Local setup prompt with machine-specific workflow. Gitignored. |
+| `.env.local` | Local SDK, VM and account configuration. Never commit values. |
+| `artifacts/` | Raw run logs, event streams, receipts, matrix bundles and screenshots. Contains guest identity, PIDs and local paths; only a reviewed, curated evidence bundle may be published separately. The formal `MANIFEST.sha256` stays with that bundle. |
+| `.venv/`, `build/`, `ui/node_modules/`, `ui/dist/`, `ui/coverage/` | Installed or generated outputs; not source. |
+| `qnx800/`, `qnx-vms/`, `*.vmx`, `*.vmdk`, `*.vmem`, `*.vmsn`, `*.nvram` | QNX SDK and VM images. Not redistributable; obtain them under their own licences. |
+| `*.pem`, `*.key`, `id_rsa`, `id_ecdsa`, `id_ed25519`, `resiliencelab_qnx_ed25519` | Private keys and host-identity material. |
+| `*.sensitive.log` | Logs that may contain account, path or token material. |
+| `_tmp_*` | One-off local helper scripts. Not part of the release. |
+| `__pycache__/`, `host/.pytest_cache/` | Python caches. |
+
+The local plan and prompt are also absent from the public tree by intent: the
+public story must be reproducible from code, docs and the tutorial, not from an
+internal plan.
+
+## Sanitisation record
+
+The public tree was scanned for the Windows profile name, `C:\Users` and other
+user-home paths, non-loopback IPv4 literals, the default guest account name,
+SSH key filenames, `known_hosts`, private-key blocks, cloud/API token shapes and
+password assignments. Results and edits:
+
+- `.env.example` no longer names a candidate guest account; it says to use the
+  non-root account confirmed in the VM console. `QNX_SSH_USER` is empty.
+- The only IPv4 literals in public files are `127.0.0.1` (loopback for the host
+  API, gateway tunnel, UI dev server and tests). No guest, VMnet or LAN address
+  is published.
+- The only absolute Windows paths are standard product locations used by
+  host discovery (`C:\Program Files\VMware\Workstation\...`) and a deliberate
+  invalid-path test (`C:/Windows/win.ini`). Neither contains a username or a
+  user profile path.
+- No private keys, host keys, tokens or passwords are present. Host tests use
+  obviously synthetic token strings and are labelled as tests.
+- No `LICENSE` file was added: licensing is a decision for the repository owner.
+  `README.md` states "licence pending" and grants nothing.
+- `.gitignore` adds `_tmp_*` so one-off local scripts cannot slip into the
+  public set.
+
+Frozen contract semantics, schemas, experiment configs, fixtures and recorded
+evidence were not modified.
+
+## Complete public file list
+
+```text
+.env.example
+.gitattributes
+.gitignore
+AGENTS.md
+README.md
+docs/DEMO_SCRIPT.md
+docs/QNX_HACKATHON_2026_GUIDE.md
+docs/STATUS.md
+docs/SUBMISSION_CHECKLIST.md
+docs/T10_PERFORMANCE_PARAMETERS.md
+docs/TUTORIAL.md
+docs/environment.md
+docs/openapi.json
+docs/quickstart.md
+experiments/baseline.yaml
+experiments/fusion-crash.yaml
+experiments/fusion-delay.yaml
+experiments/fusion-restart-exhaust.yaml
+host/pyproject.toml
+host/requirements.lock
+host/resiliencelab/__init__.py
+host/resiliencelab/__main__.py
+host/resiliencelab/api.py
+host/resiliencelab/cli.py
+host/resiliencelab/contracts.py
+host/resiliencelab/evidence.py
+host/resiliencelab/gateway.py
+host/resiliencelab/live.py
+host/resiliencelab/metrics.py
+host/resiliencelab/orchestrator.py
+host/resiliencelab/report.py
+host/resiliencelab/store.py
+host/tests/golden/README.md
+host/tests/golden/crash-pair-protected.json
+host/tests/golden/crash-pair-unprotected.json
+host/tests/golden/deadline-boundary.json
+host/tests/golden/duplicate-conflict.json
+host/tests/golden/duplicate-events.json
+host/tests/golden/empty-sample.json
+host/tests/golden/missing-cycle.json
+host/tests/golden/skipped-cycles.json
+host/tests/golden/unrecovered-crash.json
+host/tests/golden/window-drain.json
+host/tests/t04_fixtures.py
+host/tests/t08_fixtures.py
+host/tests/test_api.py
+host/tests/test_cli.py
+host/tests/test_contracts.py
+host/tests/test_evidence.py
+host/tests/test_gateway.py
+host/tests/test_metrics.py
+host/tests/test_orchestrator.py
+host/tests/test_report.py
+schemas/event.schema.json
+schemas/experiment.schema.json
+schemas/protocol.schema.json
+schemas/report.schema.json
+scripts/qnx-env.cmd
+scripts/rl.ps1
+scripts/rl.py
+scripts/rl_build.py
+scripts/rl_config.py
+scripts/rl_evidence.py
+scripts/rl_host.py
+scripts/rl_matrix.py
+scripts/rl_release.py
+scripts/rl_sdk.py
+scripts/rl_target.py
+scripts/target/capabilities.sh
+scripts/tests/test_t02_evidence.py
+scripts/tests/test_t03_evidence.py
+target/Makefile
+target/common/baseline.hpp
+target/common/contracts.cpp
+target/common/contracts.hpp
+target/common/ipc.hpp
+target/common/telemetry.hpp
+target/common/timing.hpp
+target/contracts/main.cpp
+target/gateway/main.cpp
+target/probes/cpp17_probe.cpp
+target/probes/hello_qnx.c
+target/probes/ipc_probe.c
+target/probes/priority_probe.c
+target/probes/timing_probe.c
+target/sdv.mk
+target/supervisor/main.cpp
+target/vendor/nlohmann/LICENSE.MIT
+target/vendor/nlohmann/json.hpp
+target/workloads/control.cpp
+target/workloads/fallback.hpp
+target/workloads/fusion.cpp
+target/workloads/sensor.cpp
+target/workloads/workload_common.hpp
+tests/fixtures/contract/v1.ndjson
+ui/README.md
+ui/index.html
+ui/package-lock.json
+ui/package.json
+ui/src/App.tsx
+ui/src/api/client.ts
+ui/src/api/errors.test.ts
+ui/src/api/errors.ts
+ui/src/api/types.ts
+ui/src/components/Badges.test.tsx
+ui/src/components/Badges.tsx
+ui/src/components/ConfigView.tsx
+ui/src/components/EventTable.tsx
+ui/src/components/Icon.tsx
+ui/src/components/Layout.tsx
+ui/src/components/Notices.tsx
+ui/src/components/Timeline.tsx
+ui/src/data/presets.ts
+ui/src/events/timeline.test.ts
+ui/src/events/timeline.ts
+ui/src/format.ts
+ui/src/hooks/useHashRoute.ts
+ui/src/hooks/useHealth.ts
+ui/src/hooks/useRunStream.ts
+ui/src/hooks/useScenarios.ts
+ui/src/main.tsx
+ui/src/router.ts
+ui/src/state/events.ts
+ui/src/styles.css
+ui/src/test/fixtures.ts
+ui/src/test/setup.ts
+ui/src/test/support.ts
+ui/src/views/BuilderView.test.tsx
+ui/src/views/BuilderView.tsx
+ui/src/views/CompareView.test.tsx
+ui/src/views/CompareView.tsx
+ui/src/views/ReportView.test.tsx
+ui/src/views/ReportView.tsx
+ui/src/views/RunView.test.tsx
+ui/src/views/RunView.tsx
+ui/src/views/RunsView.test.tsx
+ui/src/views/RunsView.tsx
+ui/src/vite-env.d.ts
+ui/test-support/mock-host.mjs
+ui/tsconfig.json
+ui/vite.config.ts
+```

@@ -1,0 +1,57 @@
+{
+  "case": "crash-pair-unprotected",
+  "description": "The same crash without protection. Ten of twenty window cycles are UNAVAILABLE and invalid, so valid_output_rate = 10/20 = 0.5 and recovery.duration_ms is null. Compared with crash-pair-protected: valid-output delta -0.5 (protected better), recovery present vs null (protected better), deadline and drops equal.",
+  "derive_from": "crash-pair-protected",
+  "mode": "unprotected",
+  "run_id": "bbbb1111-1111-4111-8111-111111111111",
+  "boot_id": "bbbb2222-2222-4222-8222-222222222222",
+  "start_us": 1000000,
+  "events": {
+    "cycles": [
+      {"index": 0, "release_offset_us": 0, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 1, "release_offset_us": 10000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 2, "release_offset_us": 20000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 3, "release_offset_us": 30000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 4, "release_offset_us": 40000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 5, "release_offset_us": 50000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 6, "release_offset_us": 60000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 7, "release_offset_us": 70000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 8, "release_offset_us": 80000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 9, "release_offset_us": 90000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 10, "release_offset_us": 100000, "start_offset_us": 500, "finish_offset_us": 3000, "mode": "UNAVAILABLE", "valid": false},
+      {"index": 11, "release_offset_us": 110000, "start_offset_us": 500, "finish_offset_us": 3000, "mode": "UNAVAILABLE", "valid": false},
+      {"index": 12, "release_offset_us": 120000, "start_offset_us": 500, "finish_offset_us": 3000, "mode": "UNAVAILABLE", "valid": false},
+      {"index": 13, "release_offset_us": 130000, "start_offset_us": 500, "finish_offset_us": 3000, "mode": "UNAVAILABLE", "valid": false},
+      {"index": 14, "release_offset_us": 140000, "start_offset_us": 500, "finish_offset_us": 3000, "mode": "UNAVAILABLE", "valid": false},
+      {"index": 15, "release_offset_us": 150000, "start_offset_us": 500, "finish_offset_us": 3000, "mode": "UNAVAILABLE", "valid": false},
+      {"index": 16, "release_offset_us": 160000, "start_offset_us": 500, "finish_offset_us": 3000, "mode": "UNAVAILABLE", "valid": false},
+      {"index": 17, "release_offset_us": 170000, "start_offset_us": 500, "finish_offset_us": 3000, "mode": "UNAVAILABLE", "valid": false},
+      {"index": 18, "release_offset_us": 180000, "start_offset_us": 500, "finish_offset_us": 3000, "mode": "UNAVAILABLE", "valid": false},
+      {"index": 19, "release_offset_us": 190000, "start_offset_us": 500, "finish_offset_us": 3000, "mode": "UNAVAILABLE", "valid": false}
+    ],
+    "skips": [],
+    "fault_applied_offset_us": 100000,
+    "process_exited_offset_us": 110000,
+    "end_offset_us": 200000
+  },
+  "expected": {
+    "expected_cycles": 20,
+    "completed_cycles": 20,
+    "skipped_cycles": 0,
+    "missing_cycles": 0,
+    "deadline_miss_rate": "0",
+    "valid_output_rate": "0.5",
+    "fallback_rate": "0",
+    "recovery_duration_ms": null,
+    "required_dropped": 0,
+    "latency": {"p50_us": 2000, "p95_us": 3000, "p99_us": 3000, "max_us": 3000, "sample_count": 20, "skipped_count": 0},
+    "detection_time_us": 10000,
+    "verdict": "PASS",
+    "assertion_statuses": {
+      "control.deadline_miss_rate": "PASS",
+      "control.valid_output_rate": "FAIL",
+      "telemetry.required_dropped": "PASS"
+    },
+    "invalid_reason_prefixes": []
+  }
+}

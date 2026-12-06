@@ -1,0 +1,73 @@
+{
+  "case": "crash-pair-protected",
+  "description": "Protected crash at +100 ms: one DEGRADED cycle, fallback, restart and RECOVERY_STABLE at +160 ms. recovery.duration_ms = (160000-100000)/1000 = 60 ms, detection = 110000-100000 = 10000 us, fallback time = 101000-100000 = 1000 us.",
+  "run_id": "aaaa1111-1111-4111-8111-111111111111",
+  "boot_id": "aaaa2222-2222-4222-8222-222222222222",
+  "start_us": 1000000,
+  "experiment": {
+    "name": "golden-crash-pair",
+    "duration_ms": 200,
+    "warmup_ms": 0,
+    "mode": "protected",
+    "fault": {"id": "crash-1", "type": "process_crash", "target": "fusion", "at_ms": 100},
+    "recovery": {"restart": true, "max_restarts": 3, "backoff_ms": 100, "stable_cycles": 3},
+    "assertions": [
+      {"metric": "control.deadline_miss_rate", "op": "<=", "value": 0.01},
+      {"metric": "control.valid_output_rate", "op": ">=", "value": 0.99},
+      {"metric": "recovery.duration_ms", "op": "<=", "value": 500},
+      {"metric": "telemetry.required_dropped", "op": "==", "value": 0}
+    ]
+  },
+  "events": {
+    "cycles": [
+      {"index": 0, "release_offset_us": 0, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 1, "release_offset_us": 10000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 2, "release_offset_us": 20000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 3, "release_offset_us": 30000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 4, "release_offset_us": 40000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 5, "release_offset_us": 50000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 6, "release_offset_us": 60000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 7, "release_offset_us": 70000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 8, "release_offset_us": 80000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 9, "release_offset_us": 90000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 10, "release_offset_us": 100000, "start_offset_us": 500, "finish_offset_us": 3000, "mode": "DEGRADED", "valid": true},
+      {"index": 11, "release_offset_us": 110000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 12, "release_offset_us": 120000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 13, "release_offset_us": 130000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 14, "release_offset_us": 140000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 15, "release_offset_us": 150000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 16, "release_offset_us": 160000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 17, "release_offset_us": 170000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 18, "release_offset_us": 180000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 19, "release_offset_us": 190000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true}
+    ],
+    "skips": [],
+    "fault_applied_offset_us": 100000,
+    "fallback_enter_offset_us": 101000,
+    "process_exited_offset_us": 110000,
+    "recovery_stable_offset_us": 160000,
+    "end_offset_us": 200000
+  },
+  "expected": {
+    "expected_cycles": 20,
+    "completed_cycles": 20,
+    "skipped_cycles": 0,
+    "missing_cycles": 0,
+    "deadline_miss_rate": "0",
+    "valid_output_rate": "1",
+    "fallback_rate": "0.05",
+    "recovery_duration_ms": "60",
+    "required_dropped": 0,
+    "latency": {"p50_us": 2000, "p95_us": 2000, "p99_us": 3000, "max_us": 3000, "sample_count": 20, "skipped_count": 0},
+    "detection_time_us": 10000,
+    "fallback_time_us": 1000,
+    "verdict": "PASS",
+    "assertion_statuses": {
+      "control.deadline_miss_rate": "PASS",
+      "control.valid_output_rate": "PASS",
+      "recovery.duration_ms": "PASS",
+      "telemetry.required_dropped": "PASS"
+    },
+    "invalid_reason_prefixes": []
+  }
+}

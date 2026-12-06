@@ -1,0 +1,52 @@
+{
+  "case": "duplicate-conflict",
+  "description": "Cycle 4 appears twice with different finish times. An ambiguous duplicate makes the run INVALID; the first record is counted once.",
+  "run_id": "77777777-7777-4777-8777-777777777777",
+  "boot_id": "99999999-9999-4999-8999-999999999999",
+  "start_us": 1000000,
+  "experiment": {
+    "name": "golden-conflict",
+    "duration_ms": 80,
+    "warmup_ms": 0,
+    "mode": "protected",
+    "fault": null,
+    "assertions": [
+      {"metric": "control.deadline_miss_rate", "op": "<=", "value": 0.01},
+      {"metric": "control.valid_output_rate", "op": ">=", "value": 0.99},
+      {"metric": "telemetry.required_dropped", "op": "==", "value": 0}
+    ]
+  },
+  "events": {
+    "cycles": [
+      {"index": 0, "release_offset_us": 0, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 1, "release_offset_us": 10000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 2, "release_offset_us": 20000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 3, "release_offset_us": 30000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 4, "release_offset_us": 40000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true, "conflict_finish_offset_us": 9000},
+      {"index": 5, "release_offset_us": 50000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 6, "release_offset_us": 60000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 7, "release_offset_us": 70000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true}
+    ],
+    "skips": [],
+    "end_offset_us": 80000
+  },
+  "expected": {
+    "expected_cycles": 8,
+    "completed_cycles": 8,
+    "skipped_cycles": 0,
+    "missing_cycles": 0,
+    "deadline_miss_rate": "0",
+    "valid_output_rate": "1",
+    "fallback_rate": "0",
+    "recovery_duration_ms": null,
+    "required_dropped": 0,
+    "latency": {"p50_us": 2000, "p95_us": 2000, "p99_us": 2000, "max_us": 2000, "sample_count": 8, "skipped_count": 0},
+    "verdict": "INVALID",
+    "assertion_statuses": {
+      "control.deadline_miss_rate": "PASS",
+      "control.valid_output_rate": "PASS",
+      "telemetry.required_dropped": "PASS"
+    },
+    "invalid_reason_prefixes": ["DUPLICATE_CYCLE"]
+  }
+}

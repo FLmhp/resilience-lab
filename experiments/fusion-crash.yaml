@@ -1,0 +1,35 @@
+schema_version: 1
+name: fusion-crash
+workload: virtual_sdv
+seed: 42
+run:
+  duration_ms: 12000
+  warmup_ms: 2000
+  period_us: 10000
+  deadline_us: 10000
+  mode: protected
+  ipc_timeout_us: 3000
+  max_sample_age_us: 60000
+fault:
+  id: crash-1
+  type: process_crash
+  target: fusion
+  at_ms: 4000
+recovery:
+  restart: true
+  max_restarts: 3
+  backoff_ms: 100
+  stable_cycles: 3
+assertions:
+  - metric: control.deadline_miss_rate
+    op: "<="
+    value: 0.01
+  - metric: control.valid_output_rate
+    op: ">="
+    value: 0.99
+  - metric: recovery.duration_ms
+    op: "<="
+    value: 500
+  - metric: telemetry.required_dropped
+    op: "=="
+    value: 0

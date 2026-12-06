@@ -1,0 +1,52 @@
+{
+  "case": "window-drain",
+  "description": "Warmup is 25 ms, so only releases 3..7 (offsets 30000..70000 us) are in [start+25ms, start+80ms). Cycle 7 finishes 15 ms after its release, i.e. after the window end, but it was released inside the window and must be counted after bounded drain. The huge warmup responses must be excluded.",
+  "run_id": "88888888-8888-4888-8888-888888888888",
+  "boot_id": "12121212-1212-4212-8212-121212121212",
+  "start_us": 1000000,
+  "experiment": {
+    "name": "golden-drain",
+    "duration_ms": 80,
+    "warmup_ms": 25,
+    "mode": "protected",
+    "fault": null,
+    "assertions": [
+      {"metric": "control.deadline_miss_rate", "op": "<=", "value": 0.2},
+      {"metric": "control.valid_output_rate", "op": ">=", "value": 0.99},
+      {"metric": "telemetry.required_dropped", "op": "==", "value": 0}
+    ]
+  },
+  "events": {
+    "cycles": [
+      {"index": 0, "release_offset_us": 0, "start_offset_us": 500, "finish_offset_us": 99999, "mode": "NORMAL", "valid": true},
+      {"index": 1, "release_offset_us": 10000, "start_offset_us": 500, "finish_offset_us": 50000, "mode": "NORMAL", "valid": true},
+      {"index": 2, "release_offset_us": 20000, "start_offset_us": 500, "finish_offset_us": 40000, "mode": "NORMAL", "valid": true},
+      {"index": 3, "release_offset_us": 30000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 4, "release_offset_us": 40000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 5, "release_offset_us": 50000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 6, "release_offset_us": 60000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 7, "release_offset_us": 70000, "start_offset_us": 500, "finish_offset_us": 15000, "mode": "NORMAL", "valid": true}
+    ],
+    "skips": [],
+    "end_offset_us": 100000
+  },
+  "expected": {
+    "expected_cycles": 5,
+    "completed_cycles": 5,
+    "skipped_cycles": 0,
+    "missing_cycles": 0,
+    "deadline_miss_rate": "0.2",
+    "valid_output_rate": "1",
+    "fallback_rate": "0",
+    "recovery_duration_ms": null,
+    "required_dropped": 0,
+    "latency": {"p50_us": 2000, "p95_us": 15000, "p99_us": 15000, "max_us": 15000, "sample_count": 5, "skipped_count": 0},
+    "verdict": "PASS",
+    "assertion_statuses": {
+      "control.deadline_miss_rate": "PASS",
+      "control.valid_output_rate": "PASS",
+      "telemetry.required_dropped": "PASS"
+    },
+    "invalid_reason_prefixes": []
+  }
+}

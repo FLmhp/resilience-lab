@@ -1,0 +1,43 @@
+{
+  "case": "empty-sample",
+  "description": "A 5 ms run with a 10 ms period has zero expected cycles. Rates and all percentiles are null (never 0); assertions on them are INVALID.",
+  "run_id": "55555555-5555-4555-8555-555555555555",
+  "boot_id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+  "start_us": 1000000,
+  "experiment": {
+    "name": "golden-empty",
+    "duration_ms": 5,
+    "warmup_ms": 0,
+    "mode": "protected",
+    "fault": null,
+    "assertions": [
+      {"metric": "control.deadline_miss_rate", "op": "<=", "value": 0.01},
+      {"metric": "control.valid_output_rate", "op": ">=", "value": 0.99},
+      {"metric": "telemetry.required_dropped", "op": "==", "value": 0}
+    ]
+  },
+  "events": {
+    "cycles": [],
+    "skips": [],
+    "end_offset_us": 6000
+  },
+  "expected": {
+    "expected_cycles": 0,
+    "completed_cycles": 0,
+    "skipped_cycles": 0,
+    "missing_cycles": 0,
+    "deadline_miss_rate": null,
+    "valid_output_rate": null,
+    "fallback_rate": null,
+    "recovery_duration_ms": null,
+    "required_dropped": 0,
+    "latency": {"p50_us": null, "p95_us": null, "p99_us": null, "max_us": null, "sample_count": 0, "skipped_count": 0},
+    "verdict": "INVALID",
+    "assertion_statuses": {
+      "control.deadline_miss_rate": "INVALID",
+      "control.valid_output_rate": "INVALID",
+      "telemetry.required_dropped": "PASS"
+    },
+    "invalid_reason_prefixes": []
+  }
+}

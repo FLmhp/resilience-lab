@@ -1,0 +1,51 @@
+{
+  "case": "missing-cycle",
+  "description": "Eight expected cycles, cycle 5 has neither a CONTROL_CYCLE nor a CYCLE_SKIPPED record. It counts as one unfinished miss but the run is INVALID.",
+  "run_id": "33333333-3333-4333-8333-333333333333",
+  "boot_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  "start_us": 1000000,
+  "experiment": {
+    "name": "golden-missing",
+    "duration_ms": 80,
+    "warmup_ms": 0,
+    "mode": "protected",
+    "fault": null,
+    "assertions": [
+      {"metric": "control.deadline_miss_rate", "op": "<=", "value": 0.125},
+      {"metric": "control.valid_output_rate", "op": ">=", "value": 0.99},
+      {"metric": "telemetry.required_dropped", "op": "==", "value": 0}
+    ]
+  },
+  "events": {
+    "cycles": [
+      {"index": 0, "release_offset_us": 0, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 1, "release_offset_us": 10000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 2, "release_offset_us": 20000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 3, "release_offset_us": 30000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 4, "release_offset_us": 40000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 6, "release_offset_us": 60000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true},
+      {"index": 7, "release_offset_us": 70000, "start_offset_us": 500, "finish_offset_us": 2000, "mode": "NORMAL", "valid": true}
+    ],
+    "skips": [],
+    "end_offset_us": 80000
+  },
+  "expected": {
+    "expected_cycles": 8,
+    "completed_cycles": 7,
+    "skipped_cycles": 0,
+    "missing_cycles": 1,
+    "deadline_miss_rate": "0.125",
+    "valid_output_rate": "0.875",
+    "fallback_rate": "0",
+    "recovery_duration_ms": null,
+    "required_dropped": 0,
+    "latency": {"p50_us": 2000, "p95_us": 2000, "p99_us": 2000, "max_us": 2000, "sample_count": 7, "skipped_count": 0},
+    "verdict": "INVALID",
+    "assertion_statuses": {
+      "control.deadline_miss_rate": "PASS",
+      "control.valid_output_rate": "FAIL",
+      "telemetry.required_dropped": "PASS"
+    },
+    "invalid_reason_prefixes": ["INCOMPLETE_CYCLES"]
+  }
+}
