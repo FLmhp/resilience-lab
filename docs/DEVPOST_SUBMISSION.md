@@ -98,6 +98,6 @@ AI coding agents were used under the owner's direction to write and review code,
 | Field | Value |
 | --- | --- |
 | GitHub | https://github.com/FLmhp/resilience-lab (public, Apache-2.0); release https://github.com/FLmhp/resilience-lab/releases/tag/v1.0.0 at commit `0b3dcff273742bedc369204cbf0d101c6509bbbd` |
-| YouTube demo | https://youtu.be/5wkb4GwDWhM (public, 173.58 s, checked playable) |
+| YouTube demo | https://youtu.be/8C4u0ioQIxo (public v2, 177.0 s, checked playable, manual English captions; the earlier cut https://youtu.be/5wkb4GwDWhM is Unlisted and superseded) |
 | Tutorial | https://github.com/FLmhp/resilience-lab/blob/master/docs/CODELAB.md |
 | Devpost project | draft `1334576-resiliencelab`, 4 of 5 steps done; the final Submit has not been pressed |

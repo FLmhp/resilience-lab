@@ -1,12 +1,199 @@
 # Demo video production record
 
+## v2 current cut
+
+Local, English, **176.967 s (2:57.0)** demo of ResilienceLab built from real
+runs on the project-owned VMware QNX 8.0 guest plus one real QEMU TCG segment.
+The source repository is public at <https://github.com/FLmhp/resilience-lab>
+under Apache-2.0; this video itself has not been uploaded and no release,
+YouTube upload or Devpost submission exists yet.
+
+### Why v2 exists
+
+The submitted v1 cut said, in its capabilities cue, that kernel tracing and HAM
+were unsupported and the resource manager was disabled. Those statements were
+true for the default matrix but are now understated: with owner approval, all
+three ran live on QNX as optional features, and the opt-in DeepSeek diagnosis
+has real citation-checked runs. v2 replaces **only** that obsolete claim and
+its visuals, plus the old diagnosis sentence "No model, no network." All other
+v1 live claims, footage and numbers are retained unchanged. No new guest run
+was performed for v2; the optional-feature visuals are static cards built from
+the retained receipts and are labelled `STORED EVIDENCE`.
+
+### v1 Final outputs
+
+| File | Value |
+| --- | --- |
+| Video | `artifacts/media/out/v2/resiliencelab-demo-v2.mp4` (git-ignored) |
+| Captions (sidecar) | `artifacts/media/out/v2/resiliencelab-demo-v2.srt` (git-ignored) |
+| Burned captions | `artifacts/media/out/v2/resiliencelab-demo-v2.ass` (git-ignored) |
+| Verification receipt | `artifacts/media/out/v2/verification.json` and `artifacts/media/out/v2/VERIFICATION.md` (git-ignored) |
+| Contact sheet | `artifacts/media/out/v2/sheet.png` (16 frames, git-ignored) |
+| Duration | **176.967 s** (2:57.0), target 2:50-2:58 and under the 180 s hard limit |
+| Video | H.264 High, level 5.0, 1920x1080, 30 fps, yuv420p, 631 kbit/s; source clips are native 1920x1080 and are **not** upscaled |
+| Audio | AAC-LC, 48 kHz, mono, 146 kbit/s; `loudnorm` to **-16.7 LUFS** integrated, LRA 2.1 LU, true peak -1.4 dBFS |
+| Size | 17,382,575 bytes |
+| `sha256` MP4 | `e125a83e4aa8b0cc440c039db3efa0f827be125ed5aa4073f1ef2d134b44cfa7` |
+| `sha256` SRT | `1983ec825708284e5ff95b103d0dcc07d9edd11923ca50a0e461916d94053593` |
+| `sha256` ASS | `acbd2699ae54e3d8f628f761500e850ac2a8d6e45a493102adbb792768578f0d` |
+
+The v1 cut remains untouched at `artifacts/media/out/resiliencelab-demo.mp4`
+(173.567 s, sha256
+`1165ab96340a55d5535203c97c9b8ef287c2e586847b3c9a2c9f540e1773f876`) and is
+recorded below as superseded history. v2 uses its own `artifacts/media/v2/`
+voice, cards, measurements and work directory, and its own
+`artifacts/media/out/v2/` outputs.
+
+### Optional features in v2
+
+These are real, bounded QNX sessions recorded before v2. They are not live
+footage in this video; each card is labelled `STORED EVIDENCE` and is built
+directly from the receipt named below.
+
+| Feature | Number on screen | Receipt |
+| --- | --- | --- |
+| Kernel tracing (P1-03) | **1,389,790** parsed events; **0 dropped**; 75.000 s capture during protected C02 run `473f2a27-a638-4aca-b265-b76b5a2fb449`; 582,133 scheduler and 182,346 IPC kernel-call events in the card | `artifacts/baseline/p0-g3/20261206T172625Z-e86f15ec/p1-03-trace-live.json` |
+| Native resource manager (P2-02) | **9 / 9** client checks; `/dev/resiliencelab/sensor0`; node removed on SIGTERM and SIGKILL with 0 survivors | `artifacts/baseline/p0-g3/20261206T172625Z-e86f15ec/p2-02-resmgr-live.json` |
+| HAM (P1-04) | **604 µs** from HAM-log probe death to restart; `rl-ham` measured 739 µs; supervisor-owned C02 exit-to-restart 103,738 µs including the frozen 100 ms backoff. Different measurements; **not a benchmark** | `artifacts/baseline/p0-g3/20261206T181053Z-8238f0b9/p1-04-ham-live.json` |
+| Opt-in DeepSeek diagnosis (P2-01b) | **58** citations verified across 3 real runs; **0 unknown**; `deepseek-flash`; advisory, off by default; rule-based remains default | `artifacts/baseline/p0-g3/LLM_DIAGNOSTICS_RECEIPT.md`, `artifacts/baseline/p0-g3/llm-diagnostics/citation-check.json` |
+
+The narration for this scene is exactly:
+
+> Four optional features, live on QNX, operator-granted, not the default matrix.
+> Kernel trace: one point three nine million events, none dropped.
+> Resource manager: nine of nine checks; node removed on SIGTERM and SIGKILL.
+> HAM: six hundred four microseconds, not a benchmark.
+> Opt-in DeepSeek diagnosis: fifty eight citations verified, none unknown; advisory.
+
+The on-screen cards make the operator-granted and non-default status explicit;
+the HAM card says "Different measurements are kept apart · HAM is not a
+benchmark against the supervisor". No API key, `.env.local`, token, prompt or
+private path is shown. Only stored receipts and the existing public repository
+material appear.
+
+### v2 voice and visuals
+
+- Voice: local Kokoro-82M v1.0 `af_sky`, speed **1.00** (v1 used 0.94), 0.32 s
+  lead-in, 0.18 s between sentences, 0.30 s scene tail. Same soft synthetic
+  voice, slightly quicker so the corrected claims fit under 3:00. English only.
+- 38 narration cues; 176.969 s of narration; no third-party music or logos.
+- Reused v1 footage: C02/C01 starts and reports, timeline, CPU/sensor reports,
+  QEMU bring-up/PASS/receipt/stop, benchmark view, diagnosis view, and the
+  matrix/conclusion/end cards. The obsolete `capabilities_v3.mp4` clip is not
+  used.
+- New v2 cards: `optional_overview.png`, `optional_trace.png`,
+  `optional_resmgr.png`, `optional_ham_llm.png`. They are rendered at
+  1920x1080 from the receipt values and measured for overflow.
+- Captions: burned ASS, Segoe UI Semibold 42 px, outline-only; SRT sidecar has
+  the same 38 cues. Longest visual caption line is 64 characters.
+
+### v2 verification actually run
+
+Commands:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\rl_demo.py cards
+.\.venv\Scripts\python.exe scripts\rl_demo.py compose
+.\.venv\Scripts\python.exe scripts\rl_demo.py verify
+```
+
+`verify` printed:
+
+```text
+duration: 176.967 s
+video: h264 1920x1080 @ 30/1 High yuv420p
+audio: aac 48000 Hz 1 ch
+sha256 mp4: e125a83e4aa8b0cc440c039db3efa0f827be125ed5aa4073f1ef2d134b44cfa7
+sha256 srt: 1983ec825708284e5ff95b103d0dcc07d9edd11923ca50a0e461916d94053593
+sha256 ass: acbd2699ae54e3d8f628f761500e850ac2a8d6e45a493102adbb792768578f0d
+stills: artifacts\media\v2\work\stills (16 frames)
+contact sheet: artifacts\media\out\v2\sheet.png
+CHECK PASS: duration, resolution, codecs, overflow, SRT/audio sync, claims
+```
+
+Actual checks in `verification.json`:
+
+- Duration 176.967 s, under 180 s and inside the 2:50-2:58 target.
+- H.264 High/5.0, yuv420p, 30/1, 1920x1080; AAC-LC 48 kHz mono.
+- Card overflow: all **10** rendered cards PASS; 9-55 descendants checked per
+  card, **0** outside the 1920x1080 page.
+- Timeline overflow: the v1 measurement JSON is retained and still PASS for
+  `c02_timeline_v3` and `c02_diagnosis_v3` (1,303 descendants, 0 violations at
+  ±0.5 px); v2 reuses those clips unchanged.
+- SRT/audio sync: **38** cues compared with the 48 kHz narration WAV; every SRT
+  start/end matches the voice timing within 2 ms, speech is present in every
+  cue window, no speech leaks into the gaps, and no speech continues after the
+  final cue. PASS.
+- Claims: every one of the 38 narration cues has an existing evidence path in
+  `VERIFICATION.md`; **0** unverified.
+- Caption width: 54 visual lines checked, longest 64 characters; no overflow.
+
+`ffprobe` stream detail: H.264 High/5.0, yuv420p, 30/1, 631 kbit/s video;
+AAC-LC 48 kHz mono 146 kbit/s. Loudness from `ffmpeg -af ebur128=peak=true`:
+**-16.7 LUFS** integrated, 2.1 LU range, true peak **-1.4 dBFS**.
+
+The contact sheet is 4x4 at 480x270 per frame: one frame per scene plus the
+three additional optional-feature cards (trace, resource manager, HAM/LLM).
+Full-size stills are in `artifacts/media/v2/work/stills/`. The optional-card
+footers were raised above the burned-caption band after a first compose showed
+the caption covering the receipt paths; the final frames have no overlap.
+
+### v2 human review checklist
+
+- [ ] Watch the whole file once with sound; confirm the `af_sky` voice and
+      outline-only captions are intelligible.
+- [ ] Confirm the optional-feature scene is labelled `STORED EVIDENCE`, says
+      each feature is operator-granted and outside the default matrix, and is
+      never described as a new live run.
+- [ ] Confirm the four numbers match the receipts: trace 1,389,790 / 0 dropped;
+      resource manager 9/9; HAM 604 µs; LLM 58 citations / 0 unknown.
+- [ ] Confirm HAM is never called faster than the supervisor and no benchmark
+      is claimed; the 103,738 µs figure is described as including the 100 ms
+      backoff.
+- [ ] Confirm the LLM panel says advisory, off by default, rule-based default,
+      and shows no key, token, prompt or `.env.local` content.
+- [ ] Confirm the diagnosis narration says only "The rules cite their evidence"
+      and no longer says "No model, no network."
+- [ ] Confirm all other v1 live numbers and run IDs are unchanged.
+- [ ] Confirm every frame has no browser chrome, window title, username, guest
+      IP, token or unrelated window.
+- [ ] Confirm the end card still states the public source, Apache-2.0, the
+      tested tree, 10 of 10 QEMU C02 runs and no REPLAY label.
+
+### v2 known limitations
+
+- No new QNX or QEMU run was performed for v2. The optional-feature visuals are
+  stored-evidence cards, not dashboard footage; the v1 live clips are reused
+  unchanged.
+- The kernel trace is one 75 s capture during one protected C02 run. The
+  dropped-event detector was proven separately at 4,850 dropped on a 60 s
+  diagnostic capture; that is detection, not a zero-drop claim for all runs.
+- HAM restarted its own fixed probe, not Control/Fusion. Its 604 µs and the
+  supervisor's 103,738 µs measure different events and are not comparable as a
+  speed ranking.
+- The LLM diagnosis is advisory. The three runs used one provider/model and the
+  stored verdict remains authoritative. No network or target access is shown
+  or claimed for the model.
+- The QEMU target is TCG software emulation, not hardware or VMware timing.
+- The VMware guest is 2 vCPU / 2,048 MiB; no hardware real-time guarantee is
+  made.
+
+---
+
+# v1 record (superseded)
+
+> **This section is retained as history and does not describe the current
+> video.** It records the 173.567 s v1 cut, including the now-obsolete
+> capability status. The current file is the v2 cut above. v1 is not used by
+> v2.
+
 Local, English, 2:53.6 demo of ResilienceLab built from real runs on the
 project-owned VMware QNX 8.0 guest plus one real QEMU TCG segment. The source
 repository is public at <https://github.com/FLmhp/resilience-lab> under
 Apache-2.0; this video itself has not been uploaded and no release, YouTube
 upload or Devpost submission exists yet.
 
-## Final outputs
+## v1 Final outputs
 
 | File | Value |
 | --- | --- |
@@ -29,7 +216,7 @@ cut.
 `scripts/rl_demo_capture.py`, `scripts/rl_demo_tts.py` and the documentation are
 tracked from this work.
 
-## Narration voice
+## v1 Narration voice
 
 The narration is synthetic, generated locally and offline by Kokoro-82M v1.0
 (Apache-2.0 model) through `kokoro-onnx` (MIT). It is not a recording or a clone
@@ -63,7 +250,7 @@ was re-paced for this cut; "NDJSON" is spoken as "event log".
 The model files and the venv are not redistributed. No untrusted software was
 installed for this cut.
 
-## Captured clips (current cut)
+## v1 Captured clips (current cut)
 
 All clips are 1920x1080 at 30 fps, captured from a 1440x810 CSS viewport at
 `--force-device-scale-factor=1.3333`, i.e. exactly 1920x1080 physical pixels.
@@ -96,7 +283,7 @@ offset, so `scroll_to_heading` now stops 84 CSS px below the top and the
 `reports` capture action re-filmed the same four completed runs. Their run IDs
 and values did not change.
 
-## Live runs shown
+## v1 Live runs shown
 
 | Use | Run ID | Result |
 | --- | --- | --- |
@@ -109,7 +296,7 @@ All four were started from the real Scenarios view through the real Host API on
 `127.0.0.1:8000` during this capture. The CPU-load and sensor-fault presets were
 enabled and selectable in the dashboard; they were not run from the CLI.
 
-## QEMU TCG segment
+## v1 QEMU TCG segment
 
 The QEMU target was brought up with `scripts/rl.py qemu-bringup` (module
 `scripts/rl_qemu.py`), its C02 case was run, the receipt was displayed, and the
@@ -138,7 +325,7 @@ target was stopped with `qemu-stop`. QEMU is real software emulation:
 
 The final cut does not claim that QEMU timing is hardware or VMware timing.
 
-## Final matrix and build provenance
+## v1 Final matrix and build provenance
 
 Read from `artifacts/matrix/20261206T153820Z-20b12e7f/matrix.json`
 (`MANIFEST.sha256` sha256
@@ -158,7 +345,7 @@ Because the build was made from the committed tree, the manifest's
 `source_revision` is the tested tree; no parent-revision caveat is needed. The
 matrix card, end card and this record name `f41d9cf1`.
 
-## Timeline overflow measurement
+## v1 Timeline overflow measurement
 
 Before and after recording the timeline-bearing pages, the page measured
 `.timeline` and every rendered descendant:
@@ -177,7 +364,7 @@ Raw JSON:
 (with `.before`/`.scrolled`/`.after`). The capture script still treats this
 check as required and aborts the recording if it fails.
 
-## Capture and compose settings
+## v1 Capture and compose settings
 
 - Chrome 158.0.8127.108 with a dedicated temporary profile
   (`%TEMP%\rl-demo-capture-v3`, cleared before this capture), `--app`, no
@@ -197,7 +384,7 @@ check as required and aborts the recording if it fails.
 - Labels: top-centre chips `LIVE · QNX`, `LIVE · ANALYSIS`, `QEMU · TCG`,
   `HOST-ONLY`, `STORED · MATRIX`, `STORED · CARD`. There is no REPLAY label.
 
-## Exact production commands
+## v1 Exact production commands
 
 ```powershell
 # 1. Host API and the existing fixed ui/dist build (default API base 8000)
@@ -222,7 +409,7 @@ check as required and aborts the recording if it fails.
 in a `finally` block, even if capture fails. QEMU and the Host API/dashboard
 were stopped after the capture.
 
-## Verification actually run
+## v1 Verification actually run
 
 ```
 python scripts/rl_demo.py verify
@@ -265,7 +452,7 @@ unrelated window. The QEMU receipt on screen shows run
 events and its event hash. The end card states the public source, Apache-2.0,
 10 of 10 protected QEMU C02 runs on this build and the tested tree.
 
-## Tool versions
+## v1 Tool versions
 
 | Component | Version / method |
 | --- | --- |
@@ -285,7 +472,7 @@ The browser was driven through the real dashboard with a dedicated temporary
 Chrome profile (`%TEMP%\rl-demo-capture-v3`), loopback API only. No cookies or
 personal profile were used.
 
-## Human review checklist before any upload
+## v1 Human review checklist before any upload
 
 - [ ] Watch the whole file once with sound; confirm the synthetic `af_sky`
       voice and outline-only captions are intelligible on a normal laptop.
@@ -317,7 +504,7 @@ personal profile were used.
 - [ ] Confirm the upload account, title, description, thumbnail and licence
       wording before publishing. Uploading is a human action.
 
-## Known limitations of this recording
+## v1 Known limitations of this recording
 
 - The QEMU target is TCG software emulation, not hardware or VMware timing.
   The 10-of-10 series and the filmed 230.411 ms PASS are real TCG results on
