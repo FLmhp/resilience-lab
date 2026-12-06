@@ -59,7 +59,7 @@ class RetentionPathTests(unittest.TestCase):
         self.assertNotIn("rm -rf", command)
         self.assertIn("pidin", command)
         self.assertIn("ls runs", command)
-        self.assertEqual(detail["retained_runs"], 2)
+        self.assertEqual(detail["retained_entries"], 2)
         self.assertFalse(detail["deletes_guest_runs"])
         self.assertEqual(detail["mode"], "read_only")
 
@@ -75,16 +75,14 @@ class RetentionPathTests(unittest.TestCase):
             with self.assertRaisesRegex(matrix.MatrixBlocked, "still running"):
                 matrix._verify_retained(object(), _spec())
 
-    def test_missing_runs_directory_fails_closed(self) -> None:
-        """A missing inventory cannot be mistaken for a successful retention pass."""
+    def test_unsafe_runs_path_fails_closed(self) -> None:
+        """A linked or non-directory runs path is not valid inventory."""
         with mock.patch.object(
             matrix.target,
             "_run_remote",
-            return_value=_run(
-                code=matrix.RETENTION_MISSING, stdout="RL_RUNS_MISSING\n"
-            ),
+            return_value=_run(code=matrix.RETENTION_UNSAFE),
         ):
-            with self.assertRaisesRegex(matrix.MatrixBlocked, "runs directory"):
+            with self.assertRaisesRegex(matrix.MatrixBlocked, "not a plain directory"):
                 matrix._verify_retained(object(), _spec())
 
     def test_unknown_retention_exit_fails_closed(self) -> None:

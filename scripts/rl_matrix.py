@@ -42,7 +42,7 @@ REST_SECONDS = 5.0
 RUN_TIMEOUT_S = 75
 POLICY_FIFO = 1
 RETENTION_BUSY = 75
-RETENTION_MISSING = 66
+RETENTION_UNSAFE = 66
 RETENTION_MARKER = "RL_RETENTION_OK"
 CORE_ORDER = ("B01", "B02", "C01", "C02", "D01", "D02")
 EXTRA_ORDER = ("N01", "E01", "E02", "E03", "E04", "E05")
@@ -125,29 +125,35 @@ def _copy_sha(path: Path, destination: Path) -> str:
     return _sha(destination)
 
 
-def _retention_command(release: str) -> str:
-    """Return a read-only idle guard and retained-run inventory command.
-
-    No guest path is removed: the command only reads the QNX process table,
-    proves the release's ``runs`` directory is still present and lists the
-    retained entries for the evidence record.
-    """
+def _runs_listing() -> str:
+    """List safe run entries; a fresh release can have no runs directory yet."""
     return (
-        f"cd {target._sh_quote(release)} && "
-        "if pidin 2>/dev/null | grep -E 'rl-(sensor|fusion|control|supervisor|gateway)' "
-        ">/dev/null 2>&1; then echo RL_RETENTION_BUSY; exit "
-        f"{RETENTION_BUSY}; fi; "
-        f"if [ ! -d runs ]; then echo RL_RUNS_MISSING; exit {RETENTION_MISSING}; fi; "
-        f"echo {RETENTION_MARKER}; ls runs"
+        f"if [ -L runs ] || {{ [ -e runs ] && [ ! -d runs ]; }}; then exit {RETENTION_UNSAFE}; fi; "
+        "if [ -d runs ]; then ls runs; fi"
+    )
+
+
+def _process_listing(release: str) -> str:
+    return (
+        f"cd {target._sh_quote(release)} || exit 69; "
+        "processes=$(pidin 2>/dev/null) || exit 69; "
+        "if printf '%s\\n' \"$processes\" | "
+        "grep -E 'rl-(sensor|fusion|control|supervisor|gateway)' >/dev/null 2>&1; then "
+    )
+
+
+def _retention_command(release: str) -> str:
+    """Check that the guest is idle and list run entries without writing."""
+    return (
+        _process_listing(release)
+        + f"echo RL_RETENTION_BUSY; exit {RETENTION_BUSY}; fi; "
+        + f"echo {RETENTION_MARKER}; "
+        + _runs_listing()
     )
 
 
 def _pidin_command(release: str) -> str:
-    return (
-        f"cd {target._sh_quote(release)} && "
-        "if pidin 2>/dev/null | grep -E 'rl-(sensor|fusion|control|supervisor|gateway)' "
-        ">/dev/null 2>&1; then echo RL_BUSY; else echo RL_IDLE; fi"
-    )
+    return _process_listing(release) + "echo RL_BUSY; else echo RL_IDLE; fi"
 
 
 def _verify_retained(
@@ -169,10 +175,8 @@ def _verify_retained(
         raise MatrixBlocked(
             "an rl-* process is still running; no experiment was started"
         )
-    if run.code == RETENTION_MISSING:
-        raise MatrixBlocked(
-            "the guest runs directory is missing; no guest run was touched"
-        )
+    if run.code == RETENTION_UNSAFE:
+        raise MatrixBlocked("the guest runs path is not a plain directory")
     lines = [line.strip() for line in run.stdout.splitlines() if line.strip()]
     if run.code != 0 or RETENTION_MARKER not in lines:
         raise MatrixBlocked(f"guest retention check exited {run.code}")
@@ -181,7 +185,7 @@ def _verify_retained(
     return {
         "mode": "read_only",
         "deletes_guest_runs": False,
-        "retained_runs": len(retained),
+        "retained_entries": len(retained),
         "exit_code": run.code,
         "stdout": run.stdout.strip(),
         "evidence": run.path,
@@ -990,7 +994,7 @@ def _count_runs(evidence: Evidence, spec: target.LiveTargetSpec) -> int:
     run = target._run_remote(
         evidence,
         spec.target,
-        f"cd {target._sh_quote(spec.release)} && ls runs 2>/dev/null",
+        f"cd {target._sh_quote(spec.release)} || exit 69; " + _runs_listing(),
         stage="T10",
         label="matrix-count-runs",
         release=spec.release,
