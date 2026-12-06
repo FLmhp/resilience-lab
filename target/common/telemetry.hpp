@@ -200,6 +200,36 @@ inline const char* service_name(uint8_t service) {
     }
 }
 
+/*
+ * P1-01: SourceCode and ServiceCode are separate v1 domains.  They happen to
+ * share values 1..4, but the registered rl-cpuload worker is source 6 and
+ * service 5.  The supervisor keeps a Child's telemetry source (the collector
+ * frame tag) and translates it for PROCESS_STARTED/PROCESS_EXITED payloads;
+ * reinterpreting the source byte as a ServiceCode named it "unknown" and made
+ * the host reject line 5 of the first live cpu-load run.
+ */
+inline constexpr uint8_t service_code_for_source(uint8_t source) {
+    switch (static_cast<SourceCode>(source)) {
+    case SourceCode::Sensor:
+        return static_cast<uint8_t>(ServiceCode::Sensor);
+    case SourceCode::Fusion:
+        return static_cast<uint8_t>(ServiceCode::Fusion);
+    case SourceCode::Control:
+        return static_cast<uint8_t>(ServiceCode::Control);
+    case SourceCode::Supervisor:
+        return static_cast<uint8_t>(ServiceCode::Supervisor);
+    case SourceCode::Cpuload:
+        return static_cast<uint8_t>(ServiceCode::Cpuload);
+    default:
+        return 0;
+    }
+}
+
+static_assert(
+    service_code_for_source(static_cast<uint8_t>(SourceCode::Cpuload)) ==
+        static_cast<uint8_t>(ServiceCode::Cpuload),
+    "the registered cpuload worker must name the cpuload service");
+
 inline const char* kind_name(uint16_t kind) {
     switch (static_cast<EventCode>(kind)) {
     case EventCode::RunStart: return "RUN_START";

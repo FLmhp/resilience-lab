@@ -92,6 +92,10 @@ T12_CASES = (
     T12_SENSOR_PROTECTED_CASE,
     T12_SENSOR_UNPROTECTED_CASE,
 )
+# Cases whose runner stores a build id plus a verified events blob and no
+# baseline marker.  Keeping this explicit prevents a t12 pass from falling
+# through to the t02 summary branch (KeyError: 'baseline').
+EVENT_CASES = (*T04_CASES, *T12_CASES)
 T12_CPU_HASH = "4017693101e6f3e5f2da239f674f29a8df4a9b02272c79d9200d3d4859a14a4c"
 T12_CPU_EXPERIMENT = Path("experiments/cpu-load.yaml")
 T12_SENSOR_HASH = "1fed6fb7b9074d6f779e84f728fbf2b6bd570668c6bff31baccb1570d6ec0acd"
@@ -4588,7 +4592,7 @@ def integration(
         _integration_failure(evidence, summary, 3, reason)
         print(f"integration {case}: BLOCKED - {reason}", file=sys.stderr)
         return 3
-    if case in T04_CASES:
+    if case in EVENT_CASES:
         events = summary["events"]
         print(
             f"integration {case}: PASS (build {summary['build_id']}, "
@@ -4625,14 +4629,16 @@ def integration(
             f"elapsed_ns={marker['elapsed_ns']}, reaped=3, survivors=0)"
         )
         return 0
-    marker = summary["baseline"]["marker"]
-    print(
-        f"integration {case}: PASS (build {summary['build_id']}, "
-        f"completed={marker['completed']} skipped={marker['skipped']} "
-        f"rpc_ok={marker['rpc_ok']} normal={marker['normal']} "
-        f"degraded={marker['degraded']} misses={marker['misses']})"
-    )
-    return 0
+    if case == T02_CASE:
+        marker = summary["baseline"]["marker"]
+        print(
+            f"integration {case}: PASS (build {summary['build_id']}, "
+            f"completed={marker['completed']} skipped={marker['skipped']} "
+            f"rpc_ok={marker['rpc_ok']} normal={marker['normal']} "
+            f"degraded={marker['degraded']} misses={marker['misses']})"
+        )
+        return 0
+    raise AssertionError(f"integration case {case!r} has no summary branch")
 
 
 def deploy(evidence: Evidence, config: dict[str, str], manifest: dict[str, Any]) -> int:

@@ -760,6 +760,27 @@ def test_p1_evidence_missing_load_and_nonzero_exit_are_not_pass() -> None:
     )
 
 
+def test_p1_evidence_sensor_generic_fallback_reason_is_invalid() -> None:
+    """The first live protected sensor run reported 'no_sample'.
+
+    Fusion lost the injected stale_timestamp kind in its cache hop, so Control
+    entered fallback as 'no_sample'.  The protected verifier must keep naming
+    that input INVALID instead of accepting any fallback reason.
+    """
+    experiment = sensor_fault_experiment()
+    builder = sensor_fault_builder(experiment, evidence=True)
+    enter = next(
+        doc for doc in builder.documents if doc["kind"] == "FALLBACK_ENTER"
+    )
+    assert enter["data"]["reason"] == "stale_timestamp"
+    enter["data"]["reason"] = "no_sample"
+    evidence = verify_run(builder.raw(), experiment, "protected")
+    assert evidence.verdict is c.Verdict.INVALID
+    assert [reason.code for reason in evidence.reasons] == ["FALLBACK_REASON"]
+    assert "no_sample" in evidence.reasons[0].detail
+    assert "stale_timestamp" in evidence.reasons[0].detail
+
+
 def test_p1_evidence_sensor_mode_gap_is_invalid() -> None:
     experiment = sensor_fault_experiment()
     builder = sensor_fault_builder(experiment, evidence=True)

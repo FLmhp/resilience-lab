@@ -1,0 +1,24 @@
+{
+  "kind": "trimmed-test-fixture",
+  "note": "Verbatim lines cut from the first live P1 attempt; not a complete run and not evidence.",
+  "build_id": "20261206T071926Z-3caf94ef",
+  "source_revision": "d896537b8e9200876f5106c0e7d2ca6587e3ff47",
+  "runs": {
+    "t12-cpu-load-protected": {
+      "session": "20261206T110001Z-a3b00151",
+      "run_id": "32423774-1bdd-459c-8f2f-35a7a8517b07",
+      "events_sha256": "a43d14fad5fdcbdfbb03506c6c02398af3449fbf4ab4343e903e0a40ebf3aff6",
+      "lines": [5, 1769],
+      "file": "cpu-load-process-events.ndjson",
+      "expected_file": "cpu-load-process-events-expected.ndjson",
+      "expected_note": "same two real lines with service corrected from 'unknown' to 'cpuload'"
+    },
+    "t12-sensor-fault-protected": {
+      "session": "20261206T110001Z-a3b00153",
+      "run_id": "a9db23ef-8172-49fe-b736-1b49b0a61ac2",
+      "events_sha256": "27e99ea2d48e313092b7f773f2240a93efd7d10f37cefb6a6718353c0e20d089",
+      "lines": [881, 886, 888, 1246],
+      "file": "sensor-fault-fallback-events.ndjson"
+    }
+  }
+}

@@ -1810,7 +1810,8 @@ int run_fusion_experiment(const std::string &run_id,
         SourceCode::Supervisor, 1,
         exited ? SeverityCode::Warn : SeverityCode::Info,
         event_mono_us());
-    record.payload.process.service = child.service;
+    record.payload.process.service =
+        service_code_for_source(child.service);
     record.payload.process.generation = child.generation;
     record.payload.process.pid = static_cast<int32_t>(child.pid);
     record.payload.process.exit_status = exit_status;
@@ -2751,7 +2752,8 @@ int run_fusion_delay(const std::string &run_id,
         exited ? EventCode::ProcessExited : EventCode::ProcessStarted,
         SourceCode::Supervisor, 1,
         exited ? SeverityCode::Warn : SeverityCode::Info, event_mono_us());
-    record.payload.process.service = child.service;
+    record.payload.process.service =
+        service_code_for_source(child.service);
     record.payload.process.generation = child.generation;
     record.payload.process.pid = static_cast<int32_t>(child.pid);
     record.payload.process.exit_status = exit_status;

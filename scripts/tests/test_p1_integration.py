@@ -1,7 +1,10 @@
 """HOST_ONLY wiring checks for the P1 integration/build allowlists."""
 
+import contextlib
+import io
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import rl_build
 import rl_target
@@ -58,6 +61,36 @@ class P1WiringTests(unittest.TestCase):
             self.assertIsNot(
                 host_contracts.config_hash(unprotected), expected_hash
             )
+
+    def test_t12_pass_uses_the_event_summary_branch(self) -> None:
+        """A verified t12 summary has build_id and events, not 'baseline'.
+
+        The first live t12 sensor-fault-unprotected attempt wrote its PASS
+        summary and then fell through to the t02 branch, raising
+        ``KeyError: 'baseline'``.  Every t12 case must print the events line.
+        """
+
+        class _Evidence:
+            session = "20261206T120001Z-b0c0a151"
+
+        def fake_run_t04(
+            evidence, config, manifest, summary, preset,
+            experiment_source, expected_hash, mode,
+        ):
+            summary.update(
+                build_id="20261206T120001Z-b0c0a151",
+                events={"count": 2649, "bytes": 1242515},
+            )
+
+        output = io.StringIO()
+        with mock.patch.object(rl_target, "_run_t04", fake_run_t04), \
+                contextlib.redirect_stdout(output):
+            for case in rl_target.T12_CASES:
+                self.assertEqual(
+                    rl_target.integration(_Evidence(), {}, {}, case), 0, case
+                )
+        text = output.getvalue()
+        self.assertEqual(text.count("verdict=PASS"), len(rl_target.T12_CASES))
 
 
 if __name__ == "__main__":

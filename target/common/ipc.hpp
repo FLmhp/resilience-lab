@@ -359,6 +359,7 @@ class SampleSlot {
                                   std::memory_order_relaxed);
         cell.speed_mm_s.store(sample.speed_mm_s, std::memory_order_relaxed);
         cell.generation.store(sample.generation, std::memory_order_relaxed);
+        cell.injected.store(sample.injected, std::memory_order_relaxed);
         versions_[next].store(version + 2, std::memory_order_release);
         index_.store(next, std::memory_order_release);
     }
@@ -373,7 +374,7 @@ class SampleSlot {
                 continue;
             }
             const Cell& cell = cells_[index];
-            SampleSnapshot snapshot;
+            SampleSnapshot snapshot{};
             snapshot.valid = cell.valid.load(std::memory_order_relaxed);
             snapshot.sample_seq =
                 cell.sample_seq.load(std::memory_order_relaxed);
@@ -383,6 +384,8 @@ class SampleSlot {
                 cell.speed_mm_s.load(std::memory_order_relaxed);
             snapshot.generation =
                 cell.generation.load(std::memory_order_relaxed);
+            snapshot.injected =
+                cell.injected.load(std::memory_order_relaxed);
             std::atomic_thread_fence(std::memory_order_acquire);
             const uint32_t after =
                 versions_[index].load(std::memory_order_relaxed);
@@ -402,6 +405,9 @@ class SampleSlot {
         std::atomic<int64_t> sample_time_us{0};
         std::atomic<int32_t> speed_mm_s{0};
         std::atomic<uint32_t> generation{0};
+        /* P1-02: the injected sensor-fault kind must survive the cache hop so
+         * Fusion can forward the exact upstream status to Control. */
+        std::atomic<uint8_t> injected{0};
     };
 
     Cell cells_[2];
