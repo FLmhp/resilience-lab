@@ -24,15 +24,27 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "rl-contract-check: %s\n", error.c_str());
         return 2;
     }
-
-    std::size_t cases = 0;
-    bool passed = false;
-    if (!rl::contract::verify_fixture_text(fixture_text, std::cout, cases, passed, error)) {
+    std::string p1_fixture_text;
+    if (!rl::contract::load_fixture_file(rl::contract::kFixtureFileNameP1, p1_fixture_text, error)) {
         std::fprintf(stderr, "rl-contract-check: %s\n", error.c_str());
         return 2;
     }
 
-    if (!passed) {
+    std::size_t cases = 0;
+    std::size_t p1_cases = 0;
+    bool passed = false;
+    bool p1_passed = false;
+    if (!rl::contract::verify_fixture_text(fixture_text, std::cout, cases, passed, error)) {
+        std::fprintf(stderr, "rl-contract-check: %s\n", error.c_str());
+        return 2;
+    }
+    if (!rl::contract::verify_fixture_text(p1_fixture_text, std::cout, p1_cases, p1_passed, error)) {
+        std::fprintf(stderr, "rl-contract-check: %s\n", error.c_str());
+        return 2;
+    }
+    cases += p1_cases;
+
+    if (!passed || !p1_passed) {
         std::cout << "T03 contract result=FAIL cases=" << cases << "\n";
         return 1;
     }

@@ -63,7 +63,7 @@ BASELINE = Path("artifacts/baseline/p0-g3")
 QEMU_C02 = Path("artifacts/qemu/qemu-c02.json")
 RELEASE_ROOT = Path("artifacts/release")
 
-DEFAULT_MATRIX = "20261206T160300Z-a3b00233"
+DEFAULT_MATRIX = "20261206T134658Z-6b7c7edc"
 MATRIX_ID_RE = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}")
 RUN_ID_RE = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"

@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from rl_build import ARTIFACTS, CONTRACT_DATA, CONTRACT_ELF, ELFS
+from rl_build import ARTIFACTS, CONTRACT_DATA, CONTRACT_DATA_P1, CONTRACT_ELF, ELFS
 from rl_evidence import Evidence, Run, write_json
 from rl_host import vmrun_path
 
@@ -2297,6 +2297,10 @@ def _run_t03_contract(
     """Run the fixed contract verifier against the deployed release bytes."""
     build_id, files, build_path = _checked_build(evidence, manifest)
     expected = _load_contract_cases(build_path / CONTRACT_DATA)
+    p1_expected = _load_contract_cases(build_path / CONTRACT_DATA_P1)
+    if set(expected) & set(p1_expected):
+        raise _Failed("contract fixtures repeat a case ID")
+    expected.update(p1_expected)
     summary.update(build_id=build_id, source_revision=manifest["source_revision"],
                    build_manifest=(build_path / "manifest.json").relative_to(evidence.root).as_posix(),
                    files=files)

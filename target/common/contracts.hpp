@@ -33,6 +33,7 @@ inline constexpr std::size_t kMaxJsonTextBytes = 1024 * 1024;
 inline constexpr std::size_t kMaxFixtureFileBytes = 8 * 1024 * 1024;
 inline constexpr std::size_t kMaxJsonDepth = 32;
 inline constexpr const char* kFixtureFileName = "contract-v1.ndjson";
+inline constexpr const char* kFixtureFileNameP1 = "contract-p1.ndjson";
 
 /* Validated JSON plus JSON Pointer -> raw numeric token. */
 struct ParsedJson {

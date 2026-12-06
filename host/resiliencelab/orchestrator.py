@@ -28,6 +28,7 @@ import time
 import uuid as uuid_module
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Protocol
 
@@ -661,7 +662,16 @@ class RunSession:
 
 
 def _event_document(event: c.Event) -> dict[str, Any]:
-    return event.model_dump(mode="json", by_alias=True)
+    document = event.model_dump(mode="json", by_alias=True)
+    if event.kind == "CPU_LOAD":
+        data = document.get("data")
+        measured = data.get("measured_percent") if isinstance(data, dict) else None
+        if isinstance(measured, str):
+            value = Decimal(measured)
+            data["measured_percent"] = (
+                int(value) if value == value.to_integral_value() else float(value)
+            )
+    return document
 
 
 def _event_line(event: c.Event) -> bytes:

@@ -25,7 +25,7 @@ fallback or restart decision.
 | `rl-cpuload` | `target/workloads/cpuload.cpp` | Optional bounded CPU-load worker for registered experiments; `SCHED_OTHER` |
 | `rl-supervisor` | `target/supervisor/main.cpp` | Spawns exact children, registers endpoints, tracks heartbeats and `waitpid`, restarts Fusion, owns the 60 s watchdog and the single telemetry collector |
 | `rl-gateway` | `target/gateway/main.cpp` | Fixed six-operation control surface over loopback TCP or stdio; spawns the supervisor in its own session; never in the recovery path |
-| `rl-contract-check` | `target/contracts/main.cpp` | Native verifier over the shared 73-case v1 fixture |
+| `rl-contract-check` | `target/contracts/main.cpp` | Native verifier over the shared 73-case v1 fixture and the 36-case P1 fixture |
 
 `target/resmgr/` is an optional, unvalidated resource-manager source with its
 own `target/resmgr.mk`. It is not in the default build, deployment or accepted

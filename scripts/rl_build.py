@@ -38,7 +38,9 @@ RESMGR_SOURCES = (
 CAPABILITIES = "scripts/target/capabilities.sh"
 CONTRACT_DATA = "contract-v1.ndjson"
 CONTRACT_FIXTURE = "tests/fixtures/contract/v1.ndjson"
-ARTIFACTS = (*ELFS, "capabilities.sh", CONTRACT_DATA)
+CONTRACT_DATA_P1 = "contract-p1.ndjson"
+CONTRACT_FIXTURE_P1 = "tests/fixtures/contract/p1.ndjson"
+ARTIFACTS = (*ELFS, "capabilities.sh", CONTRACT_DATA, CONTRACT_DATA_P1)
 CONTRACT_MAX_BYTES = 8 * 1024 * 1024
 FIXED_SOURCES = ("target/Makefile", "target/sdv.mk", "scripts/qnx-env.cmd", CAPABILITIES)
 PROBE_SOURCES = tuple(
@@ -66,6 +68,7 @@ CONTRACT_SOURCES = (
     "target/vendor/nlohmann/json.hpp",
     "target/vendor/nlohmann/LICENSE.MIT",
     CONTRACT_FIXTURE,
+    CONTRACT_FIXTURE_P1,
 )
 BUILD_ID = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}")
 
@@ -170,6 +173,7 @@ def build(evidence: Evidence, config: dict[str, str]) -> int:
     shutil.copyfile(root / CAPABILITIES, out / "capabilities.sh")
     try:
         (out / CONTRACT_DATA).write_bytes(_contract_data(root / CONTRACT_FIXTURE))
+        (out / CONTRACT_DATA_P1).write_bytes(_contract_data(root / CONTRACT_FIXTURE_P1))
     except (OSError, ValueError):
         print("FAIL: contract fixture is missing, oversized, or not normalized UTF-8.")
         return 2

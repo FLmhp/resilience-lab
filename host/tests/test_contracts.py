@@ -14,7 +14,10 @@ import pytest
 from resiliencelab import contracts as c
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXTURE = ROOT / "tests" / "fixtures" / "contract" / "v1.ndjson"
+FIXTURES = (
+    ROOT / "tests" / "fixtures" / "contract" / "v1.ndjson",
+    ROOT / "tests" / "fixtures" / "contract" / "p1.ndjson",
+)
 SCHEMAS = ROOT / "schemas"
 CRASH_UUID = "d372f099-8a02-4f63-abbb-9be6b4cf6418"
 BOOT_UUID = "d38984f9-4e5d-461c-a500-debb606a0af2"
@@ -22,11 +25,14 @@ REQUEST_UUID = "36a81d4e-5627-4bff-86bb-ed4adc0f81dc"
 
 
 def _cases() -> list[dict[str, Any]]:
-    return [
-        json.loads(line)
-        for line in FIXTURE.read_text(encoding="utf-8").splitlines()
-        if line
-    ]
+    cases: list[dict[str, Any]] = []
+    for fixture in FIXTURES:
+        cases.extend(
+            json.loads(line)
+            for line in fixture.read_text(encoding="utf-8").splitlines()
+            if line
+        )
+    return cases
 
 
 CASES = _cases()

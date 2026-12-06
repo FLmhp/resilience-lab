@@ -201,7 +201,7 @@ release hashes:
 
 - `t02-baseline` performs the native name-service and timeout preflight, then
   a fault-free 12 s, 1,200-cycle run.
-- `t03-contract` runs the native 73-case v1 contract fixture.
+- `t03-contract` runs the native 109-case contract fixtures (73 v1 + 36 P1).
 - `t04-*` injects the fixed crash or delay and verifies the raw event chain.
 - `t06-gateway` exercises the token-authenticated gateway over the tunnel.
 - `t08-e2e` runs the host CLI/API path against the live target.

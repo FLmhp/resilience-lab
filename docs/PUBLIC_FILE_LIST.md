@@ -17,7 +17,7 @@ this list must not be published.
 | Release docs | `docs/PUBLIC_FILE_LIST.md`, `docs/RELEASE_PACKAGE.md`, `docs/TUTORIAL.md`, `docs/DEMO_SCRIPT.md`, `docs/DEMO_PRODUCTION.md`, `docs/SUBMISSION_CHECKLIST.md`, `docs/P1_HAM_ASSESSMENT.md`, `docs/P1_KERNEL_TRACE_ASSESSMENT.md`, `docs/P1_OVERHEAD_BENCHMARK.md`, `docs/P1_ACCEPTANCE_REPORT.md`, `docs/P2_ACCEPTANCE_REPORT.md`, `docs/QEMU_TARGET.md` | Publication boundary, release packaging and offline verification, tutorial, demo storyboard, human submission checklist, explicit P1 capability assessments with non-claims and the QEMU target bring-up/validation record. |
 | Review records | `docs/SECURITY_REVIEW.md`, `docs/CLEANROOM_REPORT.md` | QA-05 security/compliance findings and the QA-04 public-tree dry-run results, including honest NOT_RUN markers. |
 | Competition guide | `docs/QNX_HACKATHON_2026_GUIDE.md` | Compliance reference used for the checklist. |
-| Contracts | `schemas/*.schema.json`, `experiments/*.yaml`, `tests/fixtures/contract/v1.ndjson` | Frozen v1 interface, experiment configs and the shared 73-case fixture. |
+| Contracts | `schemas/*.schema.json`, `experiments/*.yaml`, `tests/fixtures/contract/{v1,p1}.ndjson` | Frozen v1 interface, experiment configs, the shared 73-case v1 fixture and the 36-case P1 fixture (109 cases in `t03-contract`). |
 | Host | `host/pyproject.toml`, `host/requirements.lock`, `host/resiliencelab/*`, `host/tests/*` | Verifier, metrics, reports, orchestrator, REST/SSE API and host-only tests. |
 | Runner | `scripts/*.py`, `scripts/rl_package.py`, `scripts/rl_demo.py`, `scripts/rl_demo_tts.py`, `scripts/rl_demo_capture.py`, `scripts/rl.ps1`, `scripts/qnx-env.cmd`, `scripts/target/capabilities.sh`, `scripts/tests/*`, `scripts/tests/test_package.py` | Allowlisted build/deploy/integration/matrix/release/package commands, the separate QEMU bring-up/deploy/probe commands, and their evidence tests. |
 | Experiments and suites | `experiments/*.yaml`, `experiments/suites/*.yaml` | Frozen presets, the P1 CPU-load and sensor-fault presets, and the serial regression suite. |
@@ -242,6 +242,7 @@ target/workloads/fallback.hpp
 target/workloads/fusion.cpp
 target/workloads/sensor.cpp
 target/workloads/workload_common.hpp
+tests/fixtures/contract/p1.ndjson
 tests/fixtures/contract/v1.ndjson
 ui/README.md
 ui/index.html

@@ -4,8 +4,8 @@ Status words: **PASS** = accepted with real evidence at the stated level, **BLOC
 
 | ID | Feature | Status | Level | Evidence |
 | --- | --- | --- | --- | --- |
-| P1-01 | Bounded CPU load injection | PASS | LIVE_QNX | Build `20261206T074434Z-bbd23631`. Protected run: 0 deadline misses, latency p95 1,243 us, jitter p99 1,506 us, recovery 19.7 ms. Independent re-verification: `artifacts/baseline/p0-g3/p1-live-verification.json`. The first attempt failed on three code defects and is retained (`artifacts/env/20261206T110001Z-a3b00151/` to `...154/`). The accepted run used the direct Supervisor path; the Host API/CLI path is INVALID on the final-matrix build (see below). |
-| P1-02 | Sensor fault injection | PASS | LIVE_QNX | Same build. Protected run: 0 misses, degraded rate 0.158, recovery 30.2 ms, 0 required drops. Control reports `stale_timestamp` after the cache fix (commit `5b3faa0`). The accepted run used the direct Supervisor path; the Host API/CLI path is INVALID on the final-matrix build (see below). |
+| P1-01 | Bounded CPU load injection | PASS | LIVE_QNX | Build `20261206T134007Z-6ce91bd9` (FIX-010 fixed). Host API/CLI path, protected cpu-load run `9d7c5a90-de1b-435b-a684-83f7c4f5553d`: `COMPLETED`/`PASS`/`LIVE`, 2,648 events, 0 deadline misses, 100% valid output, latency p95 1,466 us, jitter p99 1,653 us, recovery 20.156 ms, 0 required drops. Receipt `artifacts/baseline/p0-g3/fix010-host-path.json`. The earlier direct-Supervisor run (`171403c1-bce2-4dec-90ae-e57dd1065c1f`, p95 1,874 us, jitter p99 2,043 us, recovery 20.019 ms) is retained as history. |
+| P1-02 | Sensor fault injection | PASS | LIVE_QNX | Same build. Host API/CLI path, protected sensor-fault run `c9fd644b-4b7e-426b-9e60-127bec152c8b`: `COMPLETED`/`PASS`/`LIVE`, 2,644 events, 0 misses, degraded rate 0.159, recovery 29.529 ms, 0 required drops. Control reports `stale_timestamp` after the cache fix (commit `5b3faa0`). The earlier direct-Supervisor run (`c2054da4-62c5-4d61-a091-23781fc33dc7`, degraded 0.160, recovery 39.828 ms) is retained as history. |
 | P1-03 | Kernel tracing | BLOCKED | Guest probe | `tracelogger` on the guest exits 255 with `tracelog_start: Operation not permitted`; `pidin -p 1` is also denied, so the booted kernel variant is unconfirmed. No trace was captured and no application event is presented as a kernel trace. `docs/P1_KERNEL_TRACE_ASSESSMENT.md`, `artifacts/baseline/p0-g3/p1-03-trace-guest-check.json`. |
 | P1-04 | HAM integration | BLOCKED / DEFERRED | SDK inspection | The installed SDP has HAM documentation but no `ham`, `hamctrl`, `libham` or header. Supervisor stays the only recovery backend. `docs/P1_HAM_ASSESSMENT.md`. |
 | P1-05 | Fault dependency graph | PASS | HOST_VERIFIED | `host/resiliencelab/causality.py`; edges carry evidence references and distinguish confirmed, rule-inferred and temporal-only relations. Host tests pass. No separate live-QNX run exists for the graph itself; it reads stored real logs. |
@@ -14,52 +14,69 @@ Status words: **PASS** = accepted with real evidence at the stated level, **BLOC
 | P1-08 | Dashboard integration | PASS | Host UI against real stored data | Benchmark view with bootstrap intervals, capability panels, dependency graph, batches, integrity indicator and report export. Kernel trace, HAM and the resource manager appear as Unsupported or Disabled with their real reasons and no timeline. UI build and 26 tests pass; screenshots `artifacts/baseline/p0-g3/p1-08-*.png` (local). The screenshots were taken with the target offline; no live run was driven through the UI in this check. |
 | P1-09 | QNX codelab | PASS | LIVE_QNX | `docs/CODELAB.md`. Guest run: `ping` 5/5, `bench` 200 cycles with 0 misses, `stall` gives `ETIMEDOUT` then recovers, `kill` gives `EBADF` then `ENOENT`. The first run failed on an inverted guard and was fixed and rerun. A fresh-checkout run by someone other than the author is NOT_RUN. |
 
-## Host API/CLI path for the P1 presets on build `20261206T095529Z-f60ac6a6`
+## FIX-010 closure: Host API/CLI path for the P1 presets
 
-The accepted P1-01/P1-02 runs above were produced by the direct Supervisor
-integration path (`rl.py integration --case t12-*`), which starts
-`rl-supervisor` over SSH and does not send `START_RUN` through the Gateway.
-The Host API, CLI and dashboard do use `START_RUN`.
-
-On the final-matrix build that path rejects both P1 presets before any
-workload starts. The Gateway answers
+Historical failure (retained). On build `20261206T095529Z-f60ac6a6` the Host
+API/CLI path rejected both P1 presets at `START_RUN`. The Gateway answered
 `VALIDATION_ERROR: experiment.fault: unknown key 'duration_ms'` because the
-shared frozen v1 experiment validator in `target/common/contracts.cpp` allows
-only the `process_crash`/`ipc_delay` fault shape. The Gateway's preset table
-and the Supervisor already support the P1 presets; the validator was never
-extended for the additive P1 fault fields.
-
-Observed evidence:
+shared v1 experiment validator in `target/common/contracts.cpp` allowed only
+the `process_crash`/`ipc_delay` fault shape. Observed runs:
 
 - `0dd1891a-15e6-4a6d-a2e3-792a5125b073` (dashboard) and
   `4dc899e1-55c6-445e-857f-b16d3f400c0e` (CLI), cpu-load: `ERROR`/`INVALID`,
-  0 events, `GATEWAY_ERROR: GatewayRemoteError`.
+  0 events.
 - `6f02cf18-71ac-4820-baab-3ab80be5289c` (dashboard), sensor-fault:
   `ERROR`/`INVALID`, 0 events.
-- `ec991a67-81ec-43e3-9dd0-174202fff99b` (CLI, cpu-load) and
-  `5808b653-affd-4596-85c0-da05296b4c6f` (CLI, sensor-fault), reproduced with
-  the host reason detail: `GATEWAY_ERROR: GatewayRemoteError:
+- `ec991a67-81ec-43e3-9dd0-174202fff99b` (CPU load) and
+  `5808b653-affd-4596-85c0-da05296b4c6f` (sensor fault), both `ERROR`/`INVALID`,
+  0 events, reason `GATEWAY_ERROR: GatewayRemoteError:
   VALIDATION_ERROR: experiment.fault: unknown key 'duration_ms'`.
-- Guest storage inventory (`20261206T132342Z-e03dd242`) contains none of the
-  rejected run IDs: `START_RUN` failed before a Supervisor was spawned, so no
-  guest run directory or stale process was involved.
-- The deployment is the expected build: `target-smoke` session
-  `20261206T131957Z-32f5956d`, exit 0, 14/14 hashes matched, P00-P07 PASS.
-- The same build still runs the P1 workloads through the direct Supervisor
-  path: `171403c1-bce2-4dec-90ae-e57dd1065c1f` (cpu-load, 0 misses, p95
-  1,874 us, jitter p99 2,043 us, recovery 20.019 ms, 2,648 events) and
-  `c2054da4-62c5-4d61-a091-23781fc33dc7` (sensor-fault, 0 misses, degraded
-  0.160, recovery 39.828 ms, 0 required drops, 2,645 events), both PASS.
-- Protected C02 on the same deployment after the host diagnostic change:
-  `c21b10c2-a227-4d87-b9db-1523bea2986d`, `COMPLETED`/`PASS`/`LIVE`,
-  2,643 events, recovery 190.402 ms, 0 misses.
+- Guest inventory `20261206T132342Z-e03dd242` contains none of those IDs: no
+  Supervisor was spawned.
 
-Impact: the final-matrix build supports the P1 workloads at the target layer
-but not through the product's live API/CLI/dashboard start path. The fix is a
-target source change (additive fault validation plus canonical hash emission
-in `target/common/contracts.cpp`), so it needs a new build, deploy and matrix;
-the decision is tracked as `FIX-010` in `docs/DEFECT_REGISTER.md`. Until then
-P1-01/P1-02 must not be presented as a Host API pass on this build.
+Fix (additive, build `20261206T134007Z-6ce91bd9`):
+
+- `target/common/contracts.cpp` `validate_experiment` now accepts `cpu_load`
+  (`at_ms`, `intensity_percent` 1-100, `duration_ms` 1-30000) and
+  `sensor_fault` (`at_ms`, `duration_ms` 1-5000, 1-4 unique registered modes,
+  at least a 50 ms sub-window per mode) with the second-level cross-field
+  rules from the Host model. `emit_canonical` emits the fields in sorted order,
+  so the recomputed SHA-256 equals the Host `config_hash`
+  `4017693101e6f3e5f2da239f674f29a8df4a9b02272c79d9200d3d4859a14a4c`
+  (cpu-load) and
+  `1fed6fb7b9074d6f779e84f728fbf2b6bd570668c6bff31baccb1570d6ec0acd`
+  (sensor-fault). The v1 crash/delay branches and their canonical bytes are
+  unchanged, and `tests/fixtures/contract/v1.ndjson` is byte-identical
+  (SHA-256 `b212f28ca8b73af0b3da323b4c8ae185ba987d0efca1333329d6cb60fc2d0779`).
+- The same validator now accepts the P1 event surface the Gateway relays:
+  `CPU_LOAD`/`SENSOR_FAULT` with `schema_version: 2`, the `cpuload` source and
+  service, and `cpu_load`/`sensor_fault` fault types with `sensor`/`cpuload`
+  targets. A new 36-case fixture (`tests/fixtures/contract/p1.ndjson`) adds
+  4 positive presets (canonical bytes and Host SHA-256 checked in the guest),
+  17 negative experiment cases and 15 event cases. `t03-contract` runs
+  109 cases (73 unchanged v1 + 36 P1) and PASSed in the guest:
+  `artifacts/env/20261206T134138Z-fff579eb/integration-t03-contract.json`.
+- The first live attempt still ended `INVALID`: the Host's own stored-event
+  re-encoding wrote `CPU_LOAD.data.measured_percent` as a JSON string, so the
+  independent verifier rejected its own output. Run
+  `b1c4fd61-458a-4e7a-a097-2cada6e46a41` is retained unchanged as that
+  observed failure. `host/resiliencelab/orchestrator.py` now keeps that field
+  numeric; a host regression test covers the round trip.
+
+New live evidence (Host CLI/API, same `RunManager` path as the dashboard):
+
+- cpu-load `9d7c5a90-de1b-435b-a684-83f7c4f5553d`: `COMPLETED`/`PASS`/`LIVE`,
+  2,648 events, 0 deadline misses, 100% valid output, latency p95 1,466 us,
+  jitter p99 1,653 us, recovery 20.156 ms, 0 required drops.
+- sensor-fault `c9fd644b-4b7e-426b-9e60-127bec152c8b`: `COMPLETED`/`PASS`/`LIVE`,
+  2,644 events, 0 misses, degraded rate 0.159, recovery 29.529 ms, 0 required
+  drops.
+
+Both reports are under `artifacts/runs/<run_id>/`; the combined receipt is
+`artifacts/baseline/p0-g3/fix010-host-path.json`. The build changes only
+`rl-gateway` and `rl-contract-check`; Supervisor, sensor, fusion, control and
+`rl-cpuload` hashes are identical to the previous build, and `target-smoke`
+hash-matched all 15 deployed files with P00-P07 PASS.
 
 ## Entries for the public feature list
 
@@ -68,4 +85,4 @@ Not allowed: kernel tracing, HAM.
 
 ## Gate result
 
-G3.2 holds for the direct Supervisor path. Blocked items have a risk decision: no effect on P0, features hidden or shown as Unsupported in the dashboard. The Host API/CLI path for P1-01/P1-02 is currently INVALID on build `20261206T095529Z-f60ac6a6` (target Gateway validator defect `FIX-010`); do not call those presets through the Host API until a fixed build is deployed and re-accepted.
+G3.2 holds for the Host API/CLI path on build `20261206T134007Z-6ce91bd9`: FIX-010 is fixed, both P1 presets complete `PASS`/`LIVE`, and the v1 fixture is unchanged. Blocked items have a risk decision: no effect on P0, features hidden or shown as Unsupported in the dashboard. Kernel tracing and HAM remain `BLOCKED` as recorded above.

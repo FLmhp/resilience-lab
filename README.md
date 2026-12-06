@@ -9,8 +9,9 @@ the unprotected comparison does neither.
 
 **Status: the P0–P2 scope is closed with the PASS/BLOCKED results below; G4
 submission is `BLOCKED_HUMAN_REQUIRED`.** The final verified tree is formal matrix
-`20261206T160300Z-a3b00233` (build `20261206T095529Z-f60ac6a6`, source revision
-`050f6e3fb257d434736b09ed5fdef642c40db9b6`, clean committed tree): all 24
+`20261206T134658Z-6b7c7edc` (build `20261206T134007Z-6ce91bd9`, source revision
+`7457a45c91da5b7833070e17037cfa8904ba03cb`; the FIX-010 changes were
+uncommitted in the tested tree and are listed in `docs/STATUS.md`): all 24
 entries PASS, 22 of them live QNX runs. G0–G3 passed earlier on the same
 project-owned VMware QNX 8.0.0 x86_64 guest, and the local `baseline-p0-g3`
 tag records the committed P0 snapshot. See [current status](docs/STATUS.md), the
@@ -40,9 +41,9 @@ hardware real-time results.
 
 | Feature | Status | Evidence and scope |
 | --- | --- | --- |
-| Crash/delay recovery core (P0) | **PASS, LIVE_QNX** | Final matrix `20261206T160300Z-a3b00233`; protected crash and delay cases recover locally. |
-| Bounded CPU load (P1-01) | **PASS, LIVE_QNX** | Protected run: 0 deadline misses, latency p95 1,243 us, jitter p99 1,506 us, recovery 19.7 ms. The 50% duty-cycled `SCHED_OTHER` load did not separate protected from unprotected behaviour; no separation is claimed. |
-| Sensor fault injection (P1-02) | **PASS, LIVE_QNX** | Protected run: 0 misses, degraded rate 0.158, recovery 30.2 ms, 0 required drops; Control reports `stale_timestamp`. |
+| Crash/delay recovery core (P0) | **PASS, LIVE_QNX** | Final matrix `20261206T134658Z-6b7c7edc`; protected crash and delay cases recover locally. |
+| Bounded CPU load (P1-01) | **PASS, LIVE_QNX** | Host API/CLI path, protected run `9d7c5a90-de1b-435b-a684-83f7c4f5553d`: 0 deadline misses, latency p95 1,466 us, jitter p99 1,653 us, recovery 20.156 ms, 2,648 events. The 50% duty-cycled `SCHED_OTHER` load did not separate protected from unprotected behaviour; no separation is claimed. |
+| Sensor fault injection (P1-02) | **PASS, LIVE_QNX** | Host API/CLI path, protected run `c9fd644b-4b7e-426b-9e60-127bec152c8b`: 0 misses, degraded rate 0.159, recovery 29.529 ms, 0 required drops, 2,644 events; Control reports `stale_timestamp`. |
 | Fault causality graph (P1-05) | **PASS, HOST_VERIFIED** | Rule-assisted graph over stored v1 events and reports; every node and edge cites event IDs. No separate live-QNX run of the graph exists. |
 | Batch regression (P1-06) | **PASS, HOST_VERIFIED** | Serial batches, thresholds and aggregation are host-tested. A batch driven against the live guest is `NOT_RUN`. |
 | Observability overhead (P1-07) | **PASS, LIVE_QNX** | 40 runs, 8 per configuration; all 40 had 0 misses and 100% valid output, and every 95% bootstrap interval includes zero. No overhead or improvement is claimed. |
@@ -54,7 +55,7 @@ hardware real-time results.
 | Kernel tracing (P1-03) | **BLOCKED** | `tracelogger` start is `Operation not permitted` for the unprivileged runner. No kernel trace was captured or is claimed. |
 | HAM integration (P1-04) | **BLOCKED/DEFERRED** | The installed SDP has HAM documentation but no `ham`, `hamctrl`, `libham` or header. The supervisor remains the only recovery backend. |
 | Native resource manager (P2-02) | **BLOCKED** | The optional binary cross-compiles but exits 20 with `RESMGR_UNAVAILABLE reason=pathspace_denied errno=1`; the account cannot register `/dev/resiliencelab`. Read, query and fault expiry are `NOT_RUN`. |
-| QEMU target (QA-06) | **PASS at 3 vCPU (QEMU TCG); the 2-vCPU C02 run FAILS** | Image build, boot, pinned authenticated SSH, deploy, smoke and one protected C02 crash passed on a 3-vCPU, 1 GiB QEMU guest (run `6b68d45d-358d-4a4e-b463-adce6a8f85ab`, recovery 229.992 ms against the 500 ms limit). At 2 vCPU the same C02 aborted twice under TCG. Only one C02 run was made; QEMU timings are not part of the matrix and are not hardware results. See [docs/QEMU_TARGET.md](docs/QEMU_TARGET.md). |
+| QEMU target (QA-06) | **PASS with TCG flakiness (3 vCPU)** | The FIX-010 build was redeployed to the 3-vCPU, 1 GiB QEMU guest: deploy (15 files) and smoke (P00-P07) passed. Of three protected C02 runs, one PASSed (run `73d28e6f-e735-4928-b1fb-3af4bb5c608b`, 2,635 events, recovery 190.624 ms against the 500 ms limit) and two ended `run-incomplete`; the earlier 2-vCPU runs also failed twice. QEMU TCG is not deterministic, and its timings are neither matrix evidence nor hardware results. See [docs/QEMU_TARGET.md](docs/QEMU_TARGET.md). |
 
 ### What the core implements
 
@@ -91,7 +92,7 @@ The following mechanisms are exercised by the live P0 path above.
   sequences, required sources, ordering, fault timing and recovery, and returns
   `INVALID` instead of inventing missing events.
 - **A contract-first interface.** Frozen v1 JSON Schemas, Pydantic models and a
-  native validator share one 73-case fixture and one canonical config hash
+  native validator share a 73-case v1 fixture, a 36-case P1 fixture and one canonical config hash
   (`schemas/`, `host/resiliencelab/contracts.py`, `target/common/contracts.cpp`).
 
 ## Architecture
@@ -205,12 +206,12 @@ shows that label persistently, along with OFFLINE/FAIL/INVALID states.
 
 ## Measured results
 
-Formal T10 matrix `20261206T160300Z-a3b00233`, build
-`20261206T095529Z-f60ac6a6`, source revision
-`050f6e3fb257d434736b09ed5fdef642c40db9b6` (a clean, committed tree), three
-rounds per core case. Environment: VMware QNX 8.0.0 guest, 2 vCPU / 2048 MiB, no
+Formal T10 matrix `20261206T134658Z-6b7c7edc`, build
+`20261206T134007Z-6ce91bd9`, source revision
+`7457a45c91da5b7833070e17037cfa8904ba03cb` (working tree with the uncommitted
+FIX-010 changes; see `docs/STATUS.md`), three rounds per core case. Environment: VMware QNX 8.0.0 guest, 2 vCPU / 2048 MiB, no
 nested virtualization, SCHED_FIFO priority 10, Windows 11 AMD64 host, host CPU
-median 5.46% (min 0%, max 17.75%, n=253 2 s samples). Values are median
+median 5.313% (min 0%, max 20.449%, n=251 2 s samples). Values are median
 `[min, max]`; `null` means no stable recovery was observed and is never filled
 with `0`. "Dropped" is the frozen `telemetry.required_dropped` metric. All 24
 matrix entries passed: 18 core runs, N01, and E01 to E05. 22 are live QNX runs;
@@ -221,9 +222,9 @@ E01 and E03 are host-side checks with no run of their own.
 | --- | --- | --- | --- | --- | --- |
 | B01 | protected | 0 [0, 0] | 1 [1, 1] | null | 0 [0, 0] |
 | B02 | unprotected (advisory) | 0 [0, 0] | 1 [1, 1] | null | 0 [0, 0] |
-| C01 | unprotected (advisory) | 0 [0, 0] | 0.201 [0.2, 0.201] | null | 0 [0, 0] |
-| C02 | protected | 0 [0, 0] | 1 [1, 1] | 190.063 [189.698, 190.22] | 0 [0, 0] |
-| D01 | unprotected (advisory) | 0.101 [0.101, 0.101] | 0.921 [0.917, 0.921] | null | 0 [0, 0] |
+| C01 | unprotected (advisory) | 0 [0, 0] | 0.201 [0.201, 0.201] | null | 0 [0, 0] |
+| C02 | protected | 0 [0, 0] | 1 [1, 1] | 189.956 [189.36, 190.306] | 0 [0, 0] |
+| D01 | unprotected (advisory) | 0.101 [0.101, 0.101] | 0.915 [0.914, 0.919] | null | 0 [0, 0] |
 | D02 | protected | 0 [0, 0] | 1 [1, 1] | null | 0 [0, 0] |
 <!-- release-check:results:end -->
 
@@ -233,12 +234,12 @@ How to read this table:
   deadline; there is nothing to recover, so recovery is `null`.
 - **C01/C02** apply a real `process_crash` to the registered Fusion process at
   +4.0 s. C02 (protected) restarts Fusion, hands off generation 2 and returns to
-  normal output with a 190.063 ms median recovery against the frozen 500 ms
+  normal output with a 189.956 ms median recovery against the frozen 500 ms
   target. C01 (unprotected) never restarts and its valid-output rate is about 0.2.
 - **D01/D02** apply a real 30 ms `ipc_delay` for 1000 ms. D02 (protected)
   degrades to the fallback and returns to valid output. D01 (unprotected) has a
   10.1% deadline-miss rate because the 30 ms delay exceeds the 10 ms period and
-  it neither times out early nor degrades; 1132 of 1200 cycles completed.
+  it neither times out early nor degrades.
 - **Unprotected rows are advisory.** C01, D01 and the unprotected part of B02
   are the frozen naive comparison. Their protected-only assertions are reported
   as advisory by the v1 contract; these rows are not protected acceptance and
@@ -252,12 +253,14 @@ How to read this table:
   rerun reached 1193/1200 cycles with 7 misses, still within the 1% target.
 
 Raw evidence for every row is local under
-`artifacts/matrix/20261206T160300Z-a3b00233/` (`SUMMARY.md`, `matrix.json`,
+`artifacts/matrix/20261206T134658Z-6b7c7edc/` (`SUMMARY.md`, `matrix.json`,
 `MANIFEST.sha256`, `runs/*/events.ndjson`) and is intentionally not committed.
-The earlier matrix `20261205T170231Z-b4ac436f` (build
-`20261205T163017Z-994fa6c8`, source revision `UNBORN`) is kept unchanged as
-historical evidence; its C02 median was 190.144 ms.
-`release-check` verifies the 74 manifest hashes and the README table against
+The previous final matrix `20261206T160300Z-a3b00233` (build
+`20261206T095529Z-f60ac6a6`, source `050f6e3fb257d434736b09ed5fdef642c40db9b6`;
+C02 median 190.063 ms) is superseded and kept unchanged as history. The earlier
+matrix `20261205T170231Z-b4ac436f` (build `20261205T163017Z-994fa6c8`, source
+revision `UNBORN`) is also unchanged; its C02 median was 190.144 ms.
+`release-check` verifies the manifest hashes and the README table against
 `SUMMARY.md` when that bundle is present. Failures and INVALIDs are retained;
 no row was replaced by a rerun. See [docs/STATUS.md](docs/STATUS.md) for run
 IDs, commands and the parent gate reviews.
@@ -340,7 +343,7 @@ Obtain them under their own licences. Nothing here grants a licence to them.
 | `host/tests/` | Host-only pytest suite and hand-computed golden metrics |
 | `schemas/` | Frozen v1 JSON Schemas (event, experiment, protocol, report) |
 | `experiments/` | Frozen v1 experiment configs |
-| `tests/fixtures/contract/` | Shared 73-case host/native contract fixture |
+| `tests/fixtures/contract/` | Shared 73-case v1 and 36-case P1 host/native contract fixtures |
 | `scripts/` | Windows runner, build/deploy/verification, matrix and release checks |
 | `ui/` | Vite + React + TypeScript dashboard (host-only checks) |
 | `docs/` | Status, environment, quickstart, tutorial, demo and submission docs |

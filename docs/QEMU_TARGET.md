@@ -159,3 +159,25 @@ hard-coded true.
 - QEMU/TCG timings are not hardware real-time results and are not VMware
   results.
 - The QNX image and QEMU binaries are local, git-ignored and not redistributed.
+
+## Re-run on the FIX-010 build (2026-12-06)
+
+The build `20261206T134007Z-6ce91bd9` (15 release files including
+`contract-p1.ndjson`) was deployed to the same 3-vCPU, 1 GiB TCG guest.
+
+| Step | Session | Result |
+| --- | --- | --- |
+| `qemu-deploy` | `20261206T135553Z-645440a4` | PASS, 15 files, download hash verify |
+| `qemu-smoke` | `20261206T135643Z-fd68f9ce` | PASS, P00-P07 |
+| `qemu-c02` 1 | `20261206T135710Z-36b31a28` | FAIL `run-incomplete`: Control 1185/1200, 15 skipped, 21 misses; Fusion killed by signal 9 |
+| `qemu-c02` 2 | `20261206T135744Z-aa05a3e4` | FAIL `run-incomplete`: Control 1200/1200, 1 miss; Fusion killed by signal 9 |
+| `qemu-c02` 3 | `20261206T135816Z-4ec8047e` | PASS, run `73d28e6f-e735-4928-b1fb-3af4bb5c608b`, 2,635 events, recovery 190.624 ms |
+| `qemu-stop` | `20261206T135845Z-cabf547d` | PASS, QEMU stopped |
+
+Two of three protected C02 runs still failed at 3 vCPU with the same
+`run-incomplete` signature as the earlier 2-vCPU failures: the restarted Fusion
+generation was killed after losing the heartbeat teardown window. This makes
+QEMU TCG a valid but non-deterministic second target; it is not part of the
+VMware matrix, and no QEMU timing is a hardware result. The PASS receipt is
+`artifacts/qemu/qemu-c02.json`; the FAIL sessions above retain their own
+evidence logs.

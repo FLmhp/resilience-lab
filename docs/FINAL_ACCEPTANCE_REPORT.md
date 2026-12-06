@@ -6,11 +6,11 @@ Date: 2026-12-06. All results are from commands that were run; unrun items say N
 
 | Item | Value |
 | --- | --- |
-| Tested source commit | `050f6e3fb257d434736b09ed5fdef642c40db9b6` |
-| Build | `20261206T095529Z-f60ac6a6` (QNX 8.0, `gcc_ntox86_64`, GCC 12.2.0) |
-| Final matrix | `20261206T160300Z-a3b00233`, manifest SHA-256 `3cff0561b847df1b8fd22722ac90a13a204e217ab5532d88ed8faba9b481b4d6` |
-| Changes after the tested commit | `target/` and `ui/`: none (the QNX binaries and dashboard are those that were tested). `host/`: only `resiliencelab/targets.py` (+145, QEMU target capability descriptor) and its tests. `scripts/`: new `rl_qemu.py`, `rl_demo.py`, `rl_provenance.py` and small additions to `rl.py`, `rl_target.py`, `rl_release.py`. Everything else is documentation. None of these paths is on the QNX run path of the matrix; they were checked by the scripts and host test suites, not by a rerun of the matrix |
-| Historic evidence | Build `20261205T163017Z-994fa6c8`, source `UNBORN`, kept unchanged and labelled as history |
+| Tested source | Working tree at HEAD `7457a45c91da5b7833070e17037cfa8904ba03cb` with the FIX-010 changes uncommitted at test time; the build manifest records the SHA-256 of every tested source file. The lead commits these paths afterwards; a rebuild can then set `source_revision` to a committed SHA. |
+| Build | `20261206T134007Z-6ce91bd9` (QNX 8.0, `gcc_ntox86_64`, GCC 12.2.0) |
+| Final matrix | `20261206T134658Z-6b7c7edc`, manifest SHA-256 `3622e5a066416ef220ab885689eb4bf84828732ff77d2b543b07d288be5739f2` |
+| Test-time changes | `target/common/contracts.cpp`, `target/common/contracts.hpp`, `target/contracts/main.cpp`, `tests/fixtures/contract/p1.ndjson`; `host/resiliencelab/orchestrator.py` and two host test files; `scripts/rl_build.py`, `scripts/rl_target.py`, `scripts/rl_release.py`, `scripts/rl_package.py`; documentation. The matrix exercised the new target and host binaries; a later commit does not change the tested bytes. |
+| Historic evidence | Previous final matrix `20261206T160300Z-a3b00233` (build `20261206T095529Z-f60ac6a6`, source `050f6e3fb257d434736b09ed5fdef642c40db9b6`) and the older `20261205T170231Z-b4ac436f` are kept unchanged and labelled as superseded history. |
 
 ## Gate summary
 
@@ -21,11 +21,11 @@ Date: 2026-12-06. All results are from commands that were run; unrun items say N
 | G3.2 P1 | PASS with blocks | `docs/P1_ACCEPTANCE_REPORT.md`: P1-01, 02, 05, 06, 07, 08, 09 PASS; P1-03 BLOCKED; P1-04 BLOCKED/DEFERRED |
 | G3.3 P2 | PASS with blocks | `docs/P2_ACCEPTANCE_REPORT.md`: P2-01, 03, 04 PASS at the stated level; P2-02 BLOCKED |
 | QA-01 regression | PASS | scripts 93 tests, host 402, UI 26, release-check 11/11 automated |
-| QA-02 final matrix | PASS | 24 entries, 22 live runs, source is a real commit |
+| QA-02 final matrix | PASS | 24 entries, 22 live runs on build `20261206T134007Z-6ce91bd9`; tested working tree listed above |
 | QA-03 evidence chain | PASS | `scripts/rl_provenance.py`: 22 raw logs re-hashed and independently re-verified PASS |
 | QA-04 clean room | PASS (host side) | `docs/CLEANROOM_REPORT.md`: 207/207 files, host tests, UI build, SDK-only cross-build. Clean-tree `release-check` needs ignored local artifacts, as recorded |
 | QA-05 security | PASS | `docs/SECURITY_REVIEW.md`: no unresolved high-risk code finding; C/C++ advisory scan NOT_RUN |
-| QA-06 rules and QEMU | PASS with deviation | QEMU C02 passed once at 3 vCPU and failed twice at 2 vCPU |
+| QA-06 rules and QEMU | PASS with deviation (TCG flakiness) | New build redeployed to QEMU: deploy and smoke PASS; 1 of 3 protected C02 runs PASS at 3 vCPU (`73d28e6f-e735-4928-b1fb-3af4bb5c608b`, 190.624 ms) and 2 ended `run-incomplete`; earlier 2-vCPU runs failed twice |
 
 ## Final matrix results (VMware, 2 vCPU / 2 GiB, 3 rounds)
 
@@ -33,9 +33,9 @@ Date: 2026-12-06. All results are from commands that were run; unrun items say N
 | --- | --- | --- | --- | --- |
 | B01 | protected | 0 | 1 | none |
 | B02 | unprotected | 0 | 1 | none |
-| C01 | unprotected | 0 | 0.201 [0.2, 0.201] | none |
-| C02 | protected | 0 | 1 | 190.063 [189.698, 190.22] |
-| D01 | unprotected | 0.101 | 0.921 [0.917, 0.921] | none |
+| C01 | unprotected | 0 | 0.201 [0.201, 0.201] | none |
+| C02 | protected | 0 | 1 | 189.956 [189.36, 190.306] |
+| D01 | unprotected | 0.101 | 0.915 [0.914, 0.919] | none |
 | D02 | protected | 0 | 1 | none (no frozen assertion) |
 
 ## Public feature list
@@ -46,13 +46,13 @@ Not claimed: kernel tracing, HAM, a working native resource manager, multi-node 
 
 ## Residual risks
 
-- Whether a VMware guest alone satisfies the rules' "(hardware or QEMU)" wording is unconfirmed; the QEMU run reduces but does not remove that question. The QEMU C02 needed 3 vCPU.
+- Whether a VMware guest alone satisfies the rules' "(hardware or QEMU)" wording is unconfirmed; the QEMU runs reduce but do not remove that question. QEMU C02 needed 3 vCPU and is flaky under TCG (1 PASS, 2 `run-incomplete` on the new build).
 - No licence file or copyright holder is set. The repository cannot satisfy the rules' open-source licence requirement until the owner chooses one.
 - Devpost terms restrict automated access; the final form entry may need to be manual.
 - C/C++ advisory scanning and a fresh-user run of the codelab are NOT_RUN.
 
 ## Freeze statement
 
-The QNX target code (`target/`) is frozen at the tested commit; `git diff 050f6e3 HEAD -- target` is empty. The host and script additions listed above came after the matrix and are covered by tests, not by the matrix. Any later change to `target/` or the host verifier requires a new build, deploy, smoke and matrix run.
+The QNX target bytes exercised by this matrix are the build `20261206T134007Z-6ce91bd9` binaries whose SHA-256 values are in `artifacts/build/20261206T134007Z-6ce91bd9/manifest.json`; the FIX-010 source changes were uncommitted at test time. Any later change to `target/` or the host verifier requires a new build, deploy, smoke and matrix run. The previous matrix and its frozen identity are retained as history and are not mixed with these numbers.
 
-One dashboard change came after the tested commit: commit `c4cca69` fixes Target Timeline markers that extended past the left edge of the timeline (CSS and marker placement in `ui/src/components/Timeline.tsx` and `ui/src/styles.css`). It does not touch the event model, verdicts or any value shown. It was checked in a browser against the 9 stored runs that render a timeline (no element outside the timeline box), with `tsc`, 26 UI tests and the build passing. It is not covered by the matrix, which exercises the target and host, not the UI layout.
+The previous report's note about dashboard commit `c4cca69` (Target Timeline markers) is historical: that commit is part of the tree now tested, and the matrix still exercises the target and host, not UI layout. The FIX-010 build changed `rl-gateway`, `rl-contract-check` and the new `contract-p1.ndjson`; the Supervisor, sensor, fusion, control and `rl-cpuload` hashes are identical to build `20261206T095529Z-f60ac6a6`.

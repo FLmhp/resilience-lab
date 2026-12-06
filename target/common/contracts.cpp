@@ -443,6 +443,9 @@ struct Experiment {
     std::int64_t delay_ms = 0;
     std::int64_t hold_ms = 0;
     bool has_delay = false;
+    std::int64_t intensity_percent = 0;
+    std::int64_t fault_duration_ms = 0;
+    std::vector<std::string> modes;
     bool restart = false;
     std::int64_t max_restarts = 0;
     std::int64_t backoff_ms = 0;
@@ -471,7 +474,21 @@ std::string emit_canonical(const Experiment& config) {
             out += ",\"delay_ms\":" + std::to_string(config.delay_ms);
             out += ",\"hold_ms\":" + std::to_string(config.hold_ms);
         }
+        if (config.fault_type == "cpu_load" || config.fault_type == "sensor_fault") {
+            out += ",\"duration_ms\":" + std::to_string(config.fault_duration_ms);
+        }
         out += ",\"id\":" + json_quote(config.fault_id);
+        if (config.fault_type == "cpu_load") {
+            out += ",\"intensity_percent\":" + std::to_string(config.intensity_percent);
+        }
+        if (config.fault_type == "sensor_fault") {
+            out += ",\"modes\":[";
+            for (std::size_t i = 0; i < config.modes.size(); ++i) {
+                if (i != 0) out.push_back(',');
+                out += json_quote(config.modes[i]);
+            }
+            out += "]";
+        }
         out += ",\"target\":" + json_quote(config.fault_target);
         out += ",\"type\":" + json_quote(config.fault_type);
         out.push_back('}');
@@ -503,16 +520,19 @@ bool validate_source(const Json& value, const char* context, bool allow_gateway,
     if (!value.is_string()) return fail(error, std::string(context) + " must be a string");
     const std::string source = value.get<std::string>();
     if (allow_gateway) {
-        return require_enum(source, {"sensor", "fusion", "control", "supervisor", "gateway"},
+        return require_enum(source,
+                            {"sensor", "fusion", "control", "supervisor", "gateway", "cpuload"},
                             error, context);
     }
-    return require_enum(source, {"sensor", "fusion", "control", "supervisor"}, error, context);
+    return require_enum(source, {"sensor", "fusion", "control", "supervisor", "cpuload"}, error,
+                        context);
 }
 
 bool validate_service(const Json& data, std::string& error, const char* context) {
     std::string service;
     if (!get_string(data, "service", service, error, context)) return false;
-    return require_enum(service, {"sensor", "fusion", "control", "supervisor"}, error, context);
+    return require_enum(service, {"sensor", "fusion", "control", "supervisor", "cpuload"}, error,
+                        context);
 }
 
 bool validate_reason(const Json& data, std::string& error, const char* context) {
@@ -663,9 +683,12 @@ bool validate_event_data(const std::string& kind, const Json& data, std::int64_t
         if (!get_string(data, "fault_id", id, error, "data")) return false;
         if (!ascii_identifier(id)) return fail(error, "data.fault_id must be an ASCII identifier");
         if (!get_string(data, "type", type, error, "data")) return false;
-        if (!require_enum(type, {"process_crash", "ipc_delay"}, error, "data.type")) return false;
+        if (!require_enum(type, {"process_crash", "ipc_delay", "cpu_load", "sensor_fault"}, error,
+                          "data.type"))
+            return false;
         if (!get_string(data, "target", target, error, "data")) return false;
-        if (target != "fusion") return fail(error, "data.target must be 'fusion'");
+        if (!require_enum(target, {"fusion", "sensor", "cpuload"}, error, "data.target"))
+            return false;
         if (!validate_reason(data, error, "data")) return false;
         if (kind == "FAULT_APPLIED") {
             std::int64_t applied = 0;
@@ -793,6 +816,44 @@ bool validate_event_data(const std::string& kind, const Json& data, std::int64_t
         return true;
     }
 
+    if (kind == "CPU_LOAD") {
+        if (!check_keys(data,
+                        {"intensity_percent", "window_ms", "busy_us", "wall_us",
+                         "measured_percent"},
+                        {}, error, "data"))
+            return false;
+        std::int64_t intensity = 0, window = 0, busy = 0, wall = 0;
+        if (!get_i64(data, "intensity_percent", 1, 100, intensity, error, "data")) return false;
+        if (!get_i64(data, "window_ms", 0, 60000, window, error, "data")) return false;
+        if (!get_i64(data, "busy_us", 0, kMaxTime, busy, error, "data")) return false;
+        if (!get_i64(data, "wall_us", 1, kMaxTime, wall, error, "data")) return false;
+        const auto measured = data.find("measured_percent");
+        if (measured == data.end() || !measured->is_number())
+            return fail(error, "data.measured_percent must be a number");
+        const double percent = measured->get<double>();
+        if (!(percent >= 0.0 && percent <= 100.0))
+            return fail(error, "data.measured_percent must be within 0..100");
+        if (busy > wall) return fail(error, "data.busy_us must not exceed data.wall_us");
+        return true;
+    }
+
+    if (kind == "SENSOR_FAULT") {
+        if (!check_keys(data, {"mode", "active", "cycle_index", "reason"}, {}, error, "data"))
+            return false;
+        std::string mode;
+        if (!get_string(data, "mode", mode, error, "data")) return false;
+        if (!require_enum(mode,
+                          {"stale_timestamp", "invalid_status", "bounded_value_anomaly",
+                           "delayed_update"},
+                          error, "data.mode"))
+            return false;
+        bool active = false;
+        if (!get_bool(data, "active", active, error, "data")) return false;
+        std::int64_t cycle = 0;
+        if (!get_i64(data, "cycle_index", 0, kMaxTime, cycle, error, "data")) return false;
+        return validate_reason(data, error, "data");
+    }
+
     return fail(error, "unknown event kind '" + kind + "'");
 }
 
@@ -802,7 +863,8 @@ const std::set<std::string>& event_kinds() {
         "PROCESS_EXITED",  "HEARTBEAT",        "HEALTH_CHANGED", "FAULT_REQUESTED",
         "FAULT_APPLIED",   "FAULT_CLEARED",    "IPC_RESULT",     "CONTROL_CYCLE",
         "CYCLE_SKIPPED",   "FALLBACK_ENTER",   "FALLBACK_EXIT",  "RECOVERY_STARTED",
-        "RECOVERY_STABLE", "RECOVERY_FAILED",  "TELEMETRY_DROPPED", "CLEANUP_RESULT"};
+        "RECOVERY_STABLE", "RECOVERY_FAILED",  "TELEMETRY_DROPPED", "CLEANUP_RESULT",
+        "CPU_LOAD",        "SENSOR_FAULT"};
     return kinds;
 }
 
@@ -1266,7 +1328,7 @@ bool validate_event(const Json& event, std::string& error) {
         return false;
 
     std::int64_t version = 0;
-    if (!get_i64(event, "schema_version", 1, 1, version, error, "event")) return false;
+    if (!get_i64(event, "schema_version", 1, 2, version, error, "event")) return false;
 
     std::string run_id, boot_id, source, kind, severity;
     if (!get_string(event, "run_id", run_id, error, "event")) return false;
@@ -1275,7 +1337,8 @@ bool validate_event(const Json& event, std::string& error) {
     if (!lowercase_uuid(boot_id))
         return fail(error, "event.target_boot_id must be a lowercase UUID");
     if (!get_string(event, "source_id", source, error, "event")) return false;
-    if (!require_enum(source, {"sensor", "fusion", "control", "supervisor", "gateway"}, error,
+    if (!require_enum(source,
+                      {"sensor", "fusion", "control", "supervisor", "gateway", "cpuload"}, error,
                       "event.source_id"))
         return false;
     std::int64_t generation = 0, seq = 0, mono_us = 0;
@@ -1285,6 +1348,9 @@ bool validate_event(const Json& event, std::string& error) {
     if (!get_string(event, "kind", kind, error, "event")) return false;
     if (event_kinds().find(kind) == event_kinds().end())
         return fail(error, "event.kind is unknown");
+    const bool version_two_kind = kind == "CPU_LOAD" || kind == "SENSOR_FAULT";
+    if (version_two_kind ? version != 2 : version != 1)
+        return fail(error, "event.schema_version does not match the event kind");
     if (!get_string(event, "severity", severity, error, "event")) return false;
     if (!require_enum(severity, {"INFO", "WARN", "ERROR"}, error, "event.severity")) return false;
 
@@ -1403,10 +1469,20 @@ bool validate_experiment(const ParsedJson& document, const std::string& config_p
     if (!fault_it->is_null()) {
         const Json& fault = *fault_it;
         if (!fault.is_object()) return fail(error, "experiment.fault must be null or an object");
-        const bool delay = fault.contains("type") && fault.at("type").is_string() &&
-                           fault.at("type") == "ipc_delay";
-        if (delay) {
+        const std::string hint = fault.contains("type") && fault.at("type").is_string()
+                                     ? fault.at("type").get<std::string>()
+                                     : std::string();
+        if (hint == "ipc_delay") {
             if (!check_keys(fault, {"id", "type", "target", "at_ms", "delay_ms", "hold_ms"}, {},
+                            error, "experiment.fault"))
+                return false;
+        } else if (hint == "cpu_load") {
+            if (!check_keys(fault,
+                            {"id", "type", "target", "at_ms", "intensity_percent", "duration_ms"},
+                            {}, error, "experiment.fault"))
+                return false;
+        } else if (hint == "sensor_fault") {
+            if (!check_keys(fault, {"id", "type", "target", "at_ms", "duration_ms", "modes"}, {},
                             error, "experiment.fault"))
                 return false;
         } else {
@@ -1417,13 +1493,18 @@ bool validate_experiment(const ParsedJson& document, const std::string& config_p
         if (!ascii_identifier(parsed.fault_id))
             return fail(error, "experiment.fault.id must be an ASCII identifier");
         if (!get_string(fault, "type", parsed.fault_type, error, "experiment.fault")) return false;
-        if (!require_enum(parsed.fault_type, {"process_crash", "ipc_delay"}, error,
+        if (!require_enum(parsed.fault_type,
+                          {"process_crash", "ipc_delay", "cpu_load", "sensor_fault"}, error,
                           "experiment.fault.type"))
             return false;
         if (!get_string(fault, "target", parsed.fault_target, error, "experiment.fault"))
             return false;
-        if (parsed.fault_target != "fusion")
-            return fail(error, "experiment.fault.target must be 'fusion'");
+        const char* expected_target = parsed.fault_type == "cpu_load"
+                                          ? "cpuload"
+                                          : parsed.fault_type == "sensor_fault" ? "sensor" : "fusion";
+        if (parsed.fault_target != expected_target)
+            return fail(error, std::string("experiment.fault.target must be '") + expected_target +
+                                   "'");
         if (!get_i64(fault, "at_ms", parsed.warmup_ms, parsed.duration_ms - 1, parsed.at_ms, error,
                      "experiment.fault"))
             return false;
@@ -1435,6 +1516,40 @@ bool validate_experiment(const ParsedJson& document, const std::string& config_p
             if (parsed.at_ms + parsed.hold_ms > parsed.duration_ms)
                 return fail(error, "experiment.fault window runs past duration_ms");
             parsed.has_delay = true;
+        } else if (parsed.fault_type == "cpu_load") {
+            if (!get_i64(fault, "intensity_percent", 1, 100, parsed.intensity_percent, error,
+                         "experiment.fault"))
+                return false;
+            if (!get_i64(fault, "duration_ms", 1, 30000, parsed.fault_duration_ms, error,
+                         "experiment.fault"))
+                return false;
+            if (parsed.at_ms + parsed.fault_duration_ms > parsed.duration_ms)
+                return fail(error, "experiment.fault window runs past duration_ms");
+        } else if (parsed.fault_type == "sensor_fault") {
+            if (!get_i64(fault, "duration_ms", 1, 5000, parsed.fault_duration_ms, error,
+                         "experiment.fault"))
+                return false;
+            const auto modes_it = fault.find("modes");
+            if (modes_it == fault.end() || !modes_it->is_array() || modes_it->empty() ||
+                modes_it->size() > 4)
+                return fail(error, "experiment.fault.modes must contain 1..4 modes");
+            std::set<std::string> seen_modes;
+            for (const Json& mode : *modes_it) {
+                if (!mode.is_string())
+                    return fail(error, "experiment.fault.modes entries must be strings");
+                const std::string value = mode.get<std::string>();
+                if (!one_of(value, {"stale_timestamp", "invalid_status",
+                                    "bounded_value_anomaly", "delayed_update"}))
+                    return fail(error, "experiment.fault.modes: illegal mode '" + value + "'");
+                if (!seen_modes.insert(value).second)
+                    return fail(error, "experiment.fault.modes must be unique");
+                parsed.modes.push_back(value);
+            }
+            if (parsed.at_ms + parsed.fault_duration_ms > parsed.duration_ms)
+                return fail(error, "experiment.fault window runs past duration_ms");
+            if (parsed.fault_duration_ms <
+                static_cast<std::int64_t>(50) * static_cast<std::int64_t>(parsed.modes.size()))
+                return fail(error, "experiment.fault.duration_ms gives a mode less than 50 ms");
         }
         parsed.has_fault = true;
     }
@@ -1457,6 +1572,10 @@ bool validate_experiment(const ParsedJson& document, const std::string& config_p
     }
     if (parsed.mode == "unprotected" && parsed.restart)
         return fail(error, "restart is disabled in unprotected mode");
+    if (parsed.has_fault &&
+        (parsed.fault_type == "cpu_load" || parsed.fault_type == "sensor_fault") &&
+        (parsed.restart || parsed.max_restarts != 0))
+        return fail(error, "experiment.recovery.restart must be false for bounded P1 faults");
     if (!get_i64(*recovery, "backoff_ms", 100, 100, parsed.backoff_ms, error,
                  "experiment.recovery"))
         return false;
@@ -1480,7 +1599,9 @@ bool validate_experiment(const ParsedJson& document, const std::string& config_p
             return false;
         if (!one_of(parsed_assertion.metric,
                     {"control.deadline_miss_rate", "control.valid_output_rate",
-                     "recovery.duration_ms", "telemetry.required_dropped"}))
+                     "recovery.duration_ms", "telemetry.required_dropped",
+                     "control.latency_p95_us", "control.jitter_p99_us",
+                     "control.degraded_rate", "load.measured_percent"}))
             return fail(error, "experiment.assertions metric is not registered");
         if (!metrics.insert(parsed_assertion.metric).second)
             return fail(error, "experiment.assertions metrics must be unique");
@@ -1513,8 +1634,8 @@ bool validate_experiment(const ParsedJson& document, const std::string& config_p
 }
 
 bool load_fixture_file(const std::string& file_name, std::string& text, std::string& error) {
-    if (file_name != kFixtureFileName)
-        return fail(error, "fixture name must be exactly '" + std::string(kFixtureFileName) + "'");
+    if (file_name != kFixtureFileName && file_name != kFixtureFileNameP1)
+        return fail(error, "fixture name must be 'contract-v1.ndjson' or 'contract-p1.ndjson'");
     std::ifstream input(file_name, std::ios::binary);
     if (!input) return fail(error, "cannot open fixed fixture file " + file_name);
     input.seekg(0, std::ios::end);

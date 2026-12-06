@@ -14,6 +14,25 @@ Verification labels used below:
 
 ## [Unreleased]
 
+### Fixed
+
+- FIX-010: the Gateway experiment validator now accepts the additive P1
+  `cpu_load` and `sensor_fault` fault shapes with the Host bounds and emits
+  them in canonical order, so the Host API/CLI/dashboard can start both
+  presets. The P1 event surface (`CPU_LOAD`, `SENSOR_FAULT`, `cpuload` source
+  and service, `schema_version: 2`) is validated too. The v1 crash/delay
+  canonical bytes and `tests/fixtures/contract/v1.ndjson` are unchanged; a
+  new 36-case P1 fixture makes `t03-contract` 109 cases. Build
+  `20261206T134007Z-6ce91bd9` (working tree at HEAD `7457a45c`; only
+  `rl-gateway` and `rl-contract-check` changed): live Host-path cpu-load
+  `9d7c5a90-de1b-435b-a684-83f7c4f5553d` and sensor-fault
+  `c9fd644b-4b7e-426b-9e60-127bec152c8b` both `COMPLETED`/`PASS`/`LIVE`, and
+  matrix `20261206T134658Z-6b7c7edc` is 24/24 PASS with C02 recovery 189.956 ms
+  [189.36, 190.306]. The first Host-path attempt was `INVALID` because stored
+  events wrote `measured_percent` as a string; that run is retained and the
+  encoder is fixed. The previous matrix `20261206T160300Z-a3b00233` is
+  superseded history.
+
 ### Added
 
 - `LICENSE` (Apache License 2.0) and `NOTICE` (copyright 2026 Hanpeng Ma), on the owner's instruction. `rl.py release-check` now requires them instead of a pending-licence statement.

@@ -658,6 +658,21 @@ def test_p1_evidence_cpu_unprotected_is_expected_negative() -> None:
     assert all(item.advisory for item in evidence.assertions)
 
 
+def test_p1_stored_events_keep_measured_percent_numeric() -> None:
+    from resiliencelab import orchestrator
+
+    experiment = cpu_load_experiment()
+    raw = cpu_load_builder(experiment, evidence=True).raw()
+    events = [c.parse_event(line) for line in raw.splitlines()]
+    stored = orchestrator._events_bytes(events)
+    documents = [json.loads(line) for line in stored.splitlines()]
+    load = next(item for item in documents if item["kind"] == "CPU_LOAD")
+    assert isinstance(load["data"]["measured_percent"], (int, float))
+    assert not isinstance(load["data"]["measured_percent"], bool)
+    evidence = verify_run(stored, experiment, "protected")
+    assert evidence.verdict is c.Verdict.PASS, evidence.reasons
+
+
 def test_p1_evidence_sensor_protected_passes_as_required() -> None:
     experiment = sensor_fault_experiment()
     evidence = verify_run(
