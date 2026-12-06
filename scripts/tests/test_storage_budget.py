@@ -4,6 +4,7 @@ import contextlib
 import io
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -85,6 +86,23 @@ class DfParseTests(unittest.TestCase):
         self.assertIsNone(space.available_kb)
         self.assertEqual(space.required_kb, 4096)
         self.assertIn("no usable row", space.reason)
+
+    def test_expected_mounted_partition_must_match(self) -> None:
+        expected = "/dev/hd1t179"
+        for row, matched in (
+            (f"{expected} 8000000 1000 7999000 1% /data/rl-volume/", True),
+            ("/dev/hd0t179 64000 40000 24000 63% /data/", False),
+            (f"{expected} 8000000 8000000 0 100%", False),
+        ):
+            with self.subTest(row=row):
+                if matched:
+                    self.assertTrue(
+                        rl_target._parse_df_data(row, expected_device=expected).ok
+                    )
+                else:
+                    with self.assertRaises(rl_target.LiveTargetError) as error:
+                        rl_target._parse_df_data(row, expected_device=expected)
+                    self.assertEqual(error.exception.code, "STORAGE_DEVICE_MISMATCH")
 
 
 class ProbeSelectionTests(unittest.TestCase):
@@ -217,6 +235,18 @@ class DeployAdmissionTests(unittest.TestCase):
         required = 4096 + rl_target.DEPLOY_SAFETY_RESERVE_KB
         stdout = "RL_SPACE_PATH=/data/project/bin\n" + _df_row(
             100_000, 100_000 - (required - 1)
+        )
+        code, archive, create, upload = self._deploy(_df_run(stdout))
+        self.assertEqual(code, 3)
+        archive.assert_not_called()
+        create.assert_not_called()
+        upload.assert_not_called()
+
+    def test_missing_opt_in_mount_does_not_write_to_parent_filesystem(self) -> None:
+        self.target = replace(self.target, data_device="/dev/hd1t179")
+        stdout = (
+            "RL_SPACE_PATH=/data/project/bin\n"
+            "/dev/hd0t179 64132 23460 40672 37% /data/"
         )
         code, archive, create, upload = self._deploy(_df_run(stdout))
         self.assertEqual(code, 3)

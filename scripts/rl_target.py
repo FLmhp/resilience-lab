@@ -152,6 +152,7 @@ _FINGERPRINT_RE = re.compile(r"SHA256:[A-Za-z0-9+/]{43}=?")
 _ALIAS_RE = re.compile(r"[A-Za-z0-9_-]{1,48}")
 _USER_RE = re.compile(r"[A-Za-z0-9_-]{1,32}")
 _WORKDIR_RE = re.compile(r"/[A-Za-z0-9._/-]+")
+_DATA_DEVICE_RE = re.compile(r"/dev/(?:hd|sd)[0-9]+t[0-9]+")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _KEY_LINE_RE = re.compile(
     r"^\s*(\d+)\s+(SHA256:[A-Za-z0-9+/=]+)\s+(.+?)\s+\(([A-Za-z0-9-]+)\)\s*$"
@@ -276,6 +277,7 @@ class _Target:
     ssh: str
     scp: str
     ssh_keygen: str
+    data_device: str | None = None
 
     def release_dir(self, build_id: str) -> str:
         """Return the single per-build release directory below ``workdir``."""
@@ -475,6 +477,11 @@ def _read_target(evidence: Evidence, config: dict[str, str]) -> _Target:
 
     expected_name = _config_value(config, "QNX_TARGET_WORKDIR")
     workdir = _valid_workdir(_string_field(data, "workdir", "target receipt", 220), expected_name)
+    data_device = None
+    if "data_device" in data:
+        data_device = _string_field(data, "data_device", "target receipt", 40)
+        if not _DATA_DEVICE_RE.fullmatch(data_device):
+            raise _Blocked("target receipt data device is not a QNX disk partition")
 
     fingerprint = _string_field(data, "host_fingerprint", "target receipt", 64)
     if not _FINGERPRINT_RE.fullmatch(fingerprint):
@@ -516,6 +523,7 @@ def _read_target(evidence: Evidence, config: dict[str, str]) -> _Target:
         ssh=_tool("ssh"),
         scp=_tool("scp"),
         ssh_keygen=_tool("ssh-keygen"),
+        data_device=data_device,
     )
 
 
@@ -2935,6 +2943,7 @@ def _parse_df_data(
     required_kb: int = T08_RUN_BUDGET_KB,
     probe_path: str = "deployment data path",
     probe_label: str | None = None,
+    expected_device: str | None = None,
 ) -> LiveSpace:
     """Parse one QNX ``df -k`` probe output without inventing a value."""
     for line in reversed(stdout.splitlines()):
@@ -2954,6 +2963,15 @@ def _parse_df_data(
             continue
         if total <= 0 or used + available != total:
             continue
+        if expected_device and (
+            percent_index != 4 or tokens[0] != expected_device
+            or len(tokens) <= percent_index + 1 or not tokens[percent_index + 1].startswith("/")
+        ):
+            raise LiveTargetError(
+                "STORAGE_DEVICE_MISMATCH",
+                "deployment data path is not on the pinned mounted partition",
+                retryable=False,
+            )
         need = max(required_kb - available, 0)
         reason = None
         if available < required_kb:
@@ -3022,24 +3040,26 @@ def _read_data_space(
             timed_out=run.timed_out,
         )
         raise LiveTargetError("SPACE_CHECK_FAILED", reason)
+    path = probe = "unexpected"
     try:
         path, probe = _probe_selection(run.stdout, target)
+        space = _parse_df_data(
+            run.stdout,
+            required_kb=required_kb,
+            probe_path=path,
+            probe_label=probe,
+            expected_device=target.data_device,
+        )
     except LiveTargetError as exc:
         evidence.record(
             stage,
             "disk-preflight",
             ["df", "-k", "<target-workdir>"],
-            run.code,
-            f"ok=false\nprobe=unexpected\npath=unexpected\n"
+            3,
+            f"ok=false\nprobe={probe}\npath={path}\nerror_code={exc.code}\n"
             f"required_kb={required_kb}\nreason={exc}",
         )
         raise
-    space = _parse_df_data(
-        run.stdout,
-        required_kb=required_kb,
-        probe_path=path,
-        probe_label=probe,
-    )
     evidence.record(
         stage,
         "disk-preflight",

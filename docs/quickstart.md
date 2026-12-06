@@ -54,6 +54,8 @@ Exit codes: `0` completed + PASS, `1` verdict FAIL, `2` INVALID/ERROR/ABORTED, `
 
 The runner checks free space on the filesystem holding the guest release. Deployment needs space for the verified payload plus a 2 MiB reserve; the fixed live presets need 4 MiB. A failed preflight returns `BLOCKED` before starting the workload. No guest data is removed to satisfy the reserve. `docs/openapi.json` is generated from the FastAPI app and checked by `host-test`.
 
+When moving to a separate guest disk, first mount it and create the project subdirectory with the existing account's write access. Back up the local pinned target receipt and deployment pointer before changing the receipt's `workdir`. Set the receipt's optional `data_device` to the exact mounted QNX partition shown by `df -k` for the new project directory. With that pin, deployment and experiment checks refuse to proceed if the mount disappears rather than writing into the parent filesystem. Keep the old guest runs and deploy fresh to the new volume.
+
 Full end-to-end acceptance uses `.\scripts\rl.ps1 integration --case t08-e2e`; it needs at least 10 MiB free for its live runs.
 
 ### Inspect and archive guest runs
