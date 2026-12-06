@@ -16,8 +16,10 @@ Status words: **PASS** = accepted with real evidence at the stated level, **BLOC
 
 ## FIX-010 closure: Host API/CLI path for the P1 presets
 
-Historical failure (retained). On build `20261206T095529Z-f60ac6a6` the Host
-API/CLI path rejected both P1 presets at `START_RUN`. The Gateway answered
+Historical failure (retained, now superseded). On build `20261206T095529Z-f60ac6a6` the Host
+API/CLI path rejected both P1 presets at `START_RUN`. The same path passes on
+build `20261206T134007Z-6ce91bd9` (receipt
+`artifacts/baseline/p0-g3/fix010-host-path.json`). The Gateway answered
 `VALIDATION_ERROR: experiment.fault: unknown key 'duration_ms'` because the
 shared v1 experiment validator in `target/common/contracts.cpp` allowed only
 the `process_crash`/`ipc_delay` fault shape. Observed runs:

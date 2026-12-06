@@ -137,8 +137,7 @@ These are not edited here because their files are owned elsewhere:
   hardware guarantee; a board's timing depends on its clock, interrupt latency,
   cache, thermal state and scheduling configuration. Do not present host or
   guest percentiles as a real-time bound.
-- **No QEMU claim.** `qemu_qnx` is a descriptor value only. QEMU has not been
-  executed or validated (QA-06 requires no QEMU claim without execution).
+- **No QEMU portability claim.** `qemu_qnx` is a descriptor value. The separate QEMU/TCG target was executed for QA-06 (deploy, smoke and three protected C02 attempts: one PASS, two `run-incomplete`), but that is cross-validation, not a portability result, and it does not change this document's hardware non-claim.
 - **No sensor, tracing or HAM capability.** Only the virtual workload sensor
   backend is implemented; tracing and HAM remain optional/unavailable.
 

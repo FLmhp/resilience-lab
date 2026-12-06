@@ -27,7 +27,7 @@ and never counts them as a PASS.
 | English tests/usage documentation | DONE | `README.md`, `docs/TUTORIAL.md`, `host/tests/`, `ui/README.md`. |
 | No keys, commercial data, private information, proprietary SDK, unauthorized images or malicious functionality | DONE | `release-check` private/secret scan; `.gitignore`; `docs/PUBLIC_FILE_LIST.md`. A human must still review the final evidence bundle. |
 | Frozen contracts and experiment parameters are not modified after measurement | DONE | `schemas/`, `experiments/`, `tests/fixtures/contract/v1.ndjson`, `docs/T10_PERFORMANCE_PARAMETERS.md` SHA-256; `docs/STATUS.md` records no post-result threshold change. |
-| Raw evidence retained and linked honestly (no mock as live) | DONE | `artifacts/matrix/20261205T170231Z-b4ac436f/MANIFEST.sha256` (74 entries), `artifacts/runs/<uuid>/events.ndjson`; mock is labelled HOST_ONLY in `ui/test-support/mock-host.mjs`. Local only. |
+| Raw evidence retained and linked honestly (no mock as live) | DONE | `artifacts/matrix/20261206T134658Z-6b7c7edc/MANIFEST.sha256`, `artifacts/runs/<uuid>/events.ndjson`; mock is labelled HOST_ONLY in `ui/test-support/mock-host.mjs`. Local only. |
 
 ## Submission form and media
 
@@ -53,7 +53,7 @@ and never counts them as a PASS.
 
 - Required docs: `README.md`, `docs/PUBLIC_FILE_LIST.md`, `docs/TUTORIAL.md`,
   `docs/DEMO_SCRIPT.md`, `docs/SUBMISSION_CHECKLIST.md`, `docs/STATUS.md`.
-- Formal matrix: `artifacts/matrix/20261205T170231Z-b4ac436f/` (local, ignored);
+- Formal matrix: `artifacts/matrix/20261206T134658Z-6b7c7edc/` (local, ignored);
   `SUMMARY.md` + `MANIFEST.sha256`.
 - Gates: G0-G3 PASS in `docs/STATUS.md`; G4 is
   `BLOCKED_HUMAN_REQUIRED`.

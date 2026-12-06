@@ -307,7 +307,7 @@ For the full automated matrix:
 
 ## 11. Observed outcomes
 
-From the formal matrix `20261205T170231Z-b4ac436f` (three rounds, protection
+From the formal matrix `20261206T134658Z-6b7c7edc` (three rounds, protection
 mode) and the T02 name preflight:
 
 | Observation | Value |
@@ -318,10 +318,10 @@ mode) and the T02 name preflight:
 | Unblock pulse with `_NTO_CHF_UNBLOCK` clear | `0` |
 | Requested / effective scheduling | `SCHED_FIFO` priority 10 / policy 1, priority 10, `sched_error=0` |
 | Clock | `CLOCK_MONOTONIC`, 1 ms resolution |
-| Crash recovery (C02) | 190.144 ms median `[170.167, 190.427]`, n=3 |
+| Crash recovery (C02) | 189.956 ms median `[189.36, 190.306]`, n=3 |
 | Crash valid-output rate (C02) | 1.0 |
 | Protected deadline-miss rate (C02/D02) | 0 |
-| Unprotected crash valid-output rate (C01) | 0.2 |
+| Unprotected crash valid-output rate (C01) | 0.201 |
 | Unprotected 30 ms delay miss rate (D01) | 0.101 |
 | Restart budget | latched after 4 generations, no fifth |
 

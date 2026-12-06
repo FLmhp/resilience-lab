@@ -6,11 +6,15 @@ Date: 2026-12-06. All results are from commands that were run; unrun items say N
 
 | Item | Value |
 | --- | --- |
-| Tested source | Working tree at HEAD `7457a45c91da5b7833070e17037cfa8904ba03cb` with the FIX-010 changes uncommitted at test time; the build manifest records the SHA-256 of every tested source file. The lead commits these paths afterwards; a rebuild can then set `source_revision` to a committed SHA. |
+| Tested source | Working tree whose manifest `source_revision` is `7457a45c91da5b7833070e17037cfa8904ba03cb`, with the FIX-010 changes uncommitted at test time; all 29 manifest source hashes match commit `2e5876b6` (see the subsection below). |
 | Build | `20261206T134007Z-6ce91bd9` (QNX 8.0, `gcc_ntox86_64`, GCC 12.2.0) |
 | Final matrix | `20261206T134658Z-6b7c7edc`, manifest SHA-256 `3622e5a066416ef220ab885689eb4bf84828732ff77d2b543b07d288be5739f2` |
 | Test-time changes | `target/common/contracts.cpp`, `target/common/contracts.hpp`, `target/contracts/main.cpp`, `tests/fixtures/contract/p1.ndjson`; `host/resiliencelab/orchestrator.py` and two host test files; `scripts/rl_build.py`, `scripts/rl_target.py`, `scripts/rl_release.py`, `scripts/rl_package.py`; documentation. The matrix exercised the new target and host binaries; a later commit does not change the tested bytes. |
 | Historic evidence | Previous final matrix `20261206T160300Z-a3b00233` (build `20261206T095529Z-f60ac6a6`, source `050f6e3fb257d434736b09ed5fdef642c40db9b6`) and the older `20261205T170231Z-b4ac436f` are kept unchanged and labelled as superseded history. |
+
+### Source revision of the final build
+
+The build manifest's `source_revision` field says `7457a45c91da5b7833070e17037cfa8904ba03cb`, the parent of the commit that contains the FIX-010 change. That is honest but not the tested code: build `20261206T134007Z-6ce91bd9` was produced from a working tree with the FIX-010 change uncommitted. The lead re-hashed all 29 sources recorded in the manifest against commit `2e5876b6` and every SHA-256 matched (LF or CRLF form). The tested code is therefore exactly commit `2e5876b6`; `7457a45c` is only the commit recorded in the manifest at build time.
 
 ## Gate summary
 
@@ -20,12 +24,12 @@ Date: 2026-12-06. All results are from commands that were run; unrun items say N
 | G3.1 defects | PASS | FIX-001 to FIX-009 closed with live QNX evidence where stated in `docs/STATUS.md` and the defect register |
 | G3.2 P1 | PASS with blocks | `docs/P1_ACCEPTANCE_REPORT.md`: P1-01, 02, 05, 06, 07, 08, 09 PASS; P1-03 BLOCKED; P1-04 BLOCKED/DEFERRED |
 | G3.3 P2 | PASS with blocks | `docs/P2_ACCEPTANCE_REPORT.md`: P2-01, 03, 04 PASS at the stated level; P2-02 BLOCKED |
-| QA-01 regression | PASS | scripts 93 tests, host 402, UI 26, release-check 11/11 automated |
+| QA-01 regression | PASS | scripts 104 tests, host 443, UI 26, release-check 11/11 automated |
 | QA-02 final matrix | PASS | 24 entries, 22 live runs on build `20261206T134007Z-6ce91bd9`; tested working tree listed above |
 | QA-03 evidence chain | PASS | `scripts/rl_provenance.py`: 22 raw logs re-hashed and independently re-verified PASS |
 | QA-04 clean room | PASS (host side) | `docs/CLEANROOM_REPORT.md`: 207/207 files, host tests, UI build, SDK-only cross-build. Clean-tree `release-check` needs ignored local artifacts, as recorded |
 | QA-05 security | PASS | `docs/SECURITY_REVIEW.md`: no unresolved high-risk code finding; C/C++ advisory scan NOT_RUN |
-| QA-06 rules and QEMU | PASS with deviation (TCG flakiness) | New build redeployed to QEMU: deploy and smoke PASS; 1 of 3 protected C02 runs PASS at 3 vCPU (`73d28e6f-e735-4928-b1fb-3af4bb5c608b`, 190.624 ms) and 2 ended `run-incomplete`; earlier 2-vCPU runs failed twice |
+| QA-06 rules and QEMU | PASS with deviation (TCG flakiness) | New build redeployed to QEMU: deploy and smoke PASS; 1 of 3 protected C02 runs PASS at 3 vCPU (`73d28e6f-e735-4928-b1fb-3af4bb5c608b`, 190.624 ms) and 2 ended `run-incomplete` (`20261206T135710Z-36b31a28`, `20261206T135744Z-aa05a3e4`); earlier 2-vCPU runs failed twice |
 
 ## Final matrix results (VMware, 2 vCPU / 2 GiB, 3 rounds)
 
@@ -47,7 +51,7 @@ Not claimed: kernel tracing, HAM, a working native resource manager, multi-node 
 ## Residual risks
 
 - Whether a VMware guest alone satisfies the rules' "(hardware or QEMU)" wording is unconfirmed; the QEMU runs reduce but do not remove that question. QEMU C02 needed 3 vCPU and is flaky under TCG (1 PASS, 2 `run-incomplete` on the new build).
-- No licence file or copyright holder is set. The repository cannot satisfy the rules' open-source licence requirement until the owner chooses one.
+- The Apache-2.0 `LICENSE` and `NOTICE` are present locally, but the owner's release authorization and public licence detection remain pending; nothing is published.
 - Devpost terms restrict automated access; the final form entry may need to be manual.
 - C/C++ advisory scanning and a fresh-user run of the codelab are NOT_RUN.
 

@@ -9,9 +9,10 @@ the unprotected comparison does neither.
 
 **Status: the P0–P2 scope is closed with the PASS/BLOCKED results below; G4
 submission is `BLOCKED_HUMAN_REQUIRED`.** The final verified tree is formal matrix
-`20261206T134658Z-6b7c7edc` (build `20261206T134007Z-6ce91bd9`, source revision
-`7457a45c91da5b7833070e17037cfa8904ba03cb`; the FIX-010 changes were
-uncommitted in the tested tree and are listed in `docs/STATUS.md`): all 24
+`20261206T134658Z-6b7c7edc` (build `20261206T134007Z-6ce91bd9`; the manifest
+says `source_revision` `7457a45c91da5b7833070e17037cfa8904ba03cb` because the
+FIX-010 change was uncommitted at build time, and all 29 hashed sources match
+commit `2e5876b6`, so the tested code is that commit): all 24
 entries PASS, 22 of them live QNX runs. G0–G3 passed earlier on the same
 project-owned VMware QNX 8.0.0 x86_64 guest, and the local `baseline-p0-g3`
 tag records the committed P0 snapshot. See [current status](docs/STATUS.md), the
@@ -55,7 +56,7 @@ hardware real-time results.
 | Kernel tracing (P1-03) | **BLOCKED** | `tracelogger` start is `Operation not permitted` for the unprivileged runner. No kernel trace was captured or is claimed. |
 | HAM integration (P1-04) | **BLOCKED/DEFERRED** | The installed SDP has HAM documentation but no `ham`, `hamctrl`, `libham` or header. The supervisor remains the only recovery backend. |
 | Native resource manager (P2-02) | **BLOCKED** | The optional binary cross-compiles but exits 20 with `RESMGR_UNAVAILABLE reason=pathspace_denied errno=1`; the account cannot register `/dev/resiliencelab`. Read, query and fault expiry are `NOT_RUN`. |
-| QEMU target (QA-06) | **PASS with TCG flakiness (3 vCPU)** | The FIX-010 build was redeployed to the 3-vCPU, 1 GiB QEMU guest: deploy (15 files) and smoke (P00-P07) passed. Of three protected C02 runs, one PASSed (run `73d28e6f-e735-4928-b1fb-3af4bb5c608b`, 2,635 events, recovery 190.624 ms against the 500 ms limit) and two ended `run-incomplete`; the earlier 2-vCPU runs also failed twice. QEMU TCG is not deterministic, and its timings are neither matrix evidence nor hardware results. See [docs/QEMU_TARGET.md](docs/QEMU_TARGET.md). |
+| QEMU target (QA-06) | **PASS with TCG flakiness (3 vCPU)** | The FIX-010 build was redeployed to the 3-vCPU, 1 GiB QEMU guest: deploy (15 files) and smoke (P00-P07) passed. Of three protected C02 runs, one PASSed (run `73d28e6f-e735-4928-b1fb-3af4bb5c608b`, 2,635 events, recovery 190.624 ms against the 500 ms limit) and two ended `run-incomplete` (sessions `20261206T135710Z-36b31a28` and `20261206T135744Z-aa05a3e4`); the earlier 2-vCPU runs also failed twice. QEMU TCG is not deterministic, and its timings are neither matrix evidence nor hardware results. See [docs/QEMU_TARGET.md](docs/QEMU_TARGET.md). |
 
 ### What the core implements
 
@@ -144,8 +145,9 @@ remote SHA-256 values over the pinned SFTP path and refuses an unverified build.
 
 The live evidence in this README comes from the project-owned VMware
 Workstation QNX 8.0.0 x86_64 guest (2 vCPU, 2048 MiB). A separate QEMU (TCG) target
-ran deploy, smoke and one protected C02 crash at 3 vCPU / 1 GiB; at 2 vCPU that
-C02 failed. QEMU results are cross-validation only and are not part of the
+ran deploy, smoke and three protected C02 attempts at 3 vCPU / 1 GiB (one PASS,
+two `run-incomplete`); earlier 2-vCPU attempts failed. QEMU results are
+cross-validation only and are not part of the
 matrix. See [docs/QEMU_TARGET.md](docs/QEMU_TARGET.md). The QNX SDP, guest images, VMware
 products and local QEMU artifacts are not redistributed.
 
@@ -207,9 +209,11 @@ shows that label persistently, along with OFFLINE/FAIL/INVALID states.
 ## Measured results
 
 Formal T10 matrix `20261206T134658Z-6b7c7edc`, build
-`20261206T134007Z-6ce91bd9`, source revision
-`7457a45c91da5b7833070e17037cfa8904ba03cb` (working tree with the uncommitted
-FIX-010 changes; see `docs/STATUS.md`), three rounds per core case. Environment: VMware QNX 8.0.0 guest, 2 vCPU / 2048 MiB, no
+`20261206T134007Z-6ce91bd9`. The manifest's `source_revision` field says
+`7457a45c91da5b7833070e17037cfa8904ba03cb` because the build was produced from
+a working tree with the FIX-010 change uncommitted; all 29 hashed sources in the
+manifest match commit `2e5876b6`, so the tested code is exactly that commit (see
+`docs/STATUS.md`). Three rounds per core case. Environment: VMware QNX 8.0.0 guest, 2 vCPU / 2048 MiB, no
 nested virtualization, SCHED_FIFO priority 10, Windows 11 AMD64 host, host CPU
 median 5.313% (min 0%, max 20.449%, n=251 2 s samples). Values are median
 `[min, max]`; `null` means no stable recovery was observed and is never filled
@@ -289,11 +293,12 @@ IDs, commands and the parent gate reviews.
   HAM is `BLOCKED/DEFERRED`, and the native resource manager is `BLOCKED`
   (`pathspace_denied`). The dashboard shows these as Unsupported or Disabled
   with their real reasons and no timeline.
-- **QEMU:** one protected C02 run passed on a 3-vCPU TCG guest. The same C02
-  failed twice at 2 vCPU because the restarted service missed its teardown
-  window under software emulation, so no QEMU result is claimed for the
-  2-vCPU configuration. Only one QEMU C02 run exists; the full matrix was not
-  repeated on QEMU.
+- **QEMU:** on a 3-vCPU TCG guest the protected C02 case was attempted three
+  times: one PASS (run `73d28e6f-e735-4928-b1fb-3af4bb5c608b`, recovery
+  190.624 ms) and two FAIL with `run-incomplete` because the restarted Fusion
+  generation missed its teardown window under software emulation. Earlier
+  2-vCPU attempts failed twice. No QEMU result is claimed for the 2-vCPU
+  configuration, and the full matrix was not repeated on QEMU.
 - **Targets:** the multi-target architecture is single-node only; a second QNX
   VM and multi-node runs are `NOT_RUN`. No physical hardware was tested.
 - **Diagnostics:** deterministic and rule-based only. No LLM is integrated, no

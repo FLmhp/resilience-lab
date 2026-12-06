@@ -1,7 +1,9 @@
 # QEMU QNX target (QA-06)
 
 **Status: image build PASS, boot PASS, authenticated SSH PASS, deploy PASS,
-smoke PASS, C02 protected crash PASS with an independent verifier verdict.**
+smoke PASS, protected crash PASS once in three C02 attempts on the current
+build (the other two ended `run-incomplete`) with an independent verifier
+verdict.**
 This is a separate target from the VMware guest. It does not change the VMware
 receipt, VMX audit, SSH alias, deployment or evidence paths.
 
@@ -26,11 +28,12 @@ The original bring-up used 2 vCPUs. The frozen `fusion-crash` protected preset
 reproducibly aborted at 2 vCPUs: the restarted Fusion generation lost the
 150 ms heartbeat teardown window and was killed, so the supervisor reported
 `run-incomplete`. With 3 vCPUs the same image, build and release complete the
-protected case. Three vCPUs are the minimum passing configuration under TCG;
-the guest remains at 1024 MiB. This is a deliberate deviation from the initial
-2-vCPU guideline: if 2 vCPUs are mandatory, the honest C02 result is FAIL, not
-the PASS recorded below. The 2-vCPU failure evidence is sessions
-`20261206T110851Z-a3cf40e6` and `20261206T111108Z-4b54e0b9`.
+protected case, though even at 3 vCPUs two of three C02 attempts on the current
+build ended `run-incomplete`. Three vCPUs are the minimum passing configuration
+under TCG; the guest remains at 1024 MiB. This is a deliberate deviation from
+the initial 2-vCPU guideline: if 2 vCPUs are mandatory, the honest C02 result
+is FAIL, not the one PASS recorded below. The 2-vCPU failure evidence is
+sessions `20261206T110851Z-a3cf40e6` and `20261206T111108Z-4b54e0b9`.
 
 ## Commands and lifetime
 
@@ -103,17 +106,21 @@ recorded IFS, disk and shadow hashes in `artifacts/qemu/image-build.json`.
 | Boot | PASS | TCG, 3.0 s to the SSH forward; WHPX failed and was not silently reported as used |
 | sshd transport | PASS | Loopback forward returned `SSH-2.0-OpenSSH_10.4` |
 | Authenticated SSH | PASS | Owner-approved Ed25519 pin, `uname -a` returned QNX; session `20261206T113111Z-827d276c` |
-| Deploy | PASS | Build `20261206T095529Z-f60ac6a6`, 14 files, download hash verify; session `20261206T113220Z-8fb274d0` |
+| Deploy | PASS (initial bring-up, superseded) | Build `20261206T095529Z-f60ac6a6`, 14 files, download hash verify; session `20261206T113220Z-8fb274d0`. The current build's deploy is in the re-run below. |
 | Smoke probes | PASS | P00-P07, including P03 and P05 variants; session `20261206T113237Z-7ecd31f4` |
-| C02 protected crash | PASS | Session `20261206T113253Z-b7a0adeb`; run id `6b68d45d-358d-4a4e-b463-adce6a8f85ab`; independent verifier verdict `PASS` |
+| C02 protected crash | PASS (initial bring-up, superseded) | Session `20261206T113253Z-b7a0adeb`; run id `6b68d45d-358d-4a4e-b463-adce6a8f85ab`; independent verifier verdict `PASS`; recovery 229.992 ms on the older build. The current build's three attempts are below. |
 | Clean stop | PASS | Recorded PID stopped; no QEMU process remained |
 
-C02 independent verdict detail from `artifacts/qemu/qemu-c02.json`:
-2632 events, 1,225,081 bytes, 1200/1200 cycles, no reasons,
-`control.deadline_miss_rate=0`, `control.valid_output_rate=1`,
-`telemetry.required_dropped=0`, `recovery.duration_ms=229.992` (limit 500).
-The events SHA-256 is `3b732e53ba1f5e71c2ab0ed5821dc5d20178d652de0a175ccf2d99c3eb19e6fa`.
-These are QEMU TCG timings, not hardware or VMware results.
+C02 independent verdict detail from `artifacts/qemu/qemu-c02.json` (the one
+PASS on build `20261206T134007Z-6ce91bd9`): 2,635 events, 1,233,876 bytes,
+1200/1200 cycles, no reasons, `control.deadline_miss_rate=0`,
+`control.valid_output_rate=1`, `telemetry.required_dropped=0`,
+`recovery.duration_ms=190.624` (limit 500). The events SHA-256 is
+`fe9aedbee9c6bfe89d06f62938e3127c93ff4c71edea180b9fcaa3254bf41547`.
+The earlier 229.992 ms result on build `20261206T095529Z-f60ac6a6` is kept as
+superseded history in `docs/STATUS.md`; `qemu-c02-r1.json` and
+`qemu-c02-r2.json` record the two `run-incomplete` attempts on the current
+build. These are QEMU TCG timings, not hardware or VMware results.
 
 ## Host-key approval
 

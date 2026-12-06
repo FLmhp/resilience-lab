@@ -244,10 +244,15 @@ The parameters are frozen in
 file's SHA-256 is recorded in the matrix environment record. The runner stops
 below the 8 MiB free-space floor instead of fabricating a run.
 
-The recorded formal matrix is `20261205T170231Z-b4ac436f` on build
-`20261205T163017Z-994fa6c8`, source revision `UNBORN`, VMware guest
-2 vCPU / 2048 MiB. It is historical VMware evidence, not a hardware
-real-time guarantee and not a QEMU result.
+The recorded formal matrix is `20261206T134658Z-6b7c7edc` on build
+`20261206T134007Z-6ce91bd9`. Its manifest `source_revision` says
+`7457a45c91da5b7833070e17037cfa8904ba03cb` because the FIX-010 change was
+uncommitted at build time; the 29 hashed sources match commit `2e5876b6`, so
+the tested code is that commit. VMware guest 2 vCPU / 2048 MiB. It is
+historical VMware evidence, not a hardware
+real-time guarantee and not a QEMU result. The earlier bundles
+`20261206T160300Z-a3b00233` and `20261205T170231Z-b4ac436f` are retained as
+superseded history.
 
 ## 8. Independent evidence verification
 
@@ -311,7 +316,7 @@ Python verification:
 ```powershell
 @'
 import hashlib, pathlib, sys
-root = pathlib.Path("artifacts/matrix/20261205T170231Z-b4ac436f")
+root = pathlib.Path("artifacts/matrix/20261206T134658Z-6b7c7edc")
 bad = 0
 for line in (root / "MANIFEST.sha256").read_text(encoding="utf-8").splitlines():
     if not line.strip():
@@ -331,7 +336,7 @@ sys.exit(1 if bad else 0)
 '@ | .\.venv\Scripts\python.exe -
 ```
 
-The recorded bundle is `artifacts/matrix/20261205T170231Z-b4ac436f/` and is
+The recorded bundle is `artifacts/matrix/20261206T134658Z-6b7c7edc/` and is
 intentionally not committed. If it is absent, this verification is `NOT_RUN`,
 not PASS. The same applies to any other local evidence path.
 
@@ -380,10 +385,13 @@ repository grants a licence to them.
 ## 10. What is NOT_RUN or not claimed
 
 - **VMware only.** The live evidence is a VMware QNX 8.0.0 x86_64 guest.
-- **QEMU: PARTIAL, not evidence.** Image build, boot and sshd transport passed
-  on the separate QEMU target. Authenticated SSH is `BLOCKED` on the owner's
-  first host-key approval; deployment, smoke and C02 are `NOT_RUN`. No QEMU run
-  is used as live evidence. See [`docs/QEMU_TARGET.md`](QEMU_TARGET.md).
+- **QEMU: PASS with TCG flakiness, not matrix evidence.** Image build, boot,
+  sshd transport, authenticated SSH, deploy and smoke passed on the separate
+  3-vCPU / 1 GiB QEMU target. Three protected C02 attempts gave one PASS
+  (run `73d28e6f-e735-4928-b1fb-3af4bb5c608b`, recovery 190.624 ms) and two
+  `run-incomplete`; earlier 2-vCPU attempts failed twice. The full matrix is
+  `NOT_RUN` on QEMU, and no QEMU run is used as live matrix evidence. See
+  [`docs/QEMU_TARGET.md`](QEMU_TARGET.md).
 - **Physical hardware: NOT_RUN.** No board was purchased, booted, deployed to
   or measured. See [`docs/HARDWARE_PORTABILITY.md`](HARDWARE_PORTABILITY.md).
 - **Kernel tracing: BLOCKED.** `tracelogger -s 1` was not permitted for the

@@ -7,7 +7,7 @@ it does not commit, push, upload or create a git tag.
 ## Build
 
 ```powershell
-.venv\Scripts\python.exe scripts/rl.py package --matrix 20261206T160300Z-a3b00233 --ref HEAD --tag-name <label>
+.venv\Scripts\python.exe scripts\rl.py package --matrix 20261206T134658Z-6b7c7edc --ref HEAD --tag-name <label>
 ```
 
 `--ref` defaults to `HEAD`. `--matrix` names the matrix bundle under

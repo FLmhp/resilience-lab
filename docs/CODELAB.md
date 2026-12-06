@@ -622,8 +622,8 @@ Recorded fault-free workload timing
 }
 ```
 
-Recorded 30 ms IPC-delay comparison
-(`artifacts/matrix/20261205T170231Z-b4ac436f/SUMMARY.md`):
+Recorded 30 ms IPC-delay comparison, round 1
+(`artifacts/matrix/20261206T134658Z-6b7c7edc/SUMMARY.md`):
 
 | Case | Mode | Deadline miss rate | Valid output rate | Cycles |
 | --- | --- | --- | --- | --- |
@@ -792,10 +792,11 @@ that failure was caught by this live run.
 - Guest execution: **PASS** on the VMware guest for `ping`, `bench`, `stall`
   and `kill` as recorded above (exit `0` each). The guest directory used was
   removed afterwards and no project processes remained.
-- Not run on QEMU or physical hardware. The separate QEMU target reached image
-  build, boot and sshd transport, but authenticated SSH was blocked on the
-  owner's first host-key approval, so this exercise was not deployed there
-  (`docs/QEMU_TARGET.md`). Physical hardware was not tested.
+- Not run on QEMU or physical hardware for this codelab exercise. The separate
+  QEMU target was brought up later and passed image build, boot, authenticated
+  SSH, deploy and smoke; three protected C02 attempts gave one PASS and two
+  `run-incomplete` (`docs/QEMU_TARGET.md`). This exercise itself was not
+  deployed there. Physical hardware was not tested.
 
 ## 11. Reproducible product experiment
 
@@ -985,19 +986,19 @@ the advisory target was missed, and no recovery occurred.
 
 ### 12.5 Formal matrix summary
 
-`artifacts/matrix/20261205T170231Z-b4ac436f/SUMMARY.md`:
+`artifacts/matrix/20261206T134658Z-6b7c7edc/SUMMARY.md`:
 
 | Case | Mode | Deadline miss rate | Valid output rate | Recovery ms | Dropped | Cycles |
 | --- | --- | --- | --- | --- | --- | --- |
 | B01 | protected | 0 | 1 | null | 0 | 1200/1200 |
 | B02 | unprotected (advisory) | 0 | 1 | null | 0 | 1200/1200 |
-| C01 | unprotected (advisory) | 0 | 0.2 | null | 0 | 1200/1200 |
-| C02 | protected | 0 | 1 | 170.167 / 190.427 / 190.144 | 0 | 1200/1200 |
-| D01 | unprotected (advisory) | 0.101 | 0.919 / 0.914 / 0.912 | null | 0 | 1132/1200 |
+| C01 | unprotected (advisory) | 0 | 0.201 | null | 0 | 1200/1200 |
+| C02 | protected | 0 | 1 | 190.306 / 189.956 / 189.36 | 0 | 1200/1200 |
+| D01 | unprotected (advisory) | 0.101 | 0.914 / 0.915 / 0.919 | null | 0 | 1132/1200 |
 | D02 | protected | 0 | 1 | null | 0 | 1200/1200 |
 
 C02's three rounds are listed individually; the cross-round median in the
-matrix is 190.144 ms. The unprotected rows are the frozen naive comparison and
+matrix is 189.956 ms. The unprotected rows are the frozen naive comparison and
 are not averaged into the protected results.
 
 ## 13. Troubleshooting
