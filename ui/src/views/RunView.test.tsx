@@ -5,6 +5,7 @@ import { beforeEach, vi } from "vitest";
 import { RunView } from "../views/RunView";
 import {
   cycleEvent,
+  integrityFixture,
   jsonResponse,
   RUN_ID,
   runRecord,
@@ -36,6 +37,20 @@ describe("live run view", () => {
     stubFetch((url) => {
       if (url.includes("/events?")) {
         return jsonResponse(page);
+      }
+      if (url.includes(`/api/v1/runs/${RUN_ID}/integrity`)) {
+        return jsonResponse(
+          integrityFixture({
+            run: {
+              state: "RUNNING",
+              verdict: "NOT_EVALUATED",
+              terminal: false,
+              finished_at: null
+            },
+            status: "INCOMPLETE",
+            complete: false
+          })
+        );
       }
       if (url.includes(`/api/v1/runs/${RUN_ID}`)) {
         return jsonResponse(

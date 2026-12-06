@@ -1,8 +1,14 @@
 import type {
+  BatchResult,
+  CapabilitiesResponse,
+  CausalGraph,
+  CausalityResponse,
   Comparison,
+  DiagnosisResponse,
   ExperimentConfig,
   Report,
   RunEvent,
+  RunIntegrity,
   RunRecord
 } from "../api/types";
 
@@ -402,3 +408,517 @@ export function errorResponse(
 ): Response {
   return jsonResponse({ error: { code, message, retryable } }, status);
 }
+
+export function integrityFixture(
+  overrides: Partial<RunIntegrity> = {}
+): RunIntegrity {
+  return {
+    schema_version: 1,
+    kind: "run-integrity",
+    generated_at: "2026-12-05T12:00:15Z",
+    run_id: RUN_ID,
+    data_mode: "replay",
+    live: false,
+    verification_scope: "REPLAY",
+    status: "INCOMPLETE",
+    complete: false,
+    verifier: {
+      name: "resiliencelab.evidence",
+      host_version: "0.1.0",
+      report_schema_version: 1,
+      event_schema_version: 1
+    },
+    run: {
+      state: "COMPLETED",
+      verdict: "PASS",
+      terminal: true,
+      finished_at: "2026-12-05T12:00:14Z"
+    },
+    events: {
+      count: 2390,
+      recorded_count: 2400,
+      bytes: 1200000,
+      recorded_bytes: 1210000,
+      sha256: "a".repeat(64),
+      recorded_sha256: "b".repeat(64),
+      sha256_matches: false,
+      path: "events.ndjson"
+    },
+    sequence: {
+      gaps: [
+        {
+          source_id: "control",
+          generation: 1,
+          missing_ranges: [{ start: 1201, end: 1210, count: 10 }],
+          missing_count: 10
+        }
+      ],
+      gap_count: 1,
+      missing_total: 10,
+      duplicates: [],
+      duplicate_total: 0,
+      sources: [
+        {
+          source_id: "control",
+          generation: 1,
+          count: 2390,
+          first_seq: 1,
+          last_seq: 2400
+        }
+      ]
+    },
+    dropped_records: {
+      total: 154,
+      notification_total: 154,
+      source_summary_total: 154,
+      notifications: [
+        {
+          event_id: `${RUN_ID}/supervisor/1/2401`,
+          source_id: "control",
+          count: 154,
+          reason: "ring_full"
+        }
+      ],
+      sources: [{ source_id: "control", count: 154 }]
+    },
+    truncated: false,
+    incomplete: true,
+    warnings: [
+      { code: "SEQ_GAP", message: "10 missing sequence number(s)" },
+      { code: "DROPPED_RECORDS", message: "154 telemetry record(s) reported dropped" }
+    ],
+    parse_errors: [],
+    report: {
+      available: true,
+      state: "COMPLETED",
+      verdict: "PASS",
+      sha256: "c".repeat(64),
+      sha256_matches: true
+    },
+    ...overrides
+  };
+}
+
+export function causalGraphFixture(
+  overrides: Partial<CausalGraph> = {}
+): CausalGraph {
+  return {
+    schema_version: 1,
+    run_id: RUN_ID,
+    integrity: "complete",
+    mode: "protected",
+    summary: {
+      node_count: 5,
+      edge_count: 3,
+      warning_count: 0,
+      counts_by_kind: {
+        service: 2,
+        fault_event: 1,
+        fallback_event: 1,
+        recovery_event: 1
+      },
+      counts_by_relation: {
+        explicit_dependency: 1,
+        observed_propagation: 1,
+        mitigation: 1
+      },
+      counts_by_basis: { confirmed: 1, rule_inferred: 1, temporal_only: 1 }
+    },
+    nodes: [
+      {
+        node_id: "service:fusion",
+        kind: "service",
+        label: "fusion",
+        service: "fusion",
+        generation: null,
+        event_ids: [],
+        attributes: {}
+      },
+      {
+        node_id: "service:control",
+        kind: "service",
+        label: "control",
+        service: "control",
+        generation: null,
+        event_ids: [],
+        attributes: {}
+      },
+      {
+        node_id: "fault:1",
+        kind: "fault_event",
+        label: "FAULT_APPLIED process_crash",
+        service: null,
+        generation: null,
+        event_ids: [`${RUN_ID}/supervisor/1/20`],
+        attributes: {}
+      },
+      {
+        node_id: "fallback:1",
+        kind: "fallback_event",
+        label: "FALLBACK_ENTER control",
+        service: null,
+        generation: null,
+        event_ids: [`${RUN_ID}/control/1/21`],
+        attributes: {}
+      },
+      {
+        node_id: "recovery:1",
+        kind: "recovery_event",
+        label: "RECOVERY_STABLE fusion",
+        service: null,
+        generation: null,
+        event_ids: [`${RUN_ID}/control/1/30`],
+        attributes: {}
+      }
+    ],
+    edges: [
+      {
+        edge_id: "edge-confirmed",
+        source: "fault:1",
+        target: "service:fusion",
+        relation: "observed_propagation",
+        basis: "confirmed",
+        confidence: 1,
+        rule: "fault_target_process_exit",
+        rationale: "The fault target exited after FAULT_APPLIED.",
+        evidence: [
+          {
+            event_id: `${RUN_ID}/supervisor/1/20`,
+            seq: 20,
+            source_id: "supervisor",
+            kind: "FAULT_APPLIED",
+            mono_us: 5_000_000
+          }
+        ]
+      },
+      {
+        edge_id: "edge-rule",
+        source: "fault:1",
+        target: "fallback:1",
+        relation: "mitigation",
+        basis: "rule_inferred",
+        confidence: 0.8,
+        rule: "fallback_after_fault_target_loss",
+        rationale: "Control fell back after the target loss.",
+        evidence: [
+          {
+            event_id: `${RUN_ID}/control/1/21`,
+            seq: 21,
+            source_id: "control",
+            kind: "FALLBACK_ENTER",
+            mono_us: 5_000_100
+          }
+        ]
+      },
+      {
+        edge_id: "edge-temporal",
+        source: "fallback:1",
+        target: "recovery:1",
+        relation: "temporal_association",
+        basis: "temporal_only",
+        confidence: 0.2,
+        rule: null,
+        rationale: "Temporal proximity only; not proven causality.",
+        evidence: [
+          {
+            event_id: `${RUN_ID}/control/1/21`,
+            seq: 21,
+            source_id: "control",
+            kind: "FALLBACK_ENTER",
+            mono_us: 5_000_100
+          }
+        ]
+      }
+    ],
+    warnings: [],
+    ...overrides
+  };
+}
+
+export function causalityFixture(
+  overrides: Partial<CausalityResponse> = {}
+): CausalityResponse {
+  return {
+    schema_version: 1,
+    kind: "run-causality",
+    generated_at: "2026-12-05T12:00:15Z",
+    run_id: RUN_ID,
+    data_mode: "replay",
+    provenance: {
+      run_id: RUN_ID,
+      data_mode: "replay",
+      live: false,
+      verification_scope: "REPLAY",
+      labels: ["REPLAY"],
+      host_version: "0.1.0"
+    },
+    report: { available: true, sha256: "c".repeat(64) },
+    events: { count: 2400, bytes: 1200000 },
+    graph: causalGraphFixture(),
+    ...overrides
+  };
+}
+
+export function diagnosisFixture(
+  overrides: Partial<DiagnosisResponse> = {}
+): DiagnosisResponse {
+  return {
+    schema_version: 1,
+    kind: "run-diagnosis",
+    generated_at: "2026-12-05T12:00:15Z",
+    run_id: RUN_ID,
+    data_mode: "replay",
+    provider: {
+      configured: false,
+      external_enabled: false,
+      provenance: "rule_based"
+    },
+    diagnosis: {
+      provenance: "rule_based",
+      probable_root_cause:
+        "The injected process crash terminated fusion; the supervisor restarted it.",
+      supporting_evidence: [
+        {
+          event_id: `${RUN_ID}/supervisor/1/20`,
+          source_id: "supervisor",
+          kind: "FAULT_APPLIED",
+          seq: 20
+        }
+      ],
+      affected_components: ["fusion", "control", "supervisor"],
+      recovery_explanation:
+        "A new fusion generation reached RECOVERY_STABLE and Control exited fallback.",
+      confidence: { level: "high", score: 0.9 },
+      recommended_actions: ["Keep the raw events with the report."],
+      uncertainty: ["The fault is injected; this does not prove external behaviour."],
+      limitations: ["Host-only advisory diagnosis."],
+      provider_error: null
+    },
+    report: { available: true, sha256: "c".repeat(64) },
+    ...overrides
+  };
+}
+
+export function capabilitiesFixture(
+  overrides: Partial<CapabilitiesResponse> = {}
+): CapabilitiesResponse {
+  return {
+    schema_version: 1,
+    generated_at: "2026-12-05T12:00:00Z",
+    data_mode: "replay",
+    live: false,
+    capabilities: [
+      {
+        id: "kernel_trace",
+        label: "Kernel trace",
+        status: "unsupported",
+        reason: "tracelogger requires privilege not available to the runner account",
+        detail: "tracelog_start: Operation not permitted"
+      },
+      {
+        id: "ham",
+        label: "HAM recovery backend",
+        status: "unsupported",
+        reason: "HAM is not present in the target SDK or guest image"
+      },
+      {
+        id: "cpu_load",
+        label: "CPU load experiment",
+        status: "enabled",
+        reason: "the experiment file is present and the scenario is allowlisted",
+        experiments: ["cpu-load.yaml"],
+        scenario_ids: ["cpu-load"]
+      },
+      {
+        id: "sensor_fault",
+        label: "Sensor fault experiment",
+        status: "disabled",
+        reason:
+          "the experiment file exists but no matching scenario is in the orchestrator allowlist",
+        experiments: ["sensor-fault.yaml"],
+        scenario_ids: []
+      },
+      {
+        id: "ai_llm",
+        label: "AI/LLM diagnosis",
+        status: "disabled",
+        reason:
+          "no external diagnosis provider is configured; diagnoses are rule_based and never call out"
+      },
+      {
+        id: "resource_manager",
+        label: "Resource manager device",
+        status: "disabled",
+        reason: "no resource-manager device is implemented in this build"
+      },
+      {
+        id: "multi_target",
+        label: "Multi-target execution",
+        status: "disabled",
+        reason: "the orchestrator owns one target at a time"
+      }
+    ],
+    recovery: {
+      active: "supervisor",
+      backends: [
+        {
+          id: "supervisor",
+          label: "Supervisor",
+          status: "enabled",
+          active: true,
+          reason: "the active local recovery backend"
+        },
+        {
+          id: "ham",
+          label: "HAM",
+          status: "unsupported",
+          active: false,
+          reason: "HAM is not present in the target SDK or guest image"
+        }
+      ]
+    },
+    diagnosis: { provider: "rule_based", external_enabled: false },
+    ...overrides
+  };
+}
+
+export function batchResultFixture(
+  overrides: Partial<BatchResult> = {}
+): BatchResult {
+  return {
+    schema_version: 1,
+    kind: "batch-result",
+    batch_id: "bd3e72b6-4a00-4e44-92aa-7743bc3f0f76",
+    started_at: "2026-12-06T00:00:00Z",
+    finished_at: "2026-12-06T00:04:00Z",
+    suite: { name: "p0-regression", schema_version: 1 },
+    backend: {
+      data_mode: "replay",
+      transport: "fixture",
+      build_id: null,
+      source_revision: null
+    },
+    data_mode: "replay",
+    verification_scope: "HOST_ONLY",
+    host_only: true,
+    verifier: { host_version: "0.1.0" },
+    cancelled: false,
+    cancel_reason: null,
+    entries: [
+      {
+        entry_id: "p0-crash-protected",
+        scenario_id: "fusion-crash",
+        mode: "protected",
+        rounds: 2,
+        verdict: "PASS",
+        expect: "required",
+        expectation_met: true,
+        aggregate: {
+          metrics: {
+            "control.deadline_miss_rate": {
+              n: 2,
+              mean: "0",
+              median: "0",
+              p95: "0",
+              min: "0",
+              max: "0"
+            },
+            "control.valid_output_rate": {
+              n: 2,
+              mean: "1",
+              median: "1",
+              p95: "1",
+              min: "1",
+              max: "1"
+            },
+            "recovery.duration_ms": {
+              n: 2,
+              mean: "190",
+              median: "190",
+              p95: "200",
+              min: "180",
+              max: "200"
+            },
+            "telemetry.required_dropped": {
+              n: 2,
+              mean: "0",
+              median: "0",
+              p95: "0",
+              min: "0",
+              max: "0"
+            }
+          }
+        },
+        runs: []
+      },
+      {
+        entry_id: "p0-delay-protected",
+        scenario_id: "fusion-delay",
+        mode: "protected",
+        rounds: 1,
+        verdict: "INVALID",
+        expect: "required",
+        expectation_met: false,
+        aggregate: {
+          metrics: {
+            "control.deadline_miss_rate": {
+              n: 1,
+              mean: "0.101",
+              median: "0.101",
+              p95: "0.101",
+              min: "0.101",
+              max: "0.101"
+            },
+            "control.valid_output_rate": {
+              n: 1,
+              mean: "0.914",
+              median: "0.914",
+              p95: "0.914",
+              min: "0.914",
+              max: "0.914"
+            },
+            "recovery.duration_ms": {
+              n: 0,
+              mean: null,
+              median: null,
+              p95: null,
+              min: null,
+              max: null
+            },
+            "telemetry.required_dropped": {
+              n: 1,
+              mean: "0",
+              median: "0",
+              p95: "0",
+              min: "0",
+              max: "0"
+            }
+          }
+        },
+        runs: []
+      }
+    ],
+    summary: {
+      entries: 2,
+      verdicts: { PASS: 1, FAIL: 0, INVALID: 1, BLOCKED: 0, CANCELLED: 0 }
+    },
+    baseline: {
+      comparable: true,
+      reason: null,
+      entries: [
+        {
+          entry_id: "p0-crash-protected",
+          metrics: {
+            "recovery.duration_ms": {
+              delta: { mean: "-10", median: "-10", p95: "-15" }
+            }
+          }
+        }
+      ]
+    },
+    exit_code: 2,
+    file: "batch.json",
+    ...overrides
+  };
+}
+

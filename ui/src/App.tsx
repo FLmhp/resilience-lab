@@ -10,6 +10,8 @@ import { BuilderView } from "./views/BuilderView";
 import { RunView } from "./views/RunView";
 import { ReportView } from "./views/ReportView";
 import { CompareView } from "./views/CompareView";
+import { CapabilitiesView } from "./views/CapabilitiesView";
+import { BatchesView } from "./views/BatchesView";
 import type { Route } from "./router";
 
 function apiBadge(status: "loading" | "online" | "offline") {
@@ -107,6 +109,10 @@ function routeName(route: Route): string {
       return "scenarios";
     case "compare":
       return "compare";
+    case "capabilities":
+      return "capabilities";
+    case "batches":
+      return "batches";
     case "run":
     case "report":
       return "runs";
@@ -137,6 +143,10 @@ function RouteView({
       return (
         <CompareView comparisonId={route.comparisonId} apiOnline={apiOnline} />
       );
+    case "capabilities":
+      return <CapabilitiesView apiOnline={apiOnline} />;
+    case "batches":
+      return <BatchesView apiOnline={apiOnline} />;
     case "not-found":
       return (
         <>
@@ -199,6 +209,20 @@ export function App() {
             aria-current={current === "compare" ? "page" : undefined}
           >
             Compare
+          </a>
+          <a
+            className={navClass(current, "capabilities")}
+            href="#/capabilities"
+            aria-current={current === "capabilities" ? "page" : undefined}
+          >
+            Capabilities
+          </a>
+          <a
+            className={navClass(current, "batches")}
+            href="#/batches"
+            aria-current={current === "batches" ? "page" : undefined}
+          >
+            Batches
           </a>
         </nav>
         <div className="rail__meta">

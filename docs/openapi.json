@@ -169,6 +169,78 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/batches": {
+      "get": {
+        "description": "List validated batch result documents from the configured directory.",
+        "operationId": "list_batches_api_v1_batches_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Batches"
+      }
+    },
+    "/api/v1/batches/{batch_id}": {
+      "get": {
+        "description": "Return one batch result document by its batch id.",
+        "operationId": "get_batch_api_v1_batches__batch_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Batch"
+      }
+    },
+    "/api/v1/capabilities": {
+      "get": {
+        "description": "List optional features with an honest status and reason.",
+        "operationId": "get_capabilities_api_v1_capabilities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Capabilities"
+      }
+    },
     "/api/v1/comparisons": {
       "post": {
         "description": "Queue a protected/unprotected comparison on the single VM.",
@@ -386,6 +458,82 @@
         "summary": "Get Run"
       }
     },
+    "/api/v1/runs/{run_id}/causality": {
+      "get": {
+        "description": "Build the deterministic dependency graph from stored evidence.",
+        "operationId": "get_causality_api_v1_runs__run_id__causality_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Causality"
+      }
+    },
+    "/api/v1/runs/{run_id}/diagnosis": {
+      "get": {
+        "description": "Return one advisory diagnosis; rule_based unless explicitly enabled.",
+        "operationId": "get_diagnosis_api_v1_runs__run_id__diagnosis_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Diagnosis"
+      }
+    },
     "/api/v1/runs/{run_id}/events": {
       "get": {
         "description": "Return a cursor slice of real events and the next cursor.",
@@ -447,6 +595,44 @@
         "summary": "Get Events"
       }
     },
+    "/api/v1/runs/{run_id}/integrity": {
+      "get": {
+        "description": "Report sequence gaps, drops, truncation and verifier identity.",
+        "operationId": "get_integrity_api_v1_runs__run_id__integrity_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Integrity"
+      }
+    },
     "/api/v1/runs/{run_id}/report": {
       "get": {
         "description": "Serve the host-computed report; the browser cannot recompute it.",
@@ -497,6 +683,58 @@
           }
         },
         "summary": "Get Report"
+      }
+    },
+    "/api/v1/runs/{run_id}/report/export": {
+      "get": {
+        "description": "Download a provenance-labelled report bundle built from stored data.",
+        "operationId": "export_report_api_v1_runs__run_id__report_export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "enum": [
+                "json",
+                "markdown"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Report"
       }
     },
     "/api/v1/runs/{run_id}/stop": {

@@ -2,6 +2,8 @@ export type Route =
   | { name: "runs" }
   | { name: "scenarios" }
   | { name: "compare"; comparisonId: string | null }
+  | { name: "capabilities" }
+  | { name: "batches" }
   | { name: "run"; runId: string }
   | { name: "report"; runId: string }
   | { name: "not-found"; path: string };
@@ -22,6 +24,12 @@ export function parseRoute(hash: string): Route {
   }
   if (parts.length === 1 && parts[0] === "scenarios") {
     return { name: "scenarios" };
+  }
+  if (parts.length === 1 && parts[0] === "capabilities") {
+    return { name: "capabilities" };
+  }
+  if (parts.length === 1 && parts[0] === "batches") {
+    return { name: "batches" };
   }
   if (parts.length === 2 && parts[0] === "runs") {
     return UUID_PATH.test(parts[1] ?? "")
@@ -50,6 +58,10 @@ export function hrefForRoute(route: Route): string {
       return "#/runs";
     case "scenarios":
       return "#/scenarios";
+    case "capabilities":
+      return "#/capabilities";
+    case "batches":
+      return "#/batches";
     case "run":
       return `#/runs/${route.runId}`;
     case "report":

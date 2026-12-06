@@ -9,8 +9,13 @@ localhost only.  Every error response uses the frozen body
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import os
 import uuid as uuid_module
+from collections import defaultdict
+from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, AsyncIterator, Literal
 
@@ -21,7 +26,15 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import __version__, orchestrator
+from . import (
+    __version__,
+    batch,
+    causality,
+    contracts as c,
+    diagnostics,
+    orchestrator,
+    report as report_module,
+)
 from .live import UnavailableBackend
 from .orchestrator import InvalidRequest, OrchestratorError, RunManager
 
@@ -112,19 +125,848 @@ def _event_id(request: Request) -> int:
     return value + 1 if last_id is not None else value
 
 
+_BATCHES_ENV = "RESILIENCELAB_BATCHES_DIR"
+_MAX_EVENT_FILE_BYTES = 50 * 1024 * 1024
+_TERMINAL_STATES = {state.value for state in c.TERMINAL_STATES}
+
+
+class _EvidenceInvalid(OrchestratorError):
+    code = "EVIDENCE_INVALID"
+    status_code = 422
+    retryable = False
+
+
+class _AnalysisNotReady(OrchestratorError):
+    code = "ANALYSIS_NOT_READY"
+    status_code = 409
+    retryable = True
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _relative(root: Path, path: Path) -> str:
+    try:
+        return path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return path.name
+
+
+def _json_default(value: Any) -> Any:
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    raise TypeError(f"cannot serialise {type(value).__name__}")
+
+
+def _canonical_json_bytes(value: Any) -> bytes:
+    return (
+        json.dumps(
+            value,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+            default=_json_default,
+        )
+        + "\n"
+    ).encode("utf-8")
+
+
+def _provenance(view: dict[str, Any]) -> dict[str, Any]:
+    data_mode = view.get("data_mode") if view.get("data_mode") in {"live", "replay"} else "replay"
+    return {
+        "run_id": view.get("run_id"),
+        "data_mode": data_mode,
+        "live": data_mode == "live",
+        "verification_scope": "LIVE_QNX" if data_mode == "live" else "REPLAY",
+        "labels": ["LIVE_QNX"] if data_mode == "live" else ["REPLAY"],
+        "host_version": __version__,
+    }
+
+
+def _run_view(manager: RunManager, run_id: str) -> dict[str, Any]:
+    return manager.get_run(orchestrator.validate_run_id(run_id))
+
+
+def _parse_stored_events(
+    manager: RunManager, run_id: str
+) -> tuple[list[c.Event], bytes, list[dict[str, Any]]]:
+    """Read the authoritative NDJSON and return validated events plus errors."""
+    paths = orchestrator.RunPaths.existing(manager.runs_root, run_id)
+    path = paths.file("events.ndjson")
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return [], b"", [{"line": None, "error": "EVENTS_FILE_MISSING"}]
+    if len(raw) > _MAX_EVENT_FILE_BYTES:
+        return [], raw, [{"line": None, "error": "EVENTS_FILE_TOO_LARGE"}]
+    events: list[c.Event] = []
+    errors: list[dict[str, Any]] = []
+    for number, line in enumerate(raw.splitlines(), start=1):
+        if not line:
+            errors.append({"line": number, "error": "EMPTY_EVENT_LINE"})
+            continue
+        try:
+            events.append(c.parse_event(line))
+        except (c.ContractError, ValueError) as exc:
+            errors.append({"line": number, "error": str(exc)[:240]})
+    return events, raw, errors
+
+
+def _require_events(
+    manager: RunManager, run_id: str
+) -> tuple[list[c.Event], bytes, dict[str, Any]]:
+    events, raw, errors = _parse_stored_events(manager, run_id)
+    if errors:
+        raise _EvidenceInvalid(
+            f"run {run_id} has {len(errors)} unparsable event line(s)"
+        )
+    if not events:
+        raise _AnalysisNotReady(f"run {run_id} has no stored events")
+    return events, raw, {"count": len(events), "bytes": len(raw)}
+
+
+def _load_report(
+    manager: RunManager, run_id: str
+) -> tuple[c.Report | None, str | None]:
+    paths = orchestrator.RunPaths.existing(manager.runs_root, run_id)
+    path = paths.file("report.json")
+    if not path.is_file():
+        return None, None
+    try:
+        raw = path.read_bytes()
+        document = json.loads(raw.decode("utf-8"), parse_float=Decimal)
+        return c.Report.model_validate(document), hashlib.sha256(raw).hexdigest()
+    except (OSError, ValueError, c.ContractError) as exc:
+        raise _EvidenceInvalid(
+            f"run {run_id} has an unreadable report: {type(exc).__name__}"
+        ) from None
+
+
+def _report_document(report: c.Report) -> dict[str, Any]:
+    return json.loads(report_module.report_json(report))
+
+
+def _analysis_context(
+    manager: RunManager, run_id: str
+) -> tuple[dict[str, Any], list[c.Event], bytes, c.Report, str | None]:
+    view = _run_view(manager, run_id)
+    report, report_sha = _load_report(manager, run_id)
+    if report is None:
+        raise _ReportNotReady("report is not available for this run")
+    events, raw, _ = _require_events(manager, run_id)
+    return view, events, raw, report, report_sha
+
+
+def _graph_document(
+    view: dict[str, Any], events: list[c.Event], report: c.Report
+) -> dict[str, Any]:
+    try:
+        graph = causality.build_graph(events, report, run_id=str(view["run_id"]))
+    except causality.CausalGraphError as exc:
+        raise _EvidenceInvalid(str(exc)) from None
+    return graph.to_dict()
+
+
+def _event_mappings(events: list[c.Event]) -> list[dict[str, Any]]:
+    return [event.model_dump(mode="python", by_alias=True) for event in events]
+
+
+def _diagnosis_document(
+    view: dict[str, Any],
+    app: FastAPI,
+    run_id: str,
+    *,
+    report: c.Report,
+    events: list[c.Event],
+    graph: dict[str, Any],
+) -> dict[str, Any]:
+    provider = getattr(app.state, "diagnosis_provider", None)
+    external = bool(
+        provider is not None
+        and getattr(app.state, "allow_external_diagnosis", False)
+    )
+    data_mode = str(view.get("data_mode") or "replay")
+    limitations = [
+        "Advisory host diagnosis only; it cannot change the stored verdict.",
+        "Evidence is limited to the stored v1 event stream and report.",
+        (
+            "REPLAY evidence; this is not a live QNX observation."
+            if data_mode != "live"
+            else "LIVE_QNX evidence supplied by the host target link."
+        ),
+        (
+            "An explicitly enabled external provider may be used."
+            if external
+            else "No external provider is enabled; diagnosis stays rule_based."
+        ),
+    ]
+    diagnosis = diagnostics.diagnose(
+        report,
+        _event_mappings(events),
+        report.assertions,
+        report.metrics,
+        limitations,
+        graph=graph,
+        provider=provider,
+        allow_external=external,
+    )
+    return {
+        "schema_version": 1,
+        "kind": "run-diagnosis",
+        "generated_at": _utc_now(),
+        "run_id": run_id,
+        "data_mode": data_mode,
+        "provider": {
+            "configured": provider is not None,
+            "external_enabled": external,
+            "provenance": diagnosis.provenance,
+        },
+        "diagnosis": diagnosis.to_dict(),
+    }
+
+
+def _integrity_document(
+    manager: RunManager, run_id: str, view: dict[str, Any]
+) -> dict[str, Any]:
+    events, raw, parse_errors = _parse_stored_events(manager, run_id)
+    report, report_sha = _load_report(manager, run_id)
+    recorded = dict(view.get("events") or {})
+    raw_sha = hashlib.sha256(raw).hexdigest() if raw else None
+    recorded_sha = recorded.get("sha256")
+    hash_matches = (
+        None
+        if not recorded_sha or raw_sha is None
+        else str(recorded_sha) == raw_sha
+    )
+    state = str(view.get("state") or "")
+    terminal = state in _TERMINAL_STATES
+
+    grouped: dict[tuple[str, int], list[int]] = defaultdict(list)
+    for event in events:
+        grouped[(event.source_id.value, int(event.generation))].append(int(event.seq))
+    gaps: list[dict[str, Any]] = []
+    duplicates: list[dict[str, Any]] = []
+    sources: list[dict[str, Any]] = []
+    missing_total = 0
+    duplicate_total = 0
+    for (source, generation), seqs in sorted(grouped.items()):
+        unique = sorted(set(seqs))
+        ranges: list[dict[str, int]] = []
+        if unique and unique[0] > 1:
+            ranges.append({"start": 1, "end": unique[0] - 1, "count": unique[0] - 1})
+        for before, after in zip(unique, unique[1:]):
+            if after > before + 1:
+                ranges.append(
+                    {"start": before + 1, "end": after - 1, "count": after - before - 1}
+                )
+        if ranges:
+            count = sum(item["count"] for item in ranges)
+            missing_total += count
+            gaps.append(
+                {
+                    "source_id": source,
+                    "generation": generation,
+                    "missing_ranges": ranges[:50],
+                    "missing_count": count,
+                    "truncated_ranges": len(ranges) > 50,
+                }
+            )
+        seen: set[int] = set()
+        repeated: list[int] = []
+        for seq in seqs:
+            if seq in seen and seq not in repeated:
+                repeated.append(seq)
+            seen.add(seq)
+        if repeated:
+            duplicate_total += len(seqs) - len(unique)
+            duplicates.append(
+                {
+                    "source_id": source,
+                    "generation": generation,
+                    "seqs": repeated[:50],
+                    "duplicate_count": len(seqs) - len(unique),
+                    "truncated_list": len(repeated) > 50,
+                }
+            )
+        sources.append(
+            {
+                "source_id": source,
+                "generation": generation,
+                "count": len(seqs),
+                "first_seq": unique[0] if unique else None,
+                "last_seq": unique[-1] if unique else None,
+            }
+        )
+
+    notifications: list[dict[str, Any]] = []
+    summary_total = 0
+    end_status: str | None = None
+    run_start_count = 0
+    run_end_count = 0
+    boot_ids: set[str] = set()
+    for event in events:
+        boot_ids.add(event.target_boot_id)
+        if event.kind == "RUN_START":
+            run_start_count += 1
+        elif event.kind == "RUN_END":
+            run_end_count += 1
+            end_status = event.data.status.value
+            for summary in event.data.source_summaries:
+                summary_total += int(summary.dropped)
+        elif event.kind == "TELEMETRY_DROPPED":
+            notifications.append(
+                {
+                    "event_id": event.event_id,
+                    "source_id": event.data.source.value,
+                    "count": int(event.data.count),
+                    "reason": event.data.reason,
+                }
+            )
+    notification_total = sum(item["count"] for item in notifications)
+    dropped_total = max(notification_total, summary_total)
+    by_source: dict[str, int] = defaultdict(int)
+    for item in notifications:
+        by_source[item["source_id"]] += item["count"]
+    dropped_sources = [
+        {"source_id": source, "count": count}
+        for source, count in sorted(by_source.items())
+    ]
+
+    warnings: list[dict[str, str]] = []
+    if parse_errors:
+        warnings.append(
+            {
+                "code": "EVENT_PARSE_ERROR",
+                "message": f"{len(parse_errors)} event line(s) could not be parsed",
+            }
+        )
+    if not events and not parse_errors:
+        warnings.append(
+            {"code": "EVENTS_MISSING", "message": "no stored events are available"}
+        )
+    if run_start_count == 0:
+        warnings.append(
+            {"code": "MISSING_RUN_START", "message": "no RUN_START event"}
+        )
+    if run_start_count > 1:
+        warnings.append(
+            {"code": "DUPLICATE_RUN_START", "message": "more than one RUN_START event"}
+        )
+    if run_end_count == 0:
+        warnings.append({"code": "MISSING_RUN_END", "message": "no RUN_END event"})
+    if run_end_count > 1:
+        warnings.append(
+            {"code": "DUPLICATE_RUN_END", "message": "more than one RUN_END event"}
+        )
+    if end_status is not None and end_status != "COMPLETED":
+        warnings.append(
+            {
+                "code": "RUN_NOT_COMPLETED",
+                "message": f"RUN_END.status is {end_status}",
+            }
+        )
+    if len(boot_ids) > 1:
+        warnings.append(
+            {
+                "code": "MIXED_BOOT_ID",
+                "message": "events reference more than one target boot id",
+            }
+        )
+    if gaps:
+        warnings.append(
+            {
+                "code": "SEQ_GAP",
+                "message": f"{missing_total} missing sequence number(s)",
+            }
+        )
+    if duplicates:
+        warnings.append(
+            {
+                "code": "SEQ_DUPLICATE",
+                "message": f"{duplicate_total} duplicate sequence number(s)",
+            }
+        )
+    if dropped_total:
+        warnings.append(
+            {
+                "code": "DROPPED_RECORDS",
+                "message": f"{dropped_total} telemetry record(s) reported dropped",
+            }
+        )
+    if hash_matches is False:
+        warnings.append(
+            {
+                "code": "EVENT_HASH_MISMATCH",
+                "message": "events.ndjson SHA-256 differs from run metadata",
+            }
+        )
+    if not terminal:
+        warnings.append(
+            {
+                "code": "RUN_NOT_TERMINAL",
+                "message": f"run state is {state or 'UNKNOWN'}",
+            }
+        )
+    if report is not None and report.verdict is c.Verdict.INVALID:
+        warnings.append(
+            {"code": "REPORT_INVALID", "message": "host report verdict is INVALID"}
+        )
+    if report is None and terminal:
+        warnings.append(
+            {
+                "code": "REPORT_UNAVAILABLE",
+                "message": "the host report is not available",
+            }
+        )
+    report_sha_matches = None
+    if report_sha is not None:
+        recorded_report_sha = (view.get("report") or {}).get("sha256")
+        if recorded_report_sha:
+            report_sha_matches = str(recorded_report_sha) == report_sha
+
+    truncated = (
+        bool(parse_errors)
+        or run_end_count == 0
+        or (end_status is not None and end_status != "COMPLETED")
+        or bool(raw and not raw.endswith(b"\n"))
+    )
+    incomplete = bool(
+        parse_errors
+        or not events
+        or truncated
+        or gaps
+        or duplicates
+        or dropped_total
+        or len(boot_ids) > 1
+        or hash_matches is False
+        or not terminal
+        or (report is not None and report.verdict is c.Verdict.INVALID)
+    )
+    data_mode = str(view.get("data_mode") or "replay")
+    return {
+        "schema_version": 1,
+        "kind": "run-integrity",
+        "generated_at": _utc_now(),
+        "run_id": run_id,
+        "data_mode": data_mode,
+        "live": data_mode == "live",
+        "verification_scope": "LIVE_QNX" if data_mode == "live" else "REPLAY",
+        "status": "INCOMPLETE" if incomplete else "COMPLETE",
+        "complete": not incomplete,
+        "verifier": {
+            "name": "resiliencelab.evidence",
+            "host_version": __version__,
+            "report_schema_version": 1,
+            "event_schema_version": 1,
+        },
+        "run": {
+            "state": state,
+            "verdict": view.get("verdict"),
+            "terminal": terminal,
+            "finished_at": view.get("finished_at"),
+        },
+        "events": {
+            "count": len(events),
+            "recorded_count": recorded.get("count"),
+            "bytes": len(raw),
+            "recorded_bytes": recorded.get("bytes"),
+            "sha256": raw_sha,
+            "recorded_sha256": recorded_sha,
+            "sha256_matches": hash_matches,
+            "path": "events.ndjson",
+        },
+        "sequence": {
+            "gaps": gaps,
+            "gap_count": len(gaps),
+            "missing_total": missing_total,
+            "duplicates": duplicates,
+            "duplicate_total": duplicate_total,
+            "sources": sources,
+        },
+        "dropped_records": {
+            "total": dropped_total,
+            "notification_total": notification_total,
+            "source_summary_total": summary_total,
+            "notifications": notifications,
+            "sources": dropped_sources,
+        },
+        "truncated": truncated,
+        "incomplete": incomplete,
+        "warnings": warnings,
+        "parse_errors": parse_errors[:20],
+        "report": {
+            "available": report is not None,
+            "state": report.state.value if report is not None else None,
+            "verdict": report.verdict.value if report is not None else None,
+            "sha256": report_sha,
+            "sha256_matches": report_sha_matches,
+        },
+    }
+
+
+def _capabilities(
+    manager: RunManager,
+    root: Path,
+    *,
+    provider: Any | None,
+    external_enabled: bool,
+) -> dict[str, Any]:
+    loaded = list(manager.scenarios.list())
+    data_mode = str(getattr(manager.backend, "data_mode", "unknown"))
+
+    def optional_experiment(
+        capability_id: str,
+        label: str,
+        fault_type: c.FaultType,
+    ) -> dict[str, Any]:
+        matches = [
+            item
+            for item in loaded
+            if item.experiment.fault is not None
+            and item.experiment.fault.type == fault_type
+        ]
+        present = [
+            item.source_path
+            for item in matches
+            if (root / item.source_path).is_file()
+        ]
+        if not matches:
+            return {
+                "id": capability_id,
+                "label": label,
+                "status": "disabled",
+                "reason": (
+                    f"no scenario with a {fault_type.value} fault is in the "
+                    "orchestrator allowlist; the experiment file is absent or "
+                    "not registered"
+                ),
+                "experiments": [],
+                "scenario_ids": [],
+            }
+        if not present:
+            return {
+                "id": capability_id,
+                "label": label,
+                "status": "disabled",
+                "reason": (
+                    "the orchestrator allowlist references this experiment but "
+                    "its file is missing under experiments/"
+                ),
+                "experiments": [],
+                "scenario_ids": [item.scenario_id for item in matches],
+            }
+        return {
+            "id": capability_id,
+            "label": label,
+            "status": "enabled",
+            "reason": (
+                "the allowlisted experiment file is present and uses the "
+                f"{fault_type.value} fault"
+            ),
+            "experiments": present,
+            "scenario_ids": sorted(item.scenario_id for item in matches),
+        }
+
+    ai_status = "enabled" if provider is not None and external_enabled else "disabled"
+    ai_reason = (
+        "an explicit external diagnosis provider is enabled for this host process"
+        if ai_status == "enabled"
+        else "no external diagnosis provider is configured; diagnoses are rule_based and never call out"
+    )
+    ham_reason = (
+        "HAM is not present in the target SDK or guest image; no lawful HAM "
+        "component is available to compare"
+    )
+    feature_entries = [
+        {
+            "id": "kernel_trace",
+            "label": "Kernel trace",
+            "status": "unsupported",
+            "reason": (
+                "tracelogger requires privilege not available to the runner account"
+            ),
+            "detail": (
+                "The P1-03 probe booted the instrumented kernel but "
+                "tracelogger -s 1 failed with tracelog_start: Operation not "
+                "permitted; no kernel timeline is shown."
+            ),
+        },
+        {
+            "id": "ham",
+            "label": "HAM recovery backend",
+            "status": "unsupported",
+            "reason": ham_reason,
+        },
+        optional_experiment(
+            "cpu_load", "CPU load experiment", c.FaultType.CPU_LOAD
+        ),
+        optional_experiment(
+            "sensor_fault", "Sensor fault experiment", c.FaultType.SENSOR_FAULT
+        ),
+        {
+            "id": "ai_llm",
+            "label": "AI/LLM diagnosis",
+            "status": ai_status,
+            "reason": ai_reason,
+        },
+        {
+            "id": "resource_manager",
+            "label": "Resource manager device",
+            "status": "disabled",
+            "reason": (
+                "no resource-manager device is implemented in this build; "
+                "P2-02 is not part of the accepted surface"
+            ),
+        },
+        {
+            "id": "multi_target",
+            "label": "Multi-target execution",
+            "status": "disabled",
+            "reason": (
+                "the orchestrator owns one target and one experiment at a time; "
+                "multi-VM targets are not implemented"
+            ),
+        },
+    ]
+    return {
+        "schema_version": 1,
+        "generated_at": _utc_now(),
+        "data_mode": data_mode,
+        "live": data_mode == "live",
+        "capabilities": feature_entries,
+        "recovery": {
+            "active": "supervisor",
+            "backends": [
+                {
+                    "id": "supervisor",
+                    "label": "Supervisor",
+                    "status": "enabled",
+                    "active": True,
+                    "reason": "the active local recovery backend for registered experiments",
+                },
+                {
+                    "id": "ham",
+                    "label": "HAM",
+                    "status": "unsupported",
+                    "active": False,
+                    "reason": ham_reason,
+                },
+            ],
+        },
+        "diagnosis": {
+            "provider": (
+                "external"
+                if provider is not None and external_enabled
+                else "rule_based"
+            ),
+            "external_enabled": bool(provider is not None and external_enabled),
+        },
+    }
+
+
+def _batch_directory(root: Path, configured: Path | None) -> Path:
+    value = configured or Path(os.environ.get(_BATCHES_ENV, "artifacts/batches"))
+    path = Path(value)
+    if not path.is_absolute():
+        path = root / path
+    return path.resolve()
+
+
+def _batch_documents(directory: Path) -> tuple[list[tuple[Path, dict[str, Any]]], list[dict[str, str]]]:
+    valid: list[tuple[Path, dict[str, Any]]] = []
+    invalid: list[dict[str, str]] = []
+    if not directory.is_dir():
+        return valid, invalid
+    for path in sorted(directory.iterdir(), key=lambda item: item.name):
+        if not path.is_file() or path.suffix.lower() != ".json":
+            continue
+        try:
+            document = batch.load_batch_result(path)
+        except batch.BatchError as exc:
+            invalid.append({"file": path.name, "reason": str(exc)[:240]})
+            continue
+        valid.append((path, document))
+    return valid, invalid
+
+
+def _batch_summary(path: Path, document: dict[str, Any]) -> dict[str, Any]:
+    baseline = document.get("baseline")
+    return {
+        "batch_id": document.get("batch_id"),
+        "file": path.name,
+        "kind": document.get("kind"),
+        "schema_version": document.get("schema_version"),
+        "suite": (document.get("suite") or {}).get("name"),
+        "started_at": document.get("started_at"),
+        "finished_at": document.get("finished_at"),
+        "data_mode": document.get("data_mode"),
+        "verification_scope": document.get("verification_scope"),
+        "host_only": document.get("host_only"),
+        "cancelled": document.get("cancelled"),
+        "exit_code": document.get("exit_code"),
+        "summary": document.get("summary"),
+        "baseline": (
+            {
+                "comparable": baseline.get("comparable"),
+                "reason": baseline.get("reason"),
+            }
+            if isinstance(baseline, dict)
+            else None
+        ),
+    }
+
+
+def _validate_batch_id(value: str) -> str:
+    try:
+        parsed = uuid_module.UUID(value)
+    except ValueError:
+        raise InvalidRequest("batch id must be a UUID") from None
+    if str(parsed) != value:
+        raise InvalidRequest("batch id must be a canonical UUID")
+    return value
+
+
+def _md(value: Any) -> str:
+    if value is None:
+        return "—"
+    text = str(value).replace("\r", " ").replace("\n", " ")
+    return text.replace("|", "\\|")
+
+
+def _export_markdown(document: dict[str, Any]) -> str:
+    provenance = document["provenance"]
+    report = document["report"]
+    integrity = document["integrity"]
+    diagnosis = document["diagnosis"]["diagnosis"]
+    graph = document["causality"]["graph"]
+    lines = [
+        "# ResilienceLab experiment report",
+        "",
+        f"- Run: `{document['run_id']}`",
+        f"- Provenance: **{', '.join(provenance['labels'])}** "
+        f"(data_mode={provenance['data_mode']}, "
+        f"scope={provenance['verification_scope']})",
+        f"- Generated: {document['generated_at']}",
+        f"- Verdict: **{report['verdict']}**; state {report['state']}; "
+        f"mode {report['mode']}",
+        f"- Config hash: `{report['config_hash']}`",
+        "",
+        "## Metrics",
+        "",
+        "| metric | value |",
+        "| --- | --- |",
+    ]
+    for name, value in report["metrics"].items():
+        lines.append(f"| {_md(name)} | {_md(value)} |")
+    lines.extend(["", "## Assertions", "", "| metric | op | expected | actual | status |", "| --- | --- | --- | --- | --- |"])
+    for item in report["assertions"]:
+        lines.append(
+            f"| {_md(item['metric'])} | {_md(item['op'])} | "
+            f"{_md(item['expected'])} | {_md(item['actual'])} | {_md(item['status'])} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## Data integrity",
+            "",
+            f"- Status: **{integrity['status']}**",
+            f"- Data mode: {integrity['data_mode']}",
+            f"- Verifier: {integrity['verifier']['name']} "
+            f"host {integrity['verifier']['host_version']} "
+            f"(report schema {integrity['verifier']['report_schema_version']})",
+            f"- Events: {integrity['events']['count']} "
+            f"(recorded {integrity['events']['recorded_count']}); "
+            f"truncated={str(integrity['truncated']).lower()}",
+            f"- Sequence gaps: {integrity['sequence']['missing_total']} missing, "
+            f"{integrity['sequence']['duplicate_total']} duplicate",
+            f"- Dropped records: {integrity['dropped_records']['total']}",
+        ]
+    )
+    if integrity["warnings"]:
+        lines.append("")
+        lines.extend(f"- WARNING {item['code']}: {item['message']}" for item in integrity["warnings"])
+    lines.extend(
+        [
+            "",
+            "## Fault dependency graph",
+            "",
+            f"- Integrity: {graph['integrity']}; nodes {graph['summary']['node_count']}; "
+            f"edges {graph['summary']['edge_count']}; warnings {graph['summary']['warning_count']}",
+            "",
+            "| source | target | relation | basis | confidence | evidence |",
+            "| --- | --- | --- | --- | --- | --- |",
+        ]
+    )
+    for edge in graph["edges"]:
+        evidence = ", ".join(item["event_id"] for item in edge["evidence"]) or "—"
+        lines.append(
+            f"| {_md(edge['source'])} | {_md(edge['target'])} | "
+            f"{_md(edge['relation'])} | {_md(edge['basis'])} | "
+            f"{_md(edge['confidence'])} | {_md(evidence)} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## Diagnosis",
+            "",
+            f"- Provenance: **{diagnosis['provenance']}**",
+            f"- Confidence: {diagnosis['confidence']['level']} "
+            f"({diagnosis['confidence']['score']})",
+            f"- Probable root cause: {diagnosis['probable_root_cause']}",
+            f"- Recovery: {diagnosis['recovery_explanation']}",
+        ]
+    )
+    if diagnosis["supporting_evidence"]:
+        lines.append("")
+        lines.extend(
+            f"- evidence `{item.get('event_id')}` ({item.get('kind')})"
+            for item in diagnosis["supporting_evidence"]
+        )
+    if diagnosis["uncertainty"]:
+        lines.append("")
+        lines.extend(f"- uncertainty: {item}" for item in diagnosis["uncertainty"])
+    if diagnosis["recommended_actions"]:
+        lines.append("")
+        lines.extend(f"- action: {item}" for item in diagnosis["recommended_actions"])
+    lines.extend(
+        [
+            "",
+            "---",
+            "Generated by ResilienceLab from the stored host report, integrity "
+            "check, event graph and advisory diagnosis. The browser does not "
+            "compute a verdict.",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
 def create_app(
     root: Path | None = None,
     *,
     backend: Any | None = None,
     manager: RunManager | None = None,
     scenarios: orchestrator.ScenarioRepository | None = None,
+    batches_dir: Path | None = None,
+    diagnosis_provider: Any | None = None,
+    allow_external_diagnosis: bool = False,
 ) -> FastAPI:
     """Create the FastAPI app around one orchestrator manager.
 
     ``backend`` is injected by host tests with a replay/fixture link.  With
     neither argument, the live pinned SSH backend is loaded lazily.
     """
-    base = Path(root or Path(__file__).resolve().parents[2]).resolve()
+    base = (
+        Path(root).resolve()
+        if root is not None
+        else (
+            manager.root
+            if manager is not None
+            else Path(__file__).resolve().parents[2].resolve()
+        )
+    )
     if manager is None:
         if backend is None:
             from .live import default_backend
@@ -143,6 +985,9 @@ def create_app(
     )
     app.state.manager = manager
     app.state.root = base
+    app.state.batches_dir = _batch_directory(base, batches_dir)
+    app.state.diagnosis_provider = diagnosis_provider
+    app.state.allow_external_diagnosis = bool(allow_external_diagnosis)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -340,6 +1185,156 @@ def create_app(
                 )
             },
         )
+
+    @app.get("/api/v1/capabilities")
+    def get_capabilities() -> JSONResponse:
+        """List optional features with an honest status and reason."""
+        return _json(
+            _capabilities(
+                manager,
+                manager.root,
+                provider=getattr(app.state, "diagnosis_provider", None),
+                external_enabled=bool(
+                    getattr(app.state, "diagnosis_provider", None) is not None
+                    and getattr(app.state, "allow_external_diagnosis", False)
+                ),
+            )
+        )
+
+    @app.get("/api/v1/runs/{run_id}/causality")
+    def get_causality(run_id: str) -> JSONResponse:
+        """Build the deterministic dependency graph from stored evidence."""
+        view = _run_view(manager, run_id)
+        events, raw, _ = _require_events(manager, run_id)
+        report, report_sha = _load_report(manager, run_id)
+        graph = _graph_document(view, events, report) if report else None
+        if graph is None:
+            try:
+                graph = causality.build_graph(
+                    events, None, run_id=view["run_id"]
+                ).to_dict()
+            except causality.CausalGraphError as exc:
+                raise _EvidenceInvalid(str(exc)) from None
+        return _json(
+            {
+                "schema_version": 1,
+                "kind": "run-causality",
+                "generated_at": _utc_now(),
+                "run_id": run_id,
+                "data_mode": view.get("data_mode"),
+                "provenance": _provenance(view),
+                "report": {
+                    "available": report is not None,
+                    "sha256": report_sha,
+                },
+                "events": {"count": len(events), "bytes": len(raw)},
+                "graph": graph,
+            }
+        )
+
+    @app.get("/api/v1/runs/{run_id}/diagnosis")
+    def get_diagnosis(run_id: str) -> JSONResponse:
+        """Return one advisory diagnosis; rule_based unless explicitly enabled."""
+        view, events, _, report, report_sha = _analysis_context(manager, run_id)
+        graph = _graph_document(view, events, report)
+        document = _diagnosis_document(
+            view, app, run_id, report=report, events=events, graph=graph
+        )
+        document["report"] = {"available": True, "sha256": report_sha}
+        return _json(document)
+
+    @app.get("/api/v1/runs/{run_id}/integrity")
+    def get_integrity(run_id: str) -> JSONResponse:
+        """Report sequence gaps, drops, truncation and verifier identity."""
+        view = _run_view(manager, run_id)
+        return _json(_integrity_document(manager, run_id, view))
+
+    @app.get("/api/v1/runs/{run_id}/report/export")
+    def export_report(
+        run_id: str,
+        format_name: Literal["json", "markdown"] = Query(
+            default="json", alias="format"
+        ),
+    ) -> Response:
+        """Download a provenance-labelled report bundle built from stored data."""
+        view, events, _, report, report_sha = _analysis_context(manager, run_id)
+        graph = _graph_document(view, events, report)
+        diagnosis = _diagnosis_document(
+            view, app, run_id, report=report, events=events, graph=graph
+        )
+        integrity = _integrity_document(manager, run_id, view)
+        document = {
+            "schema_version": 1,
+            "kind": "resilience-experiment-report",
+            "generated_at": _utc_now(),
+            "run_id": run_id,
+            "provenance": {
+                **_provenance(view),
+                "report_sha256": report_sha,
+                "graph_schema_version": 1,
+                "integrity_schema_version": 1,
+                "diagnosis_schema_version": 1,
+            },
+            "report": _report_document(report),
+            "integrity": integrity,
+            "causality": {
+                "schema_version": 1,
+                "run_id": run_id,
+                "data_mode": view.get("data_mode"),
+                "graph": graph,
+            },
+            "diagnosis": diagnosis,
+        }
+        if format_name == "json":
+            content = _canonical_json_bytes(document)
+            media = "application/json"
+            extension = "json"
+        else:
+            content = _export_markdown(document).encode("utf-8")
+            media = "text/markdown"
+            extension = "md"
+        return Response(
+            content=content,
+            media_type=media,
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="experiment-report-{run_id}.{extension}"'
+                )
+            },
+        )
+
+    @app.get("/api/v1/batches")
+    def list_batches() -> JSONResponse:
+        """List validated batch result documents from the configured directory."""
+        directory: Path = app.state.batches_dir
+        valid, invalid = _batch_documents(directory)
+        rows = [_batch_summary(path, document) for path, document in valid]
+        rows.sort(
+            key=lambda item: (str(item.get("started_at") or ""), str(item.get("batch_id") or "")),
+            reverse=True,
+        )
+        return _json(
+            {
+                "schema_version": 1,
+                "directory": _relative(manager.root, directory),
+                "count": len(rows),
+                "batches": rows,
+                "invalid": invalid,
+            }
+        )
+
+    @app.get("/api/v1/batches/{batch_id}")
+    def get_batch(batch_id: str) -> JSONResponse:
+        """Return one batch result document by its batch id."""
+        identifier = _validate_batch_id(batch_id)
+        directory: Path = app.state.batches_dir
+        valid, _ = _batch_documents(directory)
+        for path, document in valid:
+            if str(document.get("batch_id")) == identifier:
+                payload = dict(document)
+                payload["file"] = path.name
+                return _json(payload)
+        raise orchestrator.RunNotFound(f"batch {identifier} was not found")
 
     @app.post("/api/v1/comparisons", status_code=202)
     def create_comparison(request: ComparisonRequest) -> JSONResponse:

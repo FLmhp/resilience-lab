@@ -316,3 +316,328 @@ export interface StartComparisonResponse {
   scenario_id?: string;
   run_ids?: string[];
 }
+
+// ---------------------------------------------------------------------------
+// P1 read-only analysis surface
+
+export type CapabilityStatus = "enabled" | "disabled" | "unsupported";
+
+export interface Capability {
+  id: string;
+  label: string;
+  status: CapabilityStatus;
+  reason: string;
+  detail?: string;
+  experiments?: string[];
+  scenario_ids?: string[];
+}
+
+export interface RecoveryBackend {
+  id: string;
+  label: string;
+  status: CapabilityStatus;
+  active: boolean;
+  reason: string;
+}
+
+export interface CapabilitiesResponse {
+  schema_version: number;
+  generated_at: string;
+  data_mode: DataMode | string;
+  live: boolean;
+  capabilities: Capability[];
+  recovery: {
+    active: string;
+    backends: RecoveryBackend[];
+  };
+  diagnosis: {
+    provider: "external" | "rule_based" | string;
+    external_enabled: boolean;
+  };
+}
+
+export interface IntegrityWarning {
+  code: string;
+  message: string;
+}
+
+export interface IntegrityGap {
+  source_id: string;
+  generation: number;
+  missing_ranges: Array<{ start: number; end: number; count: number }>;
+  missing_count: number;
+}
+
+export interface IntegritySource {
+  source_id: string;
+  generation: number;
+  count: number;
+  first_seq: number | null;
+  last_seq: number | null;
+}
+
+export interface DroppedNotification {
+  event_id: string;
+  source_id: string;
+  count: number;
+  reason: string;
+}
+
+export interface RunIntegrity {
+  schema_version: number;
+  kind: string;
+  generated_at: string;
+  run_id: string;
+  data_mode: DataMode | string;
+  live: boolean;
+  verification_scope: string;
+  status: "COMPLETE" | "INCOMPLETE";
+  complete: boolean;
+  verifier: {
+    name: string;
+    host_version: string;
+    report_schema_version: number;
+    event_schema_version: number;
+  };
+  run: {
+    state: RunState | string;
+    verdict: Verdict | string | null;
+    terminal: boolean;
+    finished_at: string | null;
+  };
+  events: {
+    count: number;
+    recorded_count: number | null;
+    bytes: number;
+    recorded_bytes: number | null;
+    sha256: string | null;
+    recorded_sha256: string | null;
+    sha256_matches: boolean | null;
+    path: string;
+  };
+  sequence: {
+    gaps: IntegrityGap[];
+    gap_count: number;
+    missing_total: number;
+    duplicates: unknown[];
+    duplicate_total: number;
+    sources: IntegritySource[];
+  };
+  dropped_records: {
+    total: number;
+    notification_total: number;
+    source_summary_total: number;
+    notifications: DroppedNotification[];
+    sources: Array<{ source_id: string; count: number }>;
+  };
+  truncated: boolean;
+  incomplete: boolean;
+  warnings: IntegrityWarning[];
+  parse_errors: Array<{ line: number | null; error: string }>;
+  report: {
+    available: boolean;
+    state: string | null;
+    verdict: Verdict | string | null;
+    sha256: string | null;
+    sha256_matches: boolean | null;
+  };
+}
+
+export type EdgeBasis = "confirmed" | "rule_inferred" | "temporal_only";
+
+export interface GraphEvidenceRef {
+  event_id: string;
+  seq: number;
+  source_id: string;
+  kind: string;
+  mono_us: number;
+}
+
+export interface CausalNode {
+  node_id: string;
+  kind: string;
+  label: string;
+  service: string | null;
+  generation: number | null;
+  event_ids: string[];
+  attributes: Record<string, unknown>;
+}
+
+export interface CausalEdge {
+  edge_id: string;
+  source: string;
+  target: string;
+  relation: string;
+  basis: EdgeBasis;
+  confidence: number;
+  rule: string | null;
+  rationale: string;
+  evidence: GraphEvidenceRef[];
+}
+
+export interface GraphWarning {
+  code: string;
+  message: string;
+  event_ids: string[];
+}
+
+export interface CausalGraph {
+  schema_version: number;
+  run_id: string;
+  integrity: "complete" | "incomplete" | string;
+  mode: Mode | string | null;
+  summary: {
+    node_count: number;
+    edge_count: number;
+    warning_count: number;
+    counts_by_kind: Record<string, number>;
+    counts_by_relation: Record<string, number>;
+    counts_by_basis: Record<string, number>;
+  };
+  nodes: CausalNode[];
+  edges: CausalEdge[];
+  warnings: GraphWarning[];
+}
+
+export interface CausalityResponse {
+  schema_version: number;
+  kind: string;
+  generated_at: string;
+  run_id: string;
+  data_mode: DataMode | string;
+  provenance: {
+    run_id: string;
+    data_mode: string;
+    live: boolean;
+    verification_scope: string;
+    labels: string[];
+    host_version: string;
+  };
+  report: { available: boolean; sha256: string | null };
+  events: { count: number; bytes: number };
+  graph: CausalGraph;
+}
+
+export interface Diagnosis {
+  provenance: string;
+  probable_root_cause: string;
+  supporting_evidence: Array<{
+    event_id: string;
+    [key: string]: unknown;
+  }>;
+  affected_components: string[];
+  recovery_explanation: string;
+  confidence: { level: string; score: number };
+  recommended_actions: string[];
+  uncertainty: string[];
+  limitations: string[];
+  provider_error: string | null;
+}
+
+export interface DiagnosisResponse {
+  schema_version: number;
+  kind: string;
+  generated_at: string;
+  run_id: string;
+  data_mode: DataMode | string;
+  provider: {
+    configured: boolean;
+    external_enabled: boolean;
+    provenance: string;
+  };
+  diagnosis: Diagnosis;
+  report?: { available: boolean; sha256: string | null };
+}
+
+export interface BatchMetricStats {
+  n?: number;
+  mean?: string | number | null;
+  median?: string | number | null;
+  p95?: string | number | null;
+  min?: string | number | null;
+  max?: string | number | null;
+}
+
+export interface BatchEntry {
+  entry_id: string;
+  scenario_id: string;
+  experiment?: string;
+  mode: Mode;
+  rounds?: number;
+  verdict: Verdict | string;
+  expect?: string;
+  expectation_met?: boolean | null;
+  thresholds?: unknown[];
+  aggregate?: {
+    metrics?: Record<string, BatchMetricStats>;
+    [key: string]: unknown;
+  };
+  runs?: unknown[];
+  [key: string]: unknown;
+}
+
+export interface BatchSummary {
+  batch_id: string;
+  file: string;
+  kind: string;
+  schema_version: number;
+  suite: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  data_mode: DataMode | string;
+  verification_scope: string | null;
+  host_only: boolean | null;
+  cancelled: boolean | null;
+  exit_code: number | null;
+  summary: Record<string, unknown> | null;
+  baseline: { comparable: boolean | null; reason: string | null } | null;
+}
+
+export interface BatchesResponse {
+  schema_version: number;
+  directory: string;
+  count: number;
+  batches: BatchSummary[];
+  invalid: Array<{ file: string; reason: string }>;
+}
+
+export interface BatchResult {
+  schema_version: number;
+  kind: string;
+  batch_id: string;
+  started_at: string;
+  finished_at: string;
+  suite: {
+    name?: string;
+    schema_version?: number;
+    [key: string]: unknown;
+  };
+  backend?: {
+    data_mode?: string;
+    transport?: string;
+    build_id?: string | null;
+    source_revision?: string | null;
+  };
+  data_mode: DataMode | string;
+  verification_scope: string;
+  host_only: boolean;
+  verifier?: Record<string, unknown>;
+  cancelled: boolean;
+  cancel_reason?: string | null;
+  entries: BatchEntry[];
+  summary: Record<string, unknown>;
+  baseline?: {
+    comparable?: boolean;
+    reason?: string | null;
+    entries?: Array<{
+      entry_id: string;
+      metrics?: Record<string, { delta?: Record<string, unknown> }>;
+      [key: string]: unknown;
+    }>;
+    [key: string]: unknown;
+  } | null;
+  exit_code: number;
+  file: string;
+}
+
+export type BatchDetail = BatchResult;

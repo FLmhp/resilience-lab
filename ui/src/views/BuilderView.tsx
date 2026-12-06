@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { api } from "../api/client";
-import type { Mode, ScenarioSummary, TargetHealth } from "../api/types";
+import type {
+  CapabilitiesResponse,
+  Mode,
+  ScenarioSummary,
+  TargetHealth
+} from "../api/types";
 import { PRESETS } from "../data/presets";
 import { shortHash } from "../format";
 import { navigate } from "../router";
@@ -24,6 +29,19 @@ function modeCopy(mode: Mode): string {
   return "Restart and local fallback enabled within the frozen recovery budget.";
 }
 
+function optionalCapabilityFor(
+  scenario: ScenarioSummary
+): "cpu_load" | "sensor_fault" | null {
+  const key = `${scenario.scenario_id} ${scenario.name} ${scenario.source}`.toLowerCase();
+  if (key.includes("cpu-load") || key.includes("cpu_load")) {
+    return "cpu_load";
+  }
+  if (key.includes("sensor-fault") || key.includes("sensor_fault")) {
+    return "sensor_fault";
+  }
+  return null;
+}
+
 export function BuilderView({
   apiOnline,
   target
@@ -33,28 +51,74 @@ export function BuilderView({
 }) {
   const targetOnline = apiOnline && target?.state === "CONNECTED";
   const { scenarios, loading, error, reload } = useScenarios(apiOnline);
+  const [capabilities, setCapabilities] = useState<CapabilitiesResponse | null>(
+    null
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("protected");
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<unknown>(null);
 
+  const hasOptionalScenarios = useMemo(
+    () => scenarios.some((item) => optionalCapabilityFor(item) !== null),
+    [scenarios]
+  );
+
   useEffect(() => {
-    if (scenarios.length === 0) {
+    if (!apiOnline || !hasOptionalScenarios || capabilities !== null) {
       return;
     }
-    const current = scenarios.find((item) => item.scenario_id === selectedId);
+    let cancelled = false;
+    api
+      .capabilities()
+      .then((response) => {
+        if (!cancelled) {
+          setCapabilities(response);
+        }
+      })
+      .catch(() => {
+        /* Optional entries stay hidden until the host confirms availability. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiOnline, hasOptionalScenarios, capabilities]);
+
+  const visibleScenarios = useMemo(
+    () =>
+      scenarios.filter((item) => {
+        const capabilityId = optionalCapabilityFor(item);
+        if (capabilityId === null) {
+          return true;
+        }
+        return (
+          capabilities?.capabilities.find(
+            (candidate) => candidate.id === capabilityId
+          )?.status === "enabled"
+        );
+      }),
+    [scenarios, capabilities]
+  );
+
+  useEffect(() => {
+    if (visibleScenarios.length === 0) {
+      return;
+    }
+    const current = visibleScenarios.find(
+      (item) => item.scenario_id === selectedId
+    );
     if (!current) {
-      const first = scenarios[0];
+      const first = visibleScenarios[0];
       if (first) {
         setSelectedId(first.scenario_id);
         setMode(first.mode);
       }
     }
-  }, [scenarios, selectedId]);
+  }, [visibleScenarios, selectedId]);
 
   const selected: ScenarioSummary | null = useMemo(
-    () => scenarios.find((item) => item.scenario_id === selectedId) ?? null,
-    [scenarios, selectedId]
+    () => visibleScenarios.find((item) => item.scenario_id === selectedId) ?? null,
+    [visibleScenarios, selectedId]
   );
 
   const preset = selected ? PRESETS[selected.scenario_id] : undefined;
@@ -115,12 +179,20 @@ export function BuilderView({
         </EmptyState>
       ) : null}
 
-      {scenarios.length > 0 ? (
+      {scenarios.length > 0 && visibleScenarios.length === 0 ? (
+        <EmptyState title="No enabled scenarios">
+          The host listed only optional experiments whose capabilities are not
+          confirmed enabled. They stay hidden until <code>/capabilities</code>{" "}
+          reports them available.
+        </EmptyState>
+      ) : null}
+
+      {visibleScenarios.length > 0 ? (
         <div className="builder-grid">
           <Panel title="Available scenarios" className="builder-list">
             <fieldset className="choice-list">
               <legend className="sr-only">Scenario</legend>
-              {scenarios.map((scenario) => {
+              {visibleScenarios.map((scenario) => {
                 const checked = scenario.scenario_id === selectedId;
                 return (
                   <label

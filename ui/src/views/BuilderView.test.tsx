@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 
 import { BuilderView } from "../views/BuilderView";
 import {
+  capabilitiesFixture,
   connectedTarget,
   errorResponse,
   experiment,
@@ -73,5 +74,53 @@ describe("experiment builder", () => {
     expect(
       screen.queryByRole("button", { name: /Start run/i })
     ).not.toBeInTheDocument();
+  });
+
+  it("shows optional experiments only when capabilities report them enabled", async () => {
+    stubFetch((url) => {
+      if (url.includes("/api/v1/scenarios")) {
+        return jsonResponse({
+          schema_version: 1,
+          scenarios: [
+            {
+              scenario_id: "baseline",
+              name: "baseline",
+              schema_version: 1,
+              mode: "protected",
+              config_hash: HASH,
+              source: "experiments/baseline.yaml",
+              config: experiment
+            },
+            {
+              scenario_id: "cpu-load",
+              name: "cpu-load",
+              schema_version: 1,
+              mode: "protected",
+              config_hash: HASH,
+              source: "experiments/cpu-load.yaml",
+              config: experiment
+            },
+            {
+              scenario_id: "sensor-fault",
+              name: "sensor-fault",
+              schema_version: 1,
+              mode: "protected",
+              config_hash: HASH,
+              source: "experiments/sensor-fault.yaml",
+              config: experiment
+            }
+          ]
+        });
+      }
+      if (url.includes("/api/v1/capabilities")) {
+        return jsonResponse(capabilitiesFixture());
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+
+    render(<BuilderView apiOnline target={connectedTarget} />);
+
+    expect(await screen.findByText("cpu-load")).toBeInTheDocument();
+    expect(screen.queryByText("sensor-fault")).not.toBeInTheDocument();
   });
 });

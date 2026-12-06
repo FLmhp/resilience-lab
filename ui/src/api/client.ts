@@ -1,8 +1,14 @@
 import type {
+  BatchDetail,
+  BatchesResponse,
+  CapabilitiesResponse,
+  CausalityResponse,
   Comparison,
+  DiagnosisResponse,
   EventsPage,
   Health,
   Report,
+  RunIntegrity,
   RunRecord,
   RunsResponse,
   ScenariosResponse,
@@ -169,5 +175,33 @@ export const api = {
 
   reportUrl(runId: string, format: "json" | "html"): string {
     return `${API_BASE}/api/v1/runs/${encodeURIComponent(runId)}/report?format=${format}`;
+  },
+
+  capabilities(): Promise<CapabilitiesResponse> {
+    return request("/api/v1/capabilities");
+  },
+
+  integrity(runId: string): Promise<RunIntegrity> {
+    return request(`/api/v1/runs/${encodeURIComponent(runId)}/integrity`);
+  },
+
+  causality(runId: string): Promise<CausalityResponse> {
+    return request(`/api/v1/runs/${encodeURIComponent(runId)}/causality`);
+  },
+
+  diagnosis(runId: string): Promise<DiagnosisResponse> {
+    return request(`/api/v1/runs/${encodeURIComponent(runId)}/diagnosis`);
+  },
+
+  exportReportUrl(runId: string, format: "json" | "markdown"): string {
+    return `${API_BASE}/api/v1/runs/${encodeURIComponent(runId)}/report/export?format=${format}`;
+  },
+
+  batches(): Promise<BatchesResponse> {
+    return request("/api/v1/batches");
+  },
+
+  batch(batchId: string): Promise<BatchDetail> {
+    return request(`/api/v1/batches/${encodeURIComponent(batchId)}`);
   }
 };

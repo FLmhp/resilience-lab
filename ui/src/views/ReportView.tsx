@@ -190,6 +190,22 @@ export function ReportView({
             >
               HTML
             </a>
+            <a
+              className="button button--primary"
+              href={api.exportReportUrl(report.run_id, "json")}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Export report
+            </a>
+            <a
+              className="button"
+              href={api.exportReportUrl(report.run_id, "markdown")}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Markdown
+            </a>
           </>
         }
       />

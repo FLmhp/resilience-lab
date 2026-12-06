@@ -12,6 +12,12 @@ import {
   shortHash
 } from "../format";
 import { Badge, DataModeBadge, Indicator, StateBadge, VerdictBadge } from "../components/Badges";
+import {
+  CausalityPanel,
+  DiagnosisPanel,
+  IntegrityBadge,
+  IntegrityPanel
+} from "../components/AnalysisPanels";
 import { EventTable } from "../components/EventTable";
 import { Icon } from "../components/Icon";
 import { ApiErrorNotice, Banner } from "../components/Notices";
@@ -23,6 +29,7 @@ import {
 } from "../components/Layout";
 import { Timeline } from "../components/Timeline";
 import { useRunStream } from "../hooks/useRunStream";
+import { useRunAnalysis } from "../hooks/useRunAnalysis";
 import {
   EMPTY_EVENT_STATE,
   eventsReducer
@@ -166,6 +173,13 @@ export function RunView({
     [events.items]
   );
 
+  const analysis = useRunAnalysis({
+    runId,
+    apiOnline,
+    reportAvailable: run?.report.available ?? false,
+    reload
+  });
+
   const requestStop = async () => {
     setStopping(true);
     setStopError(null);
@@ -296,6 +310,9 @@ export function RunView({
         <Indicator label="Data mode">
           <DataModeBadge mode={run.data_mode} stale={isStale} />
         </Indicator>
+        <Indicator label="Data integrity">
+          <IntegrityBadge status={analysis.integrity?.status} />
+        </Indicator>
         <Indicator label="Policy">
           <Badge tone="neutral" label={run.mode} />
         </Indicator>
@@ -374,6 +391,14 @@ export function RunView({
         </Panel>
       ) : null}
 
+      <IntegrityPanel
+        integrity={analysis.integrity}
+        error={analysis.integrityError}
+        loading={analysis.integrityLoading}
+        dataMode={run.data_mode}
+        stale={isStale}
+      />
+
       {eventsError ? (
         <ApiErrorNotice
           error={eventsError}
@@ -408,7 +433,29 @@ export function RunView({
       )}
 
       {run.report.available ? (
-        <Panel title="Exports">
+        <>
+          <CausalityPanel
+            causality={analysis.causality}
+            error={analysis.causalityError}
+            loading={analysis.causalityLoading}
+            dataMode={run.data_mode}
+            stale={isStale}
+          />
+          <DiagnosisPanel
+            diagnosis={analysis.diagnosis}
+            error={analysis.diagnosisError}
+            loading={analysis.diagnosisLoading}
+            dataMode={run.data_mode}
+            stale={isStale}
+          />
+        </>
+      ) : null}
+
+      {run.report.available ? (
+        <Panel
+          title="Exports"
+          aside={<DataModeBadge mode={run.data_mode} stale={isStale} />}
+        >
           <div className="link-row">
             <a
               className="button"
@@ -426,10 +473,28 @@ export function RunView({
             >
               Report HTML
             </a>
-            <span className="muted small">
-              Host-computed files; the browser does not rebuild the report.
-            </span>
+            <a
+              className="button button--primary"
+              href={api.exportReportUrl(run.run_id, "json")}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Export experiment report (JSON)
+            </a>
+            <a
+              className="button"
+              href={api.exportReportUrl(run.run_id, "markdown")}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Export Markdown
+            </a>
           </div>
+          <p className="muted small">
+            Host-built files include provenance labels, integrity, the fault
+            dependency graph and the advisory diagnosis. The browser does not
+            rebuild the report or the verdict.
+          </p>
         </Panel>
       ) : null}
 

@@ -772,6 +772,260 @@ function targetHealth() {
   };
 }
 
+function mockIntegrity(run) {
+  const events = EVENTS.get(run.run_id) ?? [];
+  const complete = run.state === "COMPLETED";
+  return {
+    schema_version: 1,
+    kind: "run-integrity",
+    generated_at: new Date().toISOString(),
+    run_id: run.run_id,
+    data_mode: run.data_mode,
+    live: run.data_mode === "live",
+    verification_scope: run.data_mode === "live" ? "LIVE_QNX" : "REPLAY",
+    status: complete ? "COMPLETE" : "INCOMPLETE",
+    complete,
+    verifier: {
+      name: "resiliencelab.evidence (HOST_ONLY mock)",
+      host_version: "mock-1",
+      report_schema_version: 1,
+      event_schema_version: 1
+    },
+    run: {
+      state: run.state,
+      verdict: run.verdict,
+      terminal: run.state !== "RUNNING",
+      finished_at: run.finished_at
+    },
+    events: {
+      count: events.length,
+      recorded_count: events.length,
+      bytes: events.reduce((sum, event) => sum + JSON.stringify(event).length, 0),
+      recorded_bytes: events.reduce((sum, event) => sum + JSON.stringify(event).length, 0),
+      sha256: evidenceHash("e1f2a3b4"),
+      recorded_sha256: evidenceHash("e1f2a3b4"),
+      sha256_matches: true,
+      path: "events.ndjson"
+    },
+    sequence: {
+      gaps: [],
+      gap_count: 0,
+      missing_total: 0,
+      duplicates: [],
+      duplicate_total: 0,
+      sources: []
+    },
+    dropped_records: {
+      total: 0,
+      notification_total: 0,
+      source_summary_total: 0,
+      notifications: [],
+      sources: []
+    },
+    truncated: !complete,
+    incomplete: !complete,
+    warnings: complete
+      ? []
+      : [{ code: "RUN_NOT_TERMINAL", message: `mock run state is ${run.state}` }],
+    parse_errors: [],
+    report: {
+      available: run.report !== null,
+      state: run.report ? "COMPLETED" : null,
+      verdict: run.report ? run.verdict : null,
+      sha256: evidenceHash("aa11bb22"),
+      sha256_matches: true
+    }
+  };
+}
+
+function mockCausality(run) {
+  const events = EVENTS.get(run.run_id) ?? [];
+  const start = events.find((event) => event.kind === "RUN_START");
+  const expected = start?.data?.expected_sources ?? ["sensor", "fusion", "control", "supervisor"];
+  const services = expected.map((name) => ({
+    node_id: `service:${name}`,
+    kind: "service",
+    label: name,
+    service: name,
+    generation: null,
+    event_ids: [],
+    attributes: {}
+  }));
+  const nodes = [...services];
+  const edges = [];
+  const fault = events.find((event) => event.kind === "FAULT_APPLIED");
+  if (fault) {
+    nodes.push({
+      node_id: "fault:1",
+      kind: "fault_event",
+      label: "FAULT_APPLIED",
+      service: null,
+      generation: null,
+      event_ids: [fault.event_id],
+      attributes: { mock: true }
+    });
+    const target = `service:${fault.data.target ?? "fusion"}`;
+    if (services.some((node) => node.node_id === target)) {
+      edges.push({
+        edge_id: "mock-edge-confirmed",
+        source: "fault:1",
+        target,
+        relation: "observed_propagation",
+        basis: "confirmed",
+        confidence: 1,
+        rule: "mock",
+        rationale: "HOST_ONLY mock edge; not QNX evidence.",
+        evidence: [
+          {
+            event_id: fault.event_id,
+            seq: fault.seq,
+            source_id: fault.source_id,
+            kind: fault.kind,
+            mono_us: fault.mono_us
+          }
+        ]
+      });
+    }
+  }
+  return {
+    schema_version: 1,
+    kind: "run-causality",
+    generated_at: new Date().toISOString(),
+    run_id: run.run_id,
+    data_mode: run.data_mode,
+    provenance: {
+      run_id: run.run_id,
+      data_mode: run.data_mode,
+      live: run.data_mode === "live",
+      verification_scope: run.data_mode === "live" ? "LIVE_QNX" : "REPLAY",
+      labels: [run.data_mode === "live" ? "LIVE_QNX" : "REPLAY", "HOST_ONLY MOCK"],
+      host_version: "mock-1"
+    },
+    report: { available: run.report !== null, sha256: evidenceHash("aa11bb22") },
+    events: { count: events.length, bytes: 0 },
+    graph: {
+      schema_version: 1,
+      run_id: run.run_id,
+      integrity: run.state === "COMPLETED" ? "complete" : "incomplete",
+      mode: run.mode,
+      summary: {
+        node_count: nodes.length,
+        edge_count: edges.length,
+        warning_count: 0,
+        counts_by_kind: { service: services.length, fault_event: fault ? 1 : 0 },
+        counts_by_relation: { observed_propagation: edges.length },
+        counts_by_basis: { confirmed: edges.length }
+      },
+      nodes,
+      edges,
+      warnings: []
+    }
+  };
+}
+
+function mockDiagnosis(run) {
+  return {
+    schema_version: 1,
+    kind: "run-diagnosis",
+    generated_at: new Date().toISOString(),
+    run_id: run.run_id,
+    data_mode: run.data_mode,
+    provider: {
+      configured: false,
+      external_enabled: false,
+      provenance: "rule_based"
+    },
+    diagnosis: {
+      provenance: "rule_based",
+      probable_root_cause: "HOST_ONLY mock diagnosis; this is synthetic test data.",
+      supporting_evidence: [],
+      affected_components: ["fusion"],
+      recovery_explanation: "HOST_ONLY mock; no QNX recovery is claimed.",
+      confidence: { level: "low", score: 0.2 },
+      recommended_actions: ["Use the real host API for a real diagnosis."],
+      uncertainty: ["Every value here is synthetic mock data."],
+      limitations: ["HOST_ONLY mock server."],
+      provider_error: null
+    },
+    report: { available: run.report !== null, sha256: evidenceHash("aa11bb22") }
+  };
+}
+
+function mockCapabilities() {
+  return {
+    schema_version: 1,
+    generated_at: new Date().toISOString(),
+    data_mode: "live",
+    live: true,
+    capabilities: [
+      {
+        id: "kernel_trace",
+        label: "Kernel trace",
+        status: "unsupported",
+        reason: "tracelogger requires privilege not available to the runner account",
+        detail: "HOST_ONLY mock: no kernel trace is generated."
+      },
+      {
+        id: "ham",
+        label: "HAM recovery backend",
+        status: "unsupported",
+        reason: "HAM is not present in the target SDK or guest image"
+      },
+      {
+        id: "cpu_load",
+        label: "CPU load experiment",
+        status: "disabled",
+        reason: "HOST_ONLY mock does not serve optional experiment entries"
+      },
+      {
+        id: "sensor_fault",
+        label: "Sensor fault experiment",
+        status: "disabled",
+        reason: "HOST_ONLY mock does not serve optional experiment entries"
+      },
+      {
+        id: "ai_llm",
+        label: "AI/LLM diagnosis",
+        status: "disabled",
+        reason: "no external diagnosis provider is configured; diagnoses are rule_based"
+      },
+      {
+        id: "resource_manager",
+        label: "Resource manager device",
+        status: "disabled",
+        reason: "HOST_ONLY mock has no resource-manager device"
+      },
+      {
+        id: "multi_target",
+        label: "Multi-target execution",
+        status: "disabled",
+        reason: "HOST_ONLY mock owns one target at a time"
+      }
+    ],
+    recovery: {
+      active: "supervisor",
+      backends: [
+        {
+          id: "supervisor",
+          label: "Supervisor",
+          status: "enabled",
+          active: true,
+          reason: "HOST_ONLY mock supervisor"
+        },
+        {
+          id: "ham",
+          label: "HAM",
+          status: "unsupported",
+          active: false,
+          reason: "HAM is not present in the target SDK or guest image"
+        }
+      ]
+    },
+    diagnosis: { provider: "rule_based", external_enabled: false }
+  };
+}
+
+
 function publicRun(run) {
   const events = EVENTS.get(run.run_id) ?? [];
   return {
@@ -998,6 +1252,22 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (pathname === "/api/v1/capabilities") {
+    sendJson(response, 200, mockCapabilities());
+    return;
+  }
+
+  if (pathname === "/api/v1/batches") {
+    sendJson(response, 200, {
+      schema_version: 1,
+      directory: "artifacts/batches",
+      count: 0,
+      batches: [],
+      invalid: []
+    });
+    return;
+  }
+
   if (pathname === "/api/v1/scenarios") {
     sendJson(response, 200, {
       schema_version: 1,
@@ -1084,7 +1354,7 @@ const server = createServer(async (request, response) => {
     return;
   }
 
-  const runMatch = pathname.match(/^\/api\/v1\/runs\/([0-9a-f-]+)(?:\/(events|stream|report|stop))?$/);
+  const runMatch = pathname.match(/^\/api\/v1\/runs\/([0-9a-f-]+)(?:\/(events|stream|report|report\/export|integrity|causality|diagnosis|stop))?$/);
   if (runMatch) {
     const run = RUNS.get(runMatch[1]);
     if (!run) {
@@ -1094,6 +1364,72 @@ const server = createServer(async (request, response) => {
     const suffix = runMatch[2] ?? "";
     if (!suffix && request.method === "GET") {
       sendJson(response, 200, publicRun(run));
+      return;
+    }
+    if (suffix === "integrity") {
+      sendJson(response, 200, mockIntegrity(run));
+      return;
+    }
+    if (suffix === "causality") {
+      sendJson(response, 200, mockCausality(run));
+      return;
+    }
+    if (suffix === "diagnosis") {
+      sendJson(response, 200, mockDiagnosis(run));
+      return;
+    }
+    if (suffix === "report/export") {
+      if (!run.report) {
+        sendError(response, 409, "REPORT_NOT_READY", "report is not available for this run", true);
+        return;
+      }
+      const format = url.searchParams.get("format") ?? "json";
+      const provenance = {
+        run_id: run.run_id,
+        data_mode: run.data_mode,
+        live: run.data_mode === "live",
+        verification_scope: "HOST_ONLY MOCK",
+        labels: ["HOST_ONLY MOCK"],
+        host_version: "mock-1"
+      };
+      if (format === "markdown") {
+        const text = [
+          "# ResilienceLab experiment report (HOST_ONLY mock)",
+          "",
+          `- Run: \`${run.run_id}\``,
+          "- Provenance: **HOST_ONLY MOCK** (synthetic test data)",
+          `- Verdict: **${run.verdict}**`,
+          "",
+          "This file is generated by the local test mock. It is never QNX evidence.",
+          ""
+        ].join("\n");
+        response.writeHead(200, {
+          "Content-Type": "text/markdown; charset=utf-8",
+          "Content-Length": Buffer.byteLength(text),
+          "Content-Disposition": `attachment; filename="experiment-report-${run.run_id}.md"`,
+          ...corsHeaders(request)
+        });
+        response.end(text);
+        return;
+      }
+      const text = JSON.stringify({
+        schema_version: 1,
+        kind: "resilience-experiment-report",
+        generated_at: new Date().toISOString(),
+        run_id: run.run_id,
+        provenance,
+        report: run.report,
+        integrity: mockIntegrity(run),
+        causality: mockCausality(run),
+        diagnosis: mockDiagnosis(run)
+      });
+      response.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Length": Buffer.byteLength(text),
+        "Content-Disposition": `attachment; filename="experiment-report-${run.run_id}.json"`,
+        ...corsHeaders(request)
+      });
+      response.end(text);
       return;
     }
     if (suffix === "events") {
