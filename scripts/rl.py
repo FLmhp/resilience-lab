@@ -21,6 +21,7 @@ from rl_target import (
     T04_CASES,
     T06_CASE,
     T08_E2E_CASE,
+    WATCHDOG_CASE,
     deploy,
     integration,
     smoke,
@@ -33,7 +34,7 @@ TARGET_ACTIONS = ("target-build", "target-deploy", "target-smoke", "target-stora
 HOST_ACTIONS = ("host-test",)
 UI_ACTIONS = ("ui-test",)
 HOST_CLI_ACTIONS = ("run", "compare", "report", "replay", "serve")
-INTEGRATION_CASES = (T02_CASE, T03_CASE, *T04_CASES, T06_CASE, T08_E2E_CASE)
+INTEGRATION_CASES = (T02_CASE, WATCHDOG_CASE, T03_CASE, *T04_CASES, T06_CASE, T08_E2E_CASE)
 
 
 class Parser(argparse.ArgumentParser):

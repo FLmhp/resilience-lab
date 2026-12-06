@@ -33,6 +33,8 @@ After `target-smoke` passes on the current release, run the fixed 12-second work
 
 The runner rechecks the pinned guest and release hashes, verifies the QNX name service and native IPC timeout, then starts Sensor, Fusion, and Control. This case does not inject faults. Check `integration-t02-baseline.json` in the session directory for the build and run IDs, actual exits, cycle counts, and links to the raw logs.
 
+The opt-in `integration --case t02-watchdog` diagnostic holds the three registered workloads at their startup barrier. The integration succeeds only after the unchanged 60-second native watchdog fires and the Supervisor has reaped all three children. The expected Supervisor exit is `2`; the runner records it and returns `0` only if cleanup is verified. This is not an ordinary experiment or a timing benchmark.
+
 Local evidence is written under `artifacts/env/`. Keep it private until reviewed and do not publish the SDK, guest images, credentials, or private paths.
 
 ## Host orchestration, API and reports (T08)

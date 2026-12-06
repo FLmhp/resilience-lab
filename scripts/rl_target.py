@@ -53,6 +53,7 @@ PIN_PATH = Path("artifacts/env/target-known-hosts")
 DEPLOYED_PATH = Path("artifacts/build/deployed.json")
 RECEIPTS_PATH = Path("artifacts/build/receipts")
 T02_CASE = "t02-baseline"
+WATCHDOG_CASE = "t02-watchdog"
 T03_CASE = "t03-contract"
 T04_PROTECTED_CASE = "t04-crash-protected"
 T04_UNPROTECTED_CASE = "t04-crash-unprotected"
@@ -63,6 +64,12 @@ T04_DELAY_CASES = (T04_DELAY_PROTECTED_CASE, T04_DELAY_UNPROTECTED_CASE)
 T04_CASES = (*T04_CRASH_CASES, *T04_DELAY_CASES)
 NAME_CHECK_TIMEOUT_S = 30
 BASELINE_TIMEOUT_S = 90  # Bounded host timeout beyond the target's 60 s watchdog.
+WATCHDOG_TIMEOUT_S = 90  # One fixed 60 s watchdog plus bounded local cleanup.
+WATCHDOG_MIN_ELAPSED_NS = 60_000_000_000
+WATCHDOG_MIN_WALL_S = 60.0
+WATCHDOG_IDLE_TIMEOUT_S = 10.0
+WATCHDOG_IDLE_MARKER = "RL_WATCHDOG_IDLE"
+WATCHDOG_BUSY_MARKER = "RL_WATCHDOG_BUSY"
 CONTRACT_TIMEOUT_S = 120
 T04_TIMEOUT_S = 90
 T04_EVENTS_LIMIT = 50 * 1024 * 1024
@@ -176,6 +183,20 @@ _T04_RESULT_RE = re.compile(
     rf"T04 run result=(?P<result>COMPLETED|ABORTED|ERROR) run_id=(?P<run_id>{_UUID_PATTERN}) "
     r"mode=(?P<mode>protected|unprotected) events=(?P<events>\d+) "
     r"bytes=(?P<bytes>\d+) events_sha256=(?P<sha256>[0-9a-f]{64})"
+)
+_WATCHDOG_MARKER_RE = re.compile(
+    r"RL_WATCHDOG_TIMEOUT elapsed_ns=(?P<elapsed_ns>\d+) "
+    r"reason=(?P<reason>[a-z][a-z0-9-]*) detail=(?P<detail>[a-z][a-z0-9-]*)"
+)
+_WATCHDOG_TERMINAL_RE = re.compile(
+    rf"T02 baseline result=FAIL run_id=(?P<run_id>{_UUID_PATTERN}) reason=watchdog"
+)
+_WATCHDOG_CHILD_RE = re.compile(
+    r"T02 supervisor service=(?P<service>sensor|fusion|control) pid=(?P<pid>\d+) "
+    r"ready_error=(?P<ready_error>-?\d+) report=(?P<report>summary|ready|none) "
+    r"summary=\d+ completed=\d+ skipped=\d+ valid=\d+ degraded=\d+ "
+    r"rpc_ok=\d+ misses=\d+ requested_priority=-?\d+ policy=-?\d+ "
+    r"priority=-?\d+ sched_error=-?\d+ exit=(?P<exit>exit:\d+|signal:\d+|unknown)"
 )
 _CYCLE_RE = re.compile(
     rf"T02 cycle run_id=(?P<run_id>{_UUID_PATTERN}) "
@@ -1590,6 +1611,65 @@ def _check_baseline_marker(text: str, run_id: str) -> dict[str, int]:
     }
 
 
+def _check_watchdog_evidence(stdout: str, stderr: str, run_id: str) -> dict[str, Any]:
+    """Validate the explicit default-watchdog diagnostic capture.
+
+    The diagnostic must fail with exit 2 only after the unchanged 60 s hard
+    deadline, identify the phase, and prove that the supervisor reaped its
+    three registered children with SIGKILL (never the child-side SIGALRM).
+    """
+    markers = _marker_lines(stdout, "RL_WATCHDOG_TIMEOUT ")
+    if not markers:
+        raise _Failed("watchdog-check did not reach the 60 s watchdog")
+    if len(markers) != 1:
+        raise _Failed("watchdog timeout marker is missing or duplicated")
+    marker = _WATCHDOG_MARKER_RE.fullmatch(markers[0])
+    if marker is None:
+        raise _Failed("watchdog timeout marker is malformed")
+    elapsed_ns = int(marker["elapsed_ns"])
+    if elapsed_ns < WATCHDOG_MIN_ELAPSED_NS:
+        raise _Failed("watchdog fired before the 60 s deadline")
+    if marker["reason"] != "watchdog" or marker["detail"] != "before-t0":
+        raise _Failed("watchdog timeout marker reported the wrong failure")
+
+    terminal = [line.strip() for line in stdout.splitlines() if line.strip()]
+    if not terminal:
+        raise _Failed("watchdog-check produced no terminal marker")
+    failure = _WATCHDOG_TERMINAL_RE.fullmatch(terminal[-1])
+    if failure is None or failure["run_id"] != run_id:
+        raise _Failed("watchdog-check terminal failure marker is invalid")
+
+    child_lines = _marker_lines(stderr, "T02 supervisor service=")
+    if len(child_lines) != 3:
+        raise _Failed("watchdog-check did not report exactly three children")
+    pids: dict[str, int] = {}
+    seen_pids: set[int] = set()
+    for line in child_lines:
+        child = _WATCHDOG_CHILD_RE.fullmatch(line)
+        if child is None:
+            raise _Failed("watchdog-check child evidence is malformed")
+        service = child["service"]
+        if service in pids:
+            raise _Failed("watchdog-check child evidence is duplicated")
+        if int(child["ready_error"]) != 0 or child["report"] != "ready":
+            raise _Failed("watchdog-check child was not cleanly ready")
+        if child["exit"] != "signal:9":
+            raise _Failed("watchdog-check child was not reaped after SIGKILL")
+        pid = int(child["pid"])
+        if pid <= 0 or pid in seen_pids:
+            raise _Failed("watchdog-check child PIDs are not distinct")
+        pids[service] = pid
+        seen_pids.add(pid)
+    if set(pids) != {"sensor", "fusion", "control"}:
+        raise _Failed("watchdog-check child reports are incomplete")
+    return {
+        "elapsed_ns": elapsed_ns,
+        "reason": marker["reason"],
+        "detail": marker["detail"],
+        "pids": pids,
+    }
+
+
 def _cycle_row(match: re.Match[str]) -> _CycleRow:
     """Convert one parsed cycle line into a typed row."""
     return _CycleRow(
@@ -1840,6 +1920,151 @@ def _run_t02_baseline(
         f"degraded={marker['degraded']} misses={marker['misses']} reaped={marker['reaped']}\n"
         f"control_cycles={cycles['counts']['control']} sensor_cycles={cycles['counts']['sensor']} "
         f"fusion_cycles={cycles['counts']['fusion']}",
+    )
+
+
+def _watchdog_idle_command(release: str) -> str:
+    """Return the fixed read-only project process check for watchdog-check."""
+    return (
+        f"cd {_sh_quote(release)} || exit 69; "
+        "processes=$(pidin 2>/dev/null) || exit 69; "
+        "if printf '%s\\n' \"$processes\" | "
+        "grep -E 'rl-(sensor|fusion|control|supervisor|gateway)' >/dev/null 2>&1; then "
+        f"echo {WATCHDOG_BUSY_MARKER}; exit 75; fi; "
+        f"echo {WATCHDOG_IDLE_MARKER}"
+    )
+
+
+def _project_idle_once(
+    evidence: Evidence, target: _Target, release: str, *, label: str
+) -> bool:
+    """Return False only for an explicit busy listing; fail closed otherwise."""
+    run = _run_remote(
+        evidence,
+        target,
+        _watchdog_idle_command(release),
+        stage="T02",
+        label=label,
+        release=release,
+        timeout=30,
+    )
+    if run.timed_out or run.code is None:
+        raise _Blocked("watchdog-check project process check did not complete")
+    lines = [line.strip() for line in run.stdout.splitlines() if line.strip()]
+    if run.code == 0 and WATCHDOG_IDLE_MARKER in lines:
+        return True
+    if run.code == 75 and WATCHDOG_BUSY_MARKER in lines:
+        return False
+    raise _Blocked(f"watchdog-check project process check exited {run.code}")
+
+
+def _require_no_project_workload(
+    evidence: Evidence,
+    target: _Target,
+    release: str,
+    *,
+    label: str,
+    before: bool,
+) -> None:
+    """Require an idle guest before the run and no survivors after it."""
+    deadline = time.monotonic() + WATCHDOG_IDLE_TIMEOUT_S
+    while True:
+        if _project_idle_once(evidence, target, release, label=label):
+            return
+        if before:
+            raise _Blocked("a project rl-* workload is already running")
+        if time.monotonic() >= deadline:
+            raise _Failed("watchdog-check left a project rl-* workload running")
+        time.sleep(0.5)
+
+
+def _run_t02_watchdog(
+    evidence: Evidence, config: dict[str, str], manifest: dict[str, Any], summary: dict[str, Any]
+) -> None:
+    """Run and verify the fixed default-watchdog diagnostic."""
+    build_id, files, build_path = _checked_build(evidence, manifest)
+    summary.update(build_id=build_id, source_revision=manifest["source_revision"],
+                   build_manifest=(build_path / "manifest.json").relative_to(evidence.root).as_posix(),
+                   files=files)
+    deployed = _read_deployed(evidence)
+    _validate_deployed_build(deployed, build_id, files)
+    target = _audit(evidence, config)
+    release = _validate_deployed_target(deployed, target, build_id, files)
+    verify_mode, scp_mode = _verify_remote_hashes(
+        evidence,
+        target,
+        release,
+        build_id,
+        files,
+        label_prefix="integration",
+        scp_mode=deployed["scp_mode"],
+    )
+    receipt_path = _receipt_path(evidence, build_id)
+    summary.update(deployment_receipt=receipt_path.relative_to(evidence.root).as_posix(),
+                   deployment_receipt_sha256=_sha256_file(receipt_path),
+                   remote_verify=verify_mode, scp_mode=scp_mode)
+    summary["space"] = require_live_space(
+        evidence, target, release, stage="T02", required_kb=T08_RUN_BUDGET_KB
+    )
+    _require_no_project_workload(
+        evidence, target, release, label="watchdog-idle-preflight", before=True
+    )
+
+    name_run_id = str(uuid4())
+    name_run = _supervisor_run(
+        evidence, target, release, "name-check", name_run_id, NAME_CHECK_TIMEOUT_S
+    )
+    summary["name_check"] = _run_record(evidence, name_run, name_run_id)
+    _require_remote_run(name_run, "name-service preflight")
+    _check_name_check(name_run.stdout, name_run_id)
+    print(_marker_lines(name_run.stdout, "T02 name-check result=")[0])
+
+    watchdog_run_id = str(uuid4())
+    watchdog_started_s = time.monotonic()
+    watchdog_run = _supervisor_run(
+        evidence,
+        target,
+        release,
+        "watchdog-check",
+        watchdog_run_id,
+        WATCHDOG_TIMEOUT_S,
+    )
+    watchdog_wall_s = time.monotonic() - watchdog_started_s
+    summary["watchdog"] = _run_record(evidence, watchdog_run, watchdog_run_id)
+    if watchdog_run.timed_out:
+        raise _Failed("watchdog-check exceeded the bounded host timeout")
+    if watchdog_run.code is None:
+        raise _Blocked("watchdog-check did not report an exit status")
+    if watchdog_run.code == 255:
+        raise _Blocked("SSH transport failed during watchdog-check")
+    if watchdog_run.code == 3:
+        raise _Blocked("watchdog-check reported a permission blocker")
+    if watchdog_run.code == 0:
+        raise _Failed("watchdog-check completed without firing the watchdog")
+    if watchdog_run.code != 2:
+        raise _Failed(f"watchdog-check exited with unexpected status {watchdog_run.code}")
+    if watchdog_wall_s < WATCHDOG_MIN_WALL_S:
+        raise _Failed("watchdog-check returned before the 60 s deadline")
+    marker = _check_watchdog_evidence(
+        watchdog_run.stdout, watchdog_run.stderr, watchdog_run_id
+    )
+    print(_marker_lines(watchdog_run.stdout, "RL_WATCHDOG_TIMEOUT ")[0])
+    _require_no_project_workload(
+        evidence, target, release, label="watchdog-idle-after", before=False
+    )
+
+    summary["watchdog"]["marker"] = marker
+    summary["watchdog"]["wall_s"] = round(watchdog_wall_s, 3)
+    summary.update(result="PASS", exit_code=0, utc=_utc())
+    write_json(evidence.log_dir / f"integration-{WATCHDOG_CASE}.json", summary)
+    evidence.record(
+        "T02",
+        "integration-result",
+        ["rl.py", "integration", "--case", WATCHDOG_CASE],
+        0,
+        f"result=PASS\nbuild_id={build_id}\nname_run_id={name_run_id}\n"
+        f"watchdog_run_id={watchdog_run_id}\nelapsed_ns={marker['elapsed_ns']}\n"
+        f"wall_s={watchdog_wall_s:.3f}\nreaped=3\nsurvivors=0",
     )
 
 
@@ -4222,10 +4447,10 @@ def integration(
         evidence: Session evidence sink.
         config: Validated runner configuration.
         manifest: Parent-verified build manifest with ``build_id`` and ``files``.
-        case: Fixed integration case name; ``t02-baseline``, ``t03-contract``,
-            ``t04-crash-protected``, ``t04-crash-unprotected``,
-            ``t04-delay-protected``, ``t04-delay-unprotected``, or
-            ``t06-gateway``.
+        case: Fixed integration case name; ``t02-baseline``, ``t02-watchdog``,
+            ``t03-contract``, ``t04-crash-protected``,
+            ``t04-crash-unprotected``, ``t04-delay-protected``,
+            ``t04-delay-unprotected``, or ``t06-gateway``.
 
     Returns:
         ``0`` on success, ``2`` on a verification failure, ``3`` when blocked,
@@ -4233,6 +4458,7 @@ def integration(
     """
     runners = {
         T02_CASE: _run_t02_baseline,
+        WATCHDOG_CASE: _run_t02_watchdog,
         T03_CASE: _run_t03_contract,
         T04_PROTECTED_CASE: lambda evidence, config, manifest, summary: _run_t04(
             evidence,
@@ -4332,6 +4558,13 @@ def integration(
             f"integration {case}: PASS (build {summary['build_id']}, "
             f"live_cases={sum(1 for item in summary['cases'] if item['mode'] == 'live')}, "
             f"host_only_cases={sum(1 for item in summary['cases'] if item['mode'] == 'host_only')})"
+        )
+        return 0
+    if case == WATCHDOG_CASE:
+        marker = summary["watchdog"]["marker"]
+        print(
+            f"integration {case}: PASS (build {summary['build_id']}, "
+            f"elapsed_ns={marker['elapsed_ns']}, reaped=3, survivors=0)"
         )
         return 0
     marker = summary["baseline"]["marker"]
@@ -4513,6 +4746,7 @@ __all__ = [
     "T04_CASES",
     "T04_PROTECTED_CASE",
     "T04_UNPROTECTED_CASE",
+    "WATCHDOG_CASE",
     "deploy",
     "integration",
     "parse_t02_evidence",

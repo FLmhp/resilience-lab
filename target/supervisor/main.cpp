@@ -4,6 +4,7 @@
  * Fixed presets only:
  *   rl-supervisor --preset name-check   --run-id <canonical-lowercase-uuid>
  *   rl-supervisor --preset baseline     --run-id <canonical-lowercase-uuid>
+ *   rl-supervisor --preset watchdog-check --run-id <canonical-lowercase-uuid>
  *   RL_EXPERIMENT_MODE=1 rl-supervisor --preset fusion-crash
  *       --mode <protected|unprotected> --run-id <canonical-lowercase-uuid>
  *   RL_EXPERIMENT_MODE=1 rl-supervisor --preset baseline-events
@@ -85,6 +86,10 @@ constexpr int64_t kStartupMarginNs = 2000000000LL;
 constexpr int64_t kSummaryGraceNs = 5000000000LL;
 /* Hard local watchdog; nothing may block past this. */
 constexpr int64_t kWatchdogNs = 60000000000LL;
+/* Fixed watchdog diagnostic: spawn after 5 s so the child-side alarm(60)
+ * cannot win, then place T0 at +70 s so only the hard deadline can fire. */
+constexpr int64_t kWatchdogCheckSpawnDelayNs = 5000000000LL;
+constexpr int64_t kWatchdogCheckT0Ns = 70000000000LL;
 constexpr int64_t kWaitSliceNs = 50000000LL;
 
 /* fusion-crash preset (experiments/fusion-crash.yaml). The fault instant is
@@ -342,7 +347,7 @@ struct Options {
 
 void print_usage() {
   std::fputs(
-      "usage: rl-supervisor --preset <baseline|name-check> "
+      "usage: rl-supervisor --preset <baseline|name-check|watchdog-check> "
       "--run-id <canonical-lowercase-uuid>\n"
       "       RL_EXPERIMENT_MODE=1 rl-supervisor --preset "
       "<fusion-crash|fusion-delay|baseline-events> "
@@ -394,7 +399,8 @@ bool parse_options(int argc, char **argv, Options *options) {
   if (options->preset == "fusion-restart-exhaust") {
     return saw_mode && options->mode == "protected";
   }
-  if (options->preset != "baseline" && options->preset != "name-check") {
+  if (options->preset != "baseline" && options->preset != "name-check" &&
+      options->preset != "watchdog-check") {
     return false;
   }
   return !saw_mode;
@@ -1225,7 +1231,19 @@ int run_name_check(const std::string &run_id) {
   return result;
 }
 
-int run_baseline(const std::string &run_id) {
+/*
+ * The baseline preset keeps its fixed default timing.  watchdog-check reuses
+ * the same spawn, registration, wait and cleanup path, but delays the spawn
+ * and places T0 beyond the unchanged 60 s hard deadline.  The diagnostic
+ * emits one explicit marker and otherwise preserves the baseline failure.
+ */
+struct BaselinePlan {
+  bool watchdog_check = false;
+  int64_t spawn_delay_ns = 0;
+  int64_t t0_offset_ns = 0;
+};
+
+int run_baseline(const std::string &run_id, const BaselinePlan &plan) {
   const int64_t start_ns = rl::monotonic_ns();
   const int64_t hard_deadline_ns =
       start_ns >= 0 ? start_ns + kWatchdogNs : kWatchdogNs;
@@ -1238,10 +1256,27 @@ int run_baseline(const std::string &run_id) {
   }
 
   auto fail_run = [&](const Failure &failure) -> int {
+    int64_t watchdog_elapsed_ns = -1;
+    if (plan.watchdog_check &&
+        std::strcmp(failure.reason, "watchdog") == 0) {
+      const int64_t fired_ns = rl::monotonic_ns();
+      if (fired_ns >= 0 && start_ns >= 0) {
+        watchdog_elapsed_ns = fired_ns - start_ns;
+      }
+    }
+
     (void)cleanup_children(children, kChildCount);
     make_terminal_output_nonblocking();
     print_failure(failure);
     print_evidence(children, kChildCount);
+    if (watchdog_elapsed_ns >= 0) {
+      char marker[320];
+      std::snprintf(marker, sizeof marker,
+                    "RL_WATCHDOG_TIMEOUT elapsed_ns=%lld reason=%s detail=%s\n",
+                    static_cast<long long>(watchdog_elapsed_ns),
+                    failure.reason, failure.detail);
+      write_stdout_line(marker);
+    }
     const int exit_code =
         failure.code == kExitPermission ? kExitPermission : kExitVerify;
     char line[256];
@@ -1262,6 +1297,14 @@ int run_baseline(const std::string &run_id) {
   }
   if (!create_pipes(children, kChildCount)) {
     return fail_run(failf(kExitVerify, "pipe-failed", "errno=%d", errno));
+  }
+
+  if (plan.watchdog_check) {
+    const Failure delayed =
+        wait_until(start_ns + plan.spawn_delay_ns, hard_deadline_ns);
+    if (!delayed.ok) {
+      return fail_run(delayed);
+    }
   }
 
   for (int index = 0; index < kChildCount; ++index) {
@@ -1289,20 +1332,32 @@ int run_baseline(const std::string &run_id) {
                           "monotonic_ns=%lld",
                           static_cast<long long>(now_ns)));
   }
-  const int64_t t0_ns = now_ns + kStartupMarginNs;
+  const int64_t t0_ns = plan.watchdog_check
+                            ? start_ns + plan.t0_offset_ns
+                            : now_ns + kStartupMarginNs;
   const int64_t deadline_ns = t0_ns + rl::kDurationNs;
+
+  char diagnostic[64] = {};
+  if (plan.watchdog_check) {
+    std::snprintf(diagnostic, sizeof diagnostic,
+                  " watchdog_check=1 spawn_delay_ns=%lld",
+                  static_cast<long long>(plan.spawn_delay_ns));
+  }
+  const int64_t shown_startup_margin_ns =
+      plan.watchdog_check ? t0_ns - start_ns : kStartupMarginNs;
 
   std::fprintf(
       stderr,
       "T02 launch run_id=%s generation=1 clock_resolution_ns=%lld t0_ns=%lld "
       "deadline_ns=%lld summary_deadline_ns=%lld watchdog_deadline_ns=%lld "
-      "startup_margin_ns=%lld summary_grace_ns=%lld requested_priority=%d\n",
+      "startup_margin_ns=%lld summary_grace_ns=%lld requested_priority=%d%s\n",
       run_id.c_str(), static_cast<long long>(clock_resolution_ns()),
       static_cast<long long>(t0_ns), static_cast<long long>(deadline_ns),
       static_cast<long long>(deadline_ns + kSummaryGraceNs),
       static_cast<long long>(hard_deadline_ns),
-      static_cast<long long>(kStartupMarginNs),
-      static_cast<long long>(kSummaryGraceNs), requested_priority);
+      static_cast<long long>(shown_startup_margin_ns),
+      static_cast<long long>(kSummaryGraceNs), requested_priority,
+      diagnostic);
 
   const Failure registration = send_registrations(children, kChildCount, t0_ns);
   if (!registration.ok) {
@@ -2920,6 +2975,13 @@ int main(int argc, char **argv) {
   if (options.preset == "name-check") {
     return run_name_check(options.run_id);
   }
+  if (options.preset == "watchdog-check") {
+    BaselinePlan plan;
+    plan.watchdog_check = true;
+    plan.spawn_delay_ns = kWatchdogCheckSpawnDelayNs;
+    plan.t0_offset_ns = kWatchdogCheckT0Ns;
+    return run_baseline(options.run_id, plan);
+  }
   if (options.preset == "fusion-crash") {
     return run_fusion_experiment(options.run_id, options.mode, kCrashProfile);
   }
@@ -2934,5 +2996,5 @@ int main(int argc, char **argv) {
   if (options.preset == "fusion-delay") {
     return run_fusion_delay(options.run_id, options.mode);
   }
-  return run_baseline(options.run_id);
+  return run_baseline(options.run_id, BaselinePlan{});
 }
