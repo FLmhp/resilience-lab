@@ -1,4 +1,4 @@
-# Devpost submission copy (DRAFT, not submitted)
+# Devpost submission copy (saved as a Devpost DRAFT, not submitted)
 
 Nothing here has been entered into Devpost. URL fields stay empty until the real external actions happen. The results table and measured claims come from formal matrix `20261206T153820Z-20b12e7f` (build `20261206T153409Z-9498a1a7`) on a VMware QNX 8.0 guest. The build manifest records committed `source_revision` `f41d9cf10e0e927ef2d651b019a359dc9fdf6a7b`, and all 29 hashed sources match that tree. These are VM timings, not hardware real-time results. The separate QEMU series ran the same build on a rebuilt 512.56 MiB data image: 10/10 protected C02 plus each core row once, all with independent verifier PASS; the earlier 1-of-3 result was the FIX-011 teardown defect and is pre-fix history.
 
@@ -98,7 +98,7 @@ AI coding agents were used under the owner's direction to write and review code,
 
 | Field | Value |
 | --- | --- |
-| GitHub | not created |
-| YouTube demo | not uploaded |
-| Tutorial | not published (`docs/CODELAB.md` is the source) |
-| Devpost project | not created |
+| GitHub | https://github.com/FLmhp/resilience-lab (public, Apache-2.0); release https://github.com/FLmhp/resilience-lab/releases/tag/v1.0.0 at commit `0b3dcff273742bedc369204cbf0d101c6509bbbd` |
+| YouTube demo | https://youtu.be/5wkb4GwDWhM (public, 173.58 s, checked playable) |
+| Tutorial | https://github.com/FLmhp/resilience-lab/blob/master/docs/CODELAB.md |
+| Devpost project | draft `1334576-resiliencelab`, 4 of 5 steps done; the final Submit has not been pressed |
