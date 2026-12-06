@@ -894,6 +894,7 @@ class RunManager:
             if stream.invalid:
                 session.add_reason(f"EVENT_STREAM_INVALID: {stream.invalid_reason}")
             session.transition(c.RunState.COLLECTING)
+            raw_matches_stream = False
             try:
                 raw_path = connection.fetch_raw(
                     session.run_id, session.paths.file("events.raw.ndjson")
@@ -901,32 +902,32 @@ class RunManager:
                 if raw_path is not None:
                     raw_data = raw_path.read_bytes()
                     session.raw_sha256 = _sha256_bytes(raw_data)
-                    raw_events = [
-                        c.parse_event(line) for line in raw_data.splitlines() if line
-                    ]
-                    if [_event_document(item) for item in raw_events] != [
-                        _event_document(item) for item in session.events
-                    ]:
+                    if not raw_data.endswith(b"\n"):
                         session.add_reason(
-                            "RAW_EVIDENCE_MISMATCH: downloaded NDJSON differs from "
-                            "the gateway event stream"
+                            "RAW_EVIDENCE_TRUNCATED: guest NDJSON has no final newline"
                         )
-                    try:
-                        self.store.import_run(
-                            session.run_id,
-                            raw_data,
-                            session.experiment,
-                            state=c.RunState.RUNNING.value,
-                            verdict=c.Verdict.NOT_EVALUATED.value,
-                        )
-                    except Exception:  # noqa: BLE001 - cache only
-                        pass
+                    else:
+                        raw_events = [c.parse_event(line) for line in raw_data.splitlines()]
+                        raw_matches_stream = raw_events == session.events
+                        if not raw_matches_stream:
+                            session.add_reason(
+                                "RAW_EVIDENCE_MISMATCH: downloaded NDJSON differs from "
+                                "the gateway event stream"
+                            )
+                elif session.data_mode == "live":
+                    session.add_reason("RAW_EVIDENCE_MISSING: guest events were not downloaded")
+            except c.ContractError:
+                session.add_reason("RAW_EVIDENCE_INVALID: guest NDJSON contains a malformed event")
             except Exception as exc:  # noqa: BLE001 - evidence gap is recorded
                 session.add_reason(f"RAW_EVIDENCE_UNAVAILABLE: {type(exc).__name__}")
             connection.close()
             connection = None
             session.transition(c.RunState.VERIFYING)
-            self._finalize(session, terminal_state)
+            self._finalize(
+                session,
+                terminal_state,
+                live_evidence_complete=raw_matches_stream and not stream.invalid,
+            )
         except _StopRequested:
             session.add_reason("CANCELLED: stop requested before the workload started")
             session.fail(c.RunState.ABORTED, "CANCELLED", "cancelled before start")
@@ -968,18 +969,18 @@ class RunManager:
             self._target["state"] = state
             self._target["last_error"] = error
 
-    def _finalize(self, session: RunSession, terminal_state: c.RunState | None) -> None:
+    def _finalize(
+        self,
+        session: RunSession,
+        terminal_state: c.RunState | None,
+        *,
+        live_evidence_complete: bool,
+    ) -> None:
         """Write evidence, compute the independent verdict and report."""
-        session.events_bytes = len(_events_bytes(session.events))
         raw = _events_bytes(session.events)
         _write_atomic(session.paths.file("events.ndjson"), raw)
         session.events_sha256 = _sha256_bytes(raw)
         session.events_bytes = len(raw)
-
-        if session.data_mode == "live" and session._connection is None:
-            # The connection is already closed; fetch through a fresh backend
-            # handle only when the backend exposes the authoritative raw file.
-            pass
 
         state = terminal_state or c.RunState.ERROR
         if state is c.RunState.COMPLETED and not session.stop_requested:
@@ -1004,6 +1005,17 @@ class RunManager:
                         "VERIFIER_MISMATCH: report verdict "
                         f"{report.verdict.value} != evidence {verification.verdict.value}"
                     )
+                if verification.verdict is c.Verdict.INVALID or (
+                    verification.verdict is c.Verdict.FAIL and report.verdict is c.Verdict.PASS
+                ):
+                    for reason in verification.reasons:
+                        session.add_reason(f"{reason.code}: {reason.detail}")
+                    report = report.model_copy(
+                        update={
+                            "verdict": verification.verdict,
+                            "verdict_reasons": [*report.verdict_reasons, *session.reasons][:64],
+                        }
+                    )
                 _write_json(
                     session.paths.file("verification.json"),
                     verification.to_dict(),
@@ -1014,11 +1026,8 @@ class RunManager:
         if (
             report is not None
             and session.data_mode == "live"
-            and session.raw_sha256 is None
+            and not live_evidence_complete
         ):
-            session.add_reason(
-                "RAW_EVIDENCE_MISSING: the guest events file was not downloaded"
-            )
             report = report.model_copy(
                 update={
                     "verdict": c.Verdict.INVALID,

@@ -53,6 +53,14 @@ _OPERATORS = {
 }
 
 _REQUIRED_SUMMARIES = (c.SourceId.SUPERVISOR, c.SourceId.CONTROL)
+# Native v1 producers: the supervisor owns restart/failure announcements while
+# Control reports that Fusion itself is stable again.  These are the only
+# explicit producer qualifiers a recovery event can be checked against.
+_RECOVERY_PRODUCERS = {
+    "RECOVERY_STARTED": c.SourceId.SUPERVISOR,
+    "RECOVERY_STABLE": c.SourceId.CONTROL,
+    "RECOVERY_FAILED": c.SourceId.SUPERVISOR,
+}
 
 
 @dataclass(frozen=True)
@@ -596,6 +604,51 @@ class _Verifier:
         if not window_start <= applied_us < window_end:
             self._invalid("FAULT_TIMING", "FAULT_APPLIED is outside the analysis window")
 
+    def _recovery_identity_reason(self, event: c.Event) -> tuple[str, str] | None:
+        """Return why a recovery event contradicts the run, if it does.
+
+        Only explicit fields are checked.  ``fault_id`` is optional in the
+        frozen v1 schema and the native Control producer omits it on
+        ``RECOVERY_STABLE``, so absence is not a contradiction.
+        """
+        expected_source = _RECOVERY_PRODUCERS[event.kind]
+        if event.run_id != self.run_id:
+            return (
+                "RECOVERY_RUN",
+                f"{event.kind} belongs to run {event.run_id}, not {self.run_id}",
+            )
+        if event.source_id is not expected_source:
+            return (
+                "RECOVERY_SOURCE",
+                f"{event.kind} must come from {expected_source.value}, "
+                f"not {event.source_id.value}",
+            )
+        data = event.data
+        if data.service is not c.Service.FUSION:
+            return (
+                "RECOVERY_SERVICE",
+                f"{event.kind} names service {data.service.value}, expected fusion",
+            )
+        fault = self.experiment.fault
+        if (
+            data.fault_id is not None
+            and fault is not None
+            and data.fault_id != fault.id
+        ):
+            return (
+                "RECOVERY_FAULT",
+                f"{event.kind} names fault {data.fault_id!r}, "
+                f"expected {fault.id!r}",
+            )
+        return None
+
+    def _check_recovery_identity(self, event: c.Event) -> bool:
+        reason = self._recovery_identity_reason(event)
+        if reason is None:
+            return True
+        self._invalid(*reason)
+        return False
+
     def _fusion_crash(self) -> bool:
         starts = [
             event
@@ -608,17 +661,27 @@ class _Verifier:
             if event.data.service is c.Service.FUSION
         ]
         first = next((event for event in starts if event.data.generation == 1), None)
-        crash = next((event for event in exits if event.data.generation == 1), None)
+        crash = next(
+            (
+                event
+                for event in exits
+                if event.data.generation == 1
+                and self.fault_us is not None
+                and event.mono_us >= self.fault_us
+            ),
+            None,
+        )
         if first is None:
             self._invalid("MISSING_PROCESS_STARTED", "fusion generation 1 never started")
         if crash is None:
-            self._invalid("MISSING_PROCESS_EXITED", "fusion generation 1 has no exit")
+            self._invalid(
+                "MISSING_PROCESS_EXITED",
+                "fusion generation 1 has no exit at or after the fault",
+            )
         if first is None or crash is None or self.fault_us is None:
             return False
         if first.mono_us > self.fault_us:
             self._invalid("PROCESS_START_AFTER_FAULT", "fusion started after the fault")
-        if crash.mono_us < self.fault_us:
-            self._invalid("PROCESS_EXIT_BEFORE_FAULT", "fusion exited before the fault")
         if crash.data.exit_status == 0:
             self._fail("CRASH_NOT_SIGNALLED", "fusion exit_status reports a clean exit")
         self.fusion_starts = starts
@@ -627,6 +690,10 @@ class _Verifier:
         return True
 
     def _failed_ipc(self) -> c.IpcResultEvent | None:
+        # v1 IPC_RESULT and CONTROL_CYCLE records carry no Fusion generation
+        # or fault id.  This only proves that Control observed a post-fault
+        # peer failure; ordering against fallback remains time-based and must
+        # not be read as per-generation causality.
         candidates = [
             event
             for event in self.by_kind["IPC_RESULT"]
@@ -816,6 +883,8 @@ class _Verifier:
                     f"fusion generation {event.data.generation} exited cleanly",
                 )
         restart_events = self.by_kind["RECOVERY_STARTED"]
+        for event in restart_events:
+            self._check_recovery_identity(event)
         restart_generations = [event.data.generation for event in restart_events]
         if restart_generations != [2, 3, 4]:
             self._fail(
@@ -825,18 +894,29 @@ class _Verifier:
             )
         stable = self.by_kind["RECOVERY_STABLE"]
         failure_us_any = self.by_kind["RECOVERY_FAILED"][0].mono_us if self.by_kind["RECOVERY_FAILED"] else None
+        stable_generations: set[int] = set()
         for event in stable:
-            if event.data.generation not in (2, 3, 4):
+            identified = self._check_recovery_identity(event)
+            if identified and event.data.generation not in (2, 3, 4):
                 self._invalid(
                     "RECOVERY_GENERATION",
                     "RECOVERY_STABLE names a generation outside the restart attempts",
                 )
+            if identified and event.data.generation in stable_generations:
+                self._fail(
+                    "DUPLICATE_RECOVERY_STABLE",
+                    "multiple RECOVERY_STABLE events for one restart attempt",
+                )
+            if identified:
+                stable_generations.add(event.data.generation)
             if failure_us_any is not None and event.mono_us > failure_us_any:
                 self._fail(
                     "STABLE_AFTER_EXHAUSTION",
                     "RECOVERY_STABLE was emitted after the budget was exhausted",
                 )
         failed = self.by_kind["RECOVERY_FAILED"]
+        for event in failed:
+            self._check_recovery_identity(event)
         if len(failed) != 1:
             self._fail(
                 "RECOVERY_FAILED_COUNT",
@@ -996,50 +1076,125 @@ class _Verifier:
 
         started = self.by_kind["RECOVERY_STARTED"]
         stable_events = self.by_kind["RECOVERY_STABLE"]
-        second = next(
+        recovery_failures = self.by_kind["RECOVERY_FAILED"]
+        for event in recovery_failures:
+            self._check_recovery_identity(event)
+        if recovery_failures:
+            self._fail(
+                "UNEXPECTED_RECOVERY_FAILED",
+                "a crash run expecting recovery emitted RECOVERY_FAILED",
+            )
+        second = min(
             (
                 event
                 for event in self.fusion_starts
                 if event.data.generation >= 2
+                and event.mono_us >= self.fault_us
             ),
-            None,
+            key=lambda event: (event.mono_us, event.data.generation),
+            default=None,
         )
         if (started or stable_events) and second is None:
             self._invalid("UNVERIFIABLE_RESTART", "recovery events have no new generation")
-        if len(started) > 1:
-            self._fail("DUPLICATE_RECOVERY_STARTED", "multiple RECOVERY_STARTED events")
         if second is None:
             self._fail("RECOVERY_NOT_RESTARTED", "fusion generation 2 never started")
             self.stable_us = None
             return
-        if not started:
+        if second.data.generation != 2:
             self._invalid(
-                "MISSING_RECOVERY_STARTED",
-                "generation 2 started without a RECOVERY_STARTED event",
+                "RECOVERY_GENERATION",
+                f"fusion restarted at generation {second.data.generation}, "
+                "expected 2 after the generation 1 crash",
             )
         if second.data.pid == self.fusion_gen1_pid:
             self._fail("REUSED_PID", "fusion generation 2 reused the generation 1 pid")
         if second.mono_us < self.fusion_exit.mono_us:
             self._invalid("RESTART_BEFORE_EXIT", "generation 2 started before generation 1 exited")
-        for event in started:
-            if (
-                event.data.service is not c.Service.FUSION
-                or event.data.generation != second.data.generation
-            ):
-                self._invalid("RECOVERY_GENERATION", "RECOVERY_STARTED generation is wrong")
 
-        stable = min(stable_events, key=lambda event: event.mono_us) if stable_events else None
-        if len(stable_events) > 1:
-            self._fail("DUPLICATE_RECOVERY_STABLE", "multiple RECOVERY_STABLE events")
         stable_generation = second.data.generation
-        if stable is not None:
-            if (
-                stable.data.service is not c.Service.FUSION
-                or stable.data.generation != stable_generation
-            ):
-                self._invalid("RECOVERY_GENERATION", "RECOVERY_STABLE generation is wrong")
+        # Warmup and pre-fault episodes do not describe the recovery after
+        # this fault.  Only post-fault announcements can qualify.
+        post_fault_started = [
+            event for event in started if event.mono_us >= self.fault_us
+        ]
+        identified_started = [
+            event
+            for event in post_fault_started
+            if self._check_recovery_identity(event)
+        ]
+        matching_started = [
+            event
+            for event in identified_started
+            if event.data.generation == stable_generation
+        ]
+        for event in identified_started:
+            if event.data.generation != stable_generation:
+                self._invalid(
+                    "RECOVERY_GENERATION",
+                    "RECOVERY_STARTED does not name the restarted generation",
+                )
+                break
+        if len(matching_started) > 1:
+            self._fail(
+                "DUPLICATE_RECOVERY_STARTED",
+                "multiple RECOVERY_STARTED events for the restarted generation",
+            )
+        elif not post_fault_started:
+            self._invalid(
+                "MISSING_RECOVERY_STARTED",
+                "generation 2 started without a RECOVERY_STARTED event",
+            )
+
+        post_fault_stable = [
+            event for event in stable_events if event.mono_us >= self.fault_us
+        ]
+        identified_stable = [
+            event
+            for event in post_fault_stable
+            if self._check_recovery_identity(event)
+        ]
+        generation_matched = [
+            event
+            for event in identified_stable
+            if event.data.generation == stable_generation
+        ]
+        stable_candidates: list[c.Event] = []
+        for event in generation_matched:
+            if event.mono_us < second.mono_us:
+                self._invalid(
+                    "RECOVERY_ATTRIBUTION",
+                    "RECOVERY_STABLE precedes the restarted generation",
+                )
+                continue
+            stable_candidates.append(event)
+        if len(stable_candidates) > 1:
+            self._fail(
+                "DUPLICATE_RECOVERY_STABLE",
+                "multiple RECOVERY_STABLE events for the recovered generation",
+            )
+        stable = (
+            min(stable_candidates, key=lambda event: event.mono_us)
+            if stable_candidates
+            else None
+        )
+        if stable is None:
+            if not post_fault_stable:
+                self._fail(
+                    "RECOVERY_NOT_STABLE",
+                    "no RECOVERY_STABLE event after the fault",
+                )
+            elif not identified_stable:
+                pass  # explicit identity contradiction already recorded
+            elif not generation_matched:
+                self._invalid(
+                    "RECOVERY_GENERATION",
+                    "RECOVERY_STABLE does not name the recovered generation",
+                )
 
         ordered = sorted(cycles, key=lambda cycle: cycle.data.cycle_index)
+        # CONTROL_CYCLE carries no Fusion generation, so this window can only
+        # be linked to the restart by time.  Do not claim per-generation cycle
+        # correlation that v1 does not encode.
         valid = [
             cycle
             for cycle in ordered
@@ -1069,7 +1224,6 @@ class _Verifier:
             self._fail("NEGATIVE_RECOVERY_TIME", "RECOVERY_STABLE precedes the fault")
 
         if stable is None:
-            self._fail("RECOVERY_NOT_STABLE", "no RECOVERY_STABLE event")
             self.stable_us = None
         else:
             self.stable_us = stable.mono_us
@@ -1462,23 +1616,43 @@ class _Verifier:
         self._delay_failover(failed, clear.mono_us)
 
         stable_events = self.by_kind["RECOVERY_STABLE"]
-        if len(stable_events) > 1:
-            self._fail("DUPLICATE_RECOVERY_STABLE", "multiple RECOVERY_STABLE events")
-        stable = min(stable_events, key=lambda event: event.mono_us) if stable_events else None
+        post_fault_stable = [
+            event for event in stable_events if event.mono_us >= self.fault_us
+        ]
+        identified_stable = [
+            event
+            for event in post_fault_stable
+            if self._check_recovery_identity(event)
+        ]
+        generation_matched = [
+            event
+            for event in identified_stable
+            if generation is not None and event.data.generation == generation
+        ]
+        if len(generation_matched) > 1:
+            self._fail(
+                "DUPLICATE_RECOVERY_STABLE",
+                "multiple RECOVERY_STABLE events for the live generation",
+            )
+        stable = (
+            min(generation_matched, key=lambda event: event.mono_us)
+            if generation_matched
+            else None
+        )
         if stable is None:
-            self._fail("MISSING_RECOVERY_STABLE", "no RECOVERY_STABLE event")
-        else:
-            if (
-                generation is not None
-                and (
-                    stable.data.service is not c.Service.FUSION
-                    or stable.data.generation != generation
+            if not post_fault_stable:
+                self._fail(
+                    "MISSING_RECOVERY_STABLE",
+                    "no RECOVERY_STABLE event after the fault",
                 )
-            ):
+            elif not identified_stable:
+                pass  # explicit identity contradiction already recorded
+            elif generation is not None and not generation_matched:
                 self._invalid(
                     "RECOVERY_GENERATION",
                     "RECOVERY_STABLE does not name the live fusion generation",
                 )
+        else:
             if stable.mono_us < clear.mono_us:
                 self._fail(
                     "PREMATURE_RECOVERY_STABLE",

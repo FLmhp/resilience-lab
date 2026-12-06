@@ -41,7 +41,9 @@ MIN_FREE_KB = 8192
 REST_SECONDS = 5.0
 RUN_TIMEOUT_S = 75
 POLICY_FIFO = 1
-CLEANUP_BUSY = 75
+RETENTION_BUSY = 75
+RETENTION_MISSING = 66
+RETENTION_MARKER = "RL_RETENTION_OK"
 CORE_ORDER = ("B01", "B02", "C01", "C02", "D01", "D02")
 EXTRA_ORDER = ("N01", "E01", "E02", "E03", "E04", "E05")
 ALL_CASES = (*CORE_ORDER, *EXTRA_ORDER)
@@ -123,13 +125,20 @@ def _copy_sha(path: Path, destination: Path) -> str:
     return _sha(destination)
 
 
-def _cleanup_command(release: str) -> str:
-    """Return the one approved guest cleanup command for this release."""
+def _retention_command(release: str) -> str:
+    """Return a read-only idle guard and retained-run inventory command.
+
+    No guest path is removed: the command only reads the QNX process table,
+    proves the release's ``runs`` directory is still present and lists the
+    retained entries for the evidence record.
+    """
     return (
         f"cd {target._sh_quote(release)} && "
         "if pidin 2>/dev/null | grep -E 'rl-(sensor|fusion|control|supervisor|gateway)' "
-        ">/dev/null 2>&1; then echo RL_CLEANUP_BUSY; exit 75; fi; "
-        "rm -rf runs/*; echo RL_CLEANUP_OK"
+        ">/dev/null 2>&1; then echo RL_RETENTION_BUSY; exit "
+        f"{RETENTION_BUSY}; fi; "
+        f"if [ ! -d runs ]; then echo RL_RUNS_MISSING; exit {RETENTION_MISSING}; fi; "
+        f"echo {RETENTION_MARKER}; ls runs"
     )
 
 
@@ -141,31 +150,42 @@ def _pidin_command(release: str) -> str:
     )
 
 
-def _cleanup(evidence: Evidence, spec: target.LiveTargetSpec) -> dict[str, Any]:
+def _verify_retained(
+    evidence: Evidence, spec: target.LiveTargetSpec
+) -> dict[str, Any]:
+    """Prove the project is idle and count guest runs without deleting any."""
     run = target._run_remote(
         evidence,
         spec.target,
-        _cleanup_command(spec.release),
+        _retention_command(spec.release),
         stage="T10",
-        label="matrix-cleanup",
+        label="matrix-retention-check",
         release=spec.release,
         timeout=60,
     )
-    detail = {
+    if run.timed_out or run.code is None:
+        raise MatrixBlocked("guest retention check did not complete")
+    if run.code == RETENTION_BUSY:
+        raise MatrixBlocked(
+            "an rl-* process is still running; no experiment was started"
+        )
+    if run.code == RETENTION_MISSING:
+        raise MatrixBlocked(
+            "the guest runs directory is missing; no guest run was touched"
+        )
+    lines = [line.strip() for line in run.stdout.splitlines() if line.strip()]
+    if run.code != 0 or RETENTION_MARKER not in lines:
+        raise MatrixBlocked(f"guest retention check exited {run.code}")
+    marker_index = lines.index(RETENTION_MARKER)
+    retained = lines[marker_index + 1 :]
+    return {
+        "mode": "read_only",
+        "deletes_guest_runs": False,
+        "retained_runs": len(retained),
         "exit_code": run.code,
-        "timed_out": run.timed_out,
         "stdout": run.stdout.strip(),
         "evidence": run.path,
     }
-    if run.timed_out or run.code is None:
-        raise MatrixBlocked("guest cleanup did not complete")
-    if run.code == CLEANUP_BUSY:
-        raise MatrixBlocked(
-            "an rl-* process is still running; cleanup was not attempted"
-        )
-    if run.code != 0 or "RL_CLEANUP_OK" not in run.stdout:
-        raise MatrixBlocked(f"guest cleanup exited {run.code}")
-    return detail
 
 
 def _wait_idle(
@@ -185,19 +205,26 @@ def _wait_idle(
         if run.code == 0 and "RL_IDLE" in run.stdout:
             return
         time.sleep(1.0)
-    raise MatrixBlocked("project rl-* processes did not exit before cleanup")
+    raise MatrixBlocked("project rl-* processes did not exit before evidence collection")
 
 
 def _space(evidence: Evidence, spec: target.LiveTargetSpec) -> dict[str, Any]:
+    """Require the retained-run free-space reserve."""
     space = target._read_data_space(
         evidence, spec.target, spec.release, stage="T10"
     )
-    detail = space.to_dict()
-    if not space.ok or (space.available_kb or 0) < MIN_FREE_KB:
+    if not space.ok:
         raise MatrixBlocked(
-            f"guest /data has {space.available_kb} KiB free; {MIN_FREE_KB} KiB required"
+            f"guest /data space check failed: {space.reason or 'unusable df result'}"
         )
-    return detail
+    available = space.available_kb
+    if available is None or available < MIN_FREE_KB:
+        shown = "unknown" if available is None else str(available)
+        raise MatrixBlocked(
+            f"guest /data has {shown} KiB free; {MIN_FREE_KB} KiB "
+            "required; the next experiment is refused"
+        )
+    return space.to_dict()
 
 
 def _load_experiment(case: MatrixCase) -> host_contracts.Experiment:
@@ -413,10 +440,18 @@ def _environment(
         "core_order": list(CORE_ORDER),
         "rest_seconds": REST_SECONDS,
         "min_free_kb": MIN_FREE_KB,
-        "cleanup": (
-            "pidin guard for rl-* processes; rm -rf <release>/runs/* "
-            "only; echo RL_CLEANUP_OK"
+        "space_refusal": (
+            f"no experiment starts while /data has fewer than {MIN_FREE_KB} KiB free"
         ),
+        "retention": {
+            "mode": "read_only",
+            "deletes_guest_runs": False,
+            "original_runs": "retained unchanged",
+            "policy": (
+                "pidin idle guard plus runs inventory before and after each case; "
+                "guest runs and downloaded evidence are never removed"
+            ),
+        },
         "vm": _vmx_facts(spec.target.vmx),
         "host": {
             "system": platform.system(),
@@ -454,7 +489,7 @@ def _run_one(
         "expected_config_hash": host_contracts.config_hash(payload),
         "started_utc": _utc(),
     }
-    record["cleanup"] = _cleanup(evidence, spec)
+    record["retention_before"] = _verify_retained(evidence, spec)
     record["space_before"] = _space(evidence, spec)
     run_id = str(uuid4())
     record["run_id"] = run_id
@@ -560,7 +595,7 @@ def _run_one(
     record["metrics"] = verification.to_dict()["metrics"]
     record["duration_s"] = round(time.monotonic() - started, 3)
     record["finished_utc"] = _utc()
-    record["cleanup_after"] = _cleanup(evidence, spec)
+    record["retention_after"] = _verify_retained(evidence, spec)
     record["space_after"] = _space(evidence, spec)
     if not record["scheduler"]["fifo_ok"]:
         record["verdict"] = "BLOCKED"
@@ -600,7 +635,7 @@ def _n01(
         "scenario": case.scenario,
         "mode": case.mode,
         "started_utc": _utc(),
-        "cleanup": _cleanup(evidence, spec),
+        "retention_before": _verify_retained(evidence, spec),
         "space_before": _space(evidence, spec),
     }
     token = _token()
@@ -708,7 +743,7 @@ def _n01(
         verification=verification.to_dict(),
         verdict=verification.verdict.value,
         metrics=verification.to_dict()["metrics"],
-        cleanup_after=_cleanup(evidence, spec),
+        retention_after=_verify_retained(evidence, spec),
         space_after=_space(evidence, spec),
         finished_utc=_utc(),
     )
@@ -718,7 +753,7 @@ def _n01(
 def _e05(
     evidence: Evidence, spec: target.LiveTargetSpec, bundle: Path
 ) -> dict[str, Any]:
-    """Protected crash with an abrupt gateway launcher death (collection gap)."""
+    """Replace the gateway during a real run and resume its existing stream."""
     case = MATRIX_CASES["C02"]
     experiment = _load_experiment(case)
     run_id = str(uuid4())
@@ -728,14 +763,15 @@ def _e05(
         "scenario": case.scenario,
         "mode": case.mode,
         "started_utc": _utc(),
-        "cleanup": _cleanup(evidence, spec),
+        "retention_before": _verify_retained(evidence, spec),
         "space_before": _space(evidence, spec),
     }
     session = target.open_live_gateway(evidence, spec, _token(), stage="T10")
     collected: list[host_contracts.Event] = []
-    cursor_before = 0
-    server_code = None
-    tunnel_code = None
+    if session.client.hello is None:
+        session.close()
+        raise target._Failed("E05 initial gateway did not authenticate")
+    old_hello = session.client.hello
     try:
         client = session.client
         client.start_run(run_id, experiment)
@@ -750,21 +786,52 @@ def _e05(
             time.sleep(0.05)
         if not any(event.kind == "FAULT_APPLIED" for event in collected):
             raise target._Failed("E05 never observed FAULT_APPLIED")
-        cursor_before = stream.cursor
-        target.kill_live_gateway(session)
-        if session.tunnel is not None:
-            session.tunnel.stop()
-        server_code = session.server.returncode if session.server is not None else None
-        tunnel_code = session.tunnel.returncode if session.tunnel is not None else None
         record["gateway_kill"] = {
             "killed_utc": _utc(),
-            "cursor_before": cursor_before,
+            "cursor_before": stream.cursor,
             "streamed_events": len(collected),
-            "server_exit": server_code,
-            "tunnel_exit": tunnel_code,
+            "old_gateway_boot_id": old_hello.boot_id,
+            "old_session_id": old_hello.session_id,
         }
+        target.kill_live_gateway(session)
+        record["gateway_kill"].update(
+            server_exit=session.server.returncode if session.server is not None else None,
+            tunnel_exit=session.tunnel.returncode if session.tunnel is not None else None,
+        )
     finally:
         session.close()
+
+    # A new HELLO starts a transport session, not an experiment. The gateway
+    # reads the original run's durable marker; never replay START_RUN here.
+    recovery: dict[str, Any] = {}
+    fresh = None
+    try:
+        fresh = target.open_live_gateway(evidence, spec, _token(), stage="T10")
+        hello = fresh.client.hello
+        if hello is None or hello.boot_id == old_hello.boot_id:
+            raise target._Failed("E05 did not reach a new gateway process")
+        status = fresh.client.get_status(run_id, retry=False)
+        recovery.update(
+            gateway_boot_id=hello.boot_id,
+            session_id=hello.session_id,
+            reconnected_utc=_utc(),
+            fresh_session_status=status.status.value,
+            run_id=status.run_id,
+        )
+        if status.status is not host_contracts.RunState.RUNNING or status.run_id != run_id:
+            raise target._Failed("E05 could not reattach to the original run while active")
+        stream.rebind(fresh.client)
+        stream.poll_until_terminal(timeout_s=RUN_TIMEOUT_S)
+        recovery["terminal_status"] = stream.status.value if stream.status is not None else None
+    except (target.LiveTargetError, target._Failed, target.host_gateway.GatewayError) as exc:
+        recovery["error"] = {
+            "code": getattr(exc, "code", type(exc).__name__),
+            "detail": str(exc),
+        }
+    finally:
+        if fresh is not None:
+            fresh.close()
+
     _wait_idle(evidence, spec, timeout=60.0)
     destination = evidence.root / target.T04_RUNS / run_id / "events.ndjson"
     downloaded = target.download_live_events(
@@ -784,25 +851,18 @@ def _e05(
         for line in data.splitlines()
         if line
     ]
-    kinds = [event.kind for event in events]
     verification = verify_run(data, experiment, "protected")
-    # A fresh gateway process cannot know the old run id (the gateway keeps
-    # active-run state only in memory); that is recorded honestly, not as a
-    # failure of the supervisor.
-    fresh_status = None
-    fresh = target.open_live_gateway(evidence, spec, _token(), stage="T10")
-    try:
-        try:
-            fresh.client.get_status(run_id)
-        except target.host_gateway.GatewayRemoteError as exc:
-            fresh_status = exc.code
-    finally:
-        fresh.close()
+    supervisor_completed = "T04 run result=COMPLETED" in log_text
+    stream_matches = (
+        recovery.get("terminal_status") == host_contracts.RunState.COMPLETED.value
+        and supervisor_completed
+        and not stream.invalid
+        and stream.cursor == len(data)
+        and collected == events
+        and len(collected) > record["gateway_kill"]["streamed_events"]
+    )
     record.update(
-        gateway_kill={
-            **record.get("gateway_kill", {}),
-            "fresh_session_status": fresh_status,
-        },
+        gateway_recovery=recovery,
         events={
             "path": (Path(target.T04_RUNS) / run_id / "events.ndjson").as_posix(),
             "bundle_path": events_bundle.relative_to(bundle).as_posix(),
@@ -810,29 +870,18 @@ def _e05(
             "bytes": len(data),
             "count": len(events),
         },
-        collection_gap={
+        stream={
             "streamed_events": len(collected),
-            "unstreamed_events": len(events) - len(collected),
-            "unstreamed_bytes": len(data) - cursor_before,
-            "run_end_present": kinds.count("RUN_END") == 1,
-            "events_after_last_streamed_mono_us": len(
-                [
-                    event
-                    for event in events
-                    if collected and event.mono_us > collected[-1].mono_us
-                ]
-            ),
-            "supervisor_completed": "T04 run result=COMPLETED" in log_text,
-            "note": (
-                "The gateway launcher was killed; the supervisor and Control "
-                "continued locally.  The authoritative events file was fetched "
-                "over SCP after the run ended; the collection gap above is real."
-            ),
+            "cursor": stream.cursor,
+            "duplicates_observed": stream.duplicates,
+            "invalid_reason": stream.invalid_reason,
+            "matches_guest_events": stream_matches,
+            "supervisor_completed": supervisor_completed,
         },
         verification=verification.to_dict(),
-        verdict=verification.verdict.value,
+        verdict=verification.verdict.value if stream_matches else "INVALID",
         metrics=verification.to_dict()["metrics"],
-        cleanup_after=_cleanup(evidence, spec),
+        retention_after=_verify_retained(evidence, spec),
         space_after=_space(evidence, spec),
         finished_utc=_utc(),
     )
@@ -931,7 +980,7 @@ def _e01(
     )
     ok = all(item["rejected"] for item in record["subchecks"])
     record["verdict"] = "PASS" if ok else "FAIL"
-    record["cleanup"] = _cleanup(evidence, spec)
+    record["retention_after"] = _verify_retained(evidence, spec)
     record["space_after"] = _space(evidence, spec)
     record["finished_utc"] = _utc()
     return record
@@ -968,7 +1017,7 @@ def _e02(
     record: dict[str, Any] = {
         "case": "E02",
         "started_utc": _utc(),
-        "cleanup": _cleanup(evidence, spec),
+        "retention_before": _verify_retained(evidence, spec),
         "space_before": _space(evidence, spec),
     }
     run_id = str(uuid4())
@@ -1051,7 +1100,7 @@ def _e02(
         verification=verification.to_dict(),
         verdict=verification.verdict.value,
         metrics=verification.to_dict()["metrics"],
-        cleanup_after=_cleanup(evidence, spec),
+        retention_after=_verify_retained(evidence, spec),
         space_after=_space(evidence, spec),
         finished_utc=_utc(),
     )
@@ -1176,6 +1225,7 @@ def _environment_table(environment: dict[str, Any]) -> list[str]:
     host = environment.get("host", {})
     vm = environment.get("vm", {})
     load = environment.get("host_load") or {}
+    retention = environment.get("retention") or {}
     lines = [
         "| Item | Value |",
         "| --- | --- |",
@@ -1189,6 +1239,10 @@ def _environment_table(environment: dict[str, Any]) -> list[str]:
         f"| Nested virtualization | {vm.get('nested_virtualization')} |",
         f"| Host OS | {host.get('system')} {host.get('release')} ({host.get('machine')}) |",
         f"| Scheduling | {environment.get('scheduling')} |",
+        f"| Disk guard | BLOCKED before any experiment below "
+        f"{environment.get('min_free_kb')} KiB free on `/data` |",
+        f"| Guest runs | {retention.get('original_runs', 'retained unchanged')}; "
+        f"{retention.get('mode', 'read_only')}; no guest run deleted |",
         f"| Performance parameters | `{environment.get('parameters_doc')}` "
         f"SHA-256 `{environment.get('parameters_sha256')}` |",
     ]
@@ -1292,6 +1346,9 @@ def _write_summary(
             "- VMware/QNX virtual timing is not a hardware real-time guarantee.",
             "- Percentiles are never averaged; the cross-round table uses median and range.",
             "- A FAIL or INVALID row above is retained and was not replaced by a rerun.",
+            "- Guest runs and downloaded NDJSON bundles are retained unchanged; the matrix "
+            "does not delete guest files. A busy project process or insufficient /data "
+            "space blocks the next experiment instead.",
             "",
         ]
     )

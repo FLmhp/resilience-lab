@@ -15,12 +15,39 @@ import t04_fixtures as f
 from resiliencelab import contracts as c
 from resiliencelab.evidence import RunEvidence, verify_run
 
-PROTECTED = f.protected_events()
 UNPROTECTED = f.unprotected_events()
 
 
 def _copy(events: list[dict[str, object]]) -> list[dict[str, object]]:
     return copy.deepcopy(events)
+
+
+def _renumber(events: list[dict[str, object]]) -> None:
+    """Recompute per-source sequences after a test moves an event."""
+    sequences: dict[tuple[str, int], int] = {}
+    summaries: dict[tuple[str, int], dict[str, object]] = {}
+    for event in events:
+        key = (event["source_id"], event["generation"])
+        sequences[key] = sequences.get(key, 0) + 1
+        event["seq"] = sequences[key]
+        event["event_id"] = (
+            f"{event['run_id']}/{event['source_id']}/"
+            f"{event['generation']}/{event['seq']}"
+        )
+        if event["kind"] == "SOURCE_SUMMARY":
+            event["data"]["last_seq"] = event["seq"]
+            event["data"]["produced"] = event["seq"] - 1
+            summaries[key] = event
+    run_end = next(event for event in events if event["kind"] == "RUN_END")
+    for entry in run_end["data"]["source_summaries"]:
+        summary = summaries.get((entry["source_id"], entry["generation"]))
+        if summary is None:
+            continue
+        entry["first_seq"] = summary["data"]["first_seq"]
+        entry["last_seq"] = summary["data"]["last_seq"]
+        entry["produced"] = summary["data"]["produced"]
+        entry["dropped"] = summary["data"]["dropped"]
+        entry["generation"] = summary["data"]["generation"]
 
 
 def _run(
@@ -37,6 +64,60 @@ def _codes(evidence: RunEvidence) -> set[str]:
 
 def _assertions(evidence: RunEvidence) -> dict[str, str]:
     return {result.metric: result.status for result in evidence.assertions}
+
+
+def _insert_event(
+    events: list[dict[str, object]],
+    source: str,
+    generation: int,
+    kind: str,
+    data: dict[str, object],
+    mono_us: int,
+) -> None:
+    """Insert a contract-valid event before its source summary."""
+    index = next(
+        position
+        for position, event in enumerate(events)
+        if event["kind"] == "SOURCE_SUMMARY" and event["source_id"] == source
+    )
+    events.insert(
+        index,
+        {
+            "schema_version": 1,
+            "event_id": "pending",
+            "run_id": f.RUN_ID,
+            "target_boot_id": f.BOOT_ID,
+            "source_id": source,
+            "generation": generation,
+            "seq": 1,
+            "mono_us": mono_us,
+            "kind": kind,
+            "severity": "INFO",
+            "data": data,
+        },
+    )
+    _renumber(events)
+
+
+def _move_to_source(
+    events: list[dict[str, object]],
+    target: dict[str, object],
+    source: str,
+) -> None:
+    """Move an existing event to another source, renumbering both streams."""
+    events.remove(target)
+    target["source_id"] = source
+    target["generation"] = 1
+    index = next(
+        position
+        for position, event in enumerate(events)
+        if event["kind"] == "SOURCE_SUMMARY" and event["source_id"] == source
+    )
+    events.insert(index, target)
+    _renumber(events)
+
+
+PROTECTED = f.protected_events()
 
 
 def test_valid_protected_run_passes() -> None:
@@ -410,6 +491,220 @@ def test_protected_without_restart_fails() -> None:
     assert "UNVERIFIABLE_RESTART" in _codes(evidence)
 
 
+def test_recovery_stable_requires_control_producer() -> None:
+    events = _copy(PROTECTED)
+    stable = f.find(events, "RECOVERY_STABLE")
+    _move_to_source(events, stable, "supervisor")
+    evidence = _run(events)
+    assert evidence.verdict is c.Verdict.INVALID
+    assert "RECOVERY_SOURCE" in _codes(evidence)
+
+
+def test_recovery_stable_requires_fusion_service() -> None:
+    events = _copy(PROTECTED)
+    f.find(events, "RECOVERY_STABLE")["data"]["service"] = "sensor"
+    evidence = _run(events)
+    assert evidence.verdict is c.Verdict.INVALID
+    assert "RECOVERY_SERVICE" in _codes(evidence)
+
+
+def test_recovery_stable_rejects_a_foreign_fault_id() -> None:
+    events = _copy(PROTECTED)
+    f.find(events, "RECOVERY_STABLE")["data"]["fault_id"] = "crash-2"
+    evidence = _run(events)
+    assert evidence.verdict is c.Verdict.INVALID
+    assert "RECOVERY_FAULT" in _codes(evidence)
+
+
+def test_recovery_stable_accepts_a_matching_fault_id() -> None:
+    events = _copy(PROTECTED)
+    f.find(events, "RECOVERY_STABLE")["data"]["fault_id"] = "crash-1"
+    evidence = _run(events)
+    assert evidence.verdict is c.Verdict.PASS
+    assert evidence.reasons == ()
+
+
+def test_recovery_stable_must_name_the_recovered_generation() -> None:
+    events = _copy(PROTECTED)
+    f.find(events, "RECOVERY_STABLE")["data"]["generation"] = 1
+    evidence = _run(events)
+    assert evidence.verdict is c.Verdict.INVALID
+    assert "RECOVERY_GENERATION" in _codes(evidence)
+    assert "RECOVERY_NOT_STABLE" not in _codes(evidence)
+
+
+def test_earlier_stale_generation_is_not_the_recovery() -> None:
+    events = _copy(PROTECTED)
+    _insert_event(
+        events,
+        "control",
+        1,
+        "RECOVERY_STABLE",
+        {
+            "service": "fusion",
+            "generation": 1,
+            "reason": "stable_cycles_3",
+        },
+        f.T0 + 1_050_000,
+    )
+    evidence = _run(events)
+    assert evidence.verdict is c.Verdict.PASS
+    assert evidence.metrics["recovery.duration_ms"] == "122.1"
+
+
+def test_pre_fault_recovery_stable_is_not_attributed() -> None:
+    events = _copy(PROTECTED)
+    _insert_event(
+        events,
+        "control",
+        1,
+        "RECOVERY_STABLE",
+        {
+            "service": "fusion",
+            "generation": 2,
+            "reason": "stable_cycles_3",
+        },
+        f.T0 + 200_000,
+    )
+    evidence = _run(events)
+    assert evidence.verdict is c.Verdict.PASS
+    assert evidence.metrics["recovery.duration_ms"] == "122.1"
+
+
+def test_restart_generation_cannot_skip_two() -> None:
+    events = _copy(PROTECTED)
+    f.find(events, "PROCESS_STARTED", service="fusion", generation=2)["data"][
+        "generation"
+    ] = 3
+    f.find(events, "RECOVERY_STARTED")["data"]["generation"] = 3
+    f.find(events, "RECOVERY_STABLE")["data"]["generation"] = 3
+    summary = next(
+        event
+        for event in events
+        if event["kind"] == "SOURCE_SUMMARY" and event["source_id"] == "fusion"
+    )
+    summary["generation"] = 3
+    summary["data"]["generation"] = 3
+    entry = next(
+        item
+        for item in f.find(events, "RUN_END")["data"]["source_summaries"]
+        if item["source_id"] == "fusion"
+    )
+    entry["generation"] = 3
+    _renumber(events)
+    evidence = _run(events)
+    assert evidence.verdict is c.Verdict.INVALID
+    assert "RECOVERY_GENERATION" in _codes(evidence)
+
+
+def test_pre_fault_recovery_started_is_not_attributed() -> None:
+    events = _copy(PROTECTED)
+    _insert_event(
+        events,
+        "supervisor",
+        1,
+        "RECOVERY_STARTED",
+        {
+            "service": "fusion",
+            "generation": 2,
+            "reason": "backoff",
+            "fault_id": "crash-1",
+        },
+        f.T0 + 200_000,
+    )
+    evidence = _run(events)
+    assert evidence.verdict is c.Verdict.PASS
+    assert evidence.metrics["recovery.duration_ms"] == "122.1"
+
+
+def test_duplicate_recovery_stable_fails() -> None:
+    events = _copy(PROTECTED)
+    stable = f.find(events, "RECOVERY_STABLE")
+    _insert_event(
+        events,
+        "control",
+        1,
+        "RECOVERY_STABLE",
+        copy.deepcopy(stable["data"]),
+        stable["mono_us"] + 1,
+    )
+    evidence = _run(events)
+    assert evidence.verdict is c.Verdict.FAIL
+    assert "DUPLICATE_RECOVERY_STABLE" in _codes(evidence)
+
+
+def test_recovery_started_fault_id_must_match() -> None:
+    events = _copy(PROTECTED)
+    f.find(events, "RECOVERY_STARTED")["data"]["fault_id"] = "crash-2"
+    evidence = _run(events)
+    assert evidence.verdict is c.Verdict.INVALID
+    assert "RECOVERY_FAULT" in _codes(evidence)
+
+
+def test_recovery_started_requires_supervisor() -> None:
+    events = _copy(PROTECTED)
+    started = f.find(events, "RECOVERY_STARTED")
+    _move_to_source(events, started, "control")
+    evidence = _run(events)
+    assert evidence.verdict is c.Verdict.INVALID
+    assert "RECOVERY_SOURCE" in _codes(evidence)
+
+
+def test_recovery_started_must_name_the_restarted_generation() -> None:
+    events = _copy(PROTECTED)
+    f.find(events, "RECOVERY_STARTED")["data"]["generation"] = 3
+    evidence = _run(events)
+    assert evidence.verdict is c.Verdict.INVALID
+    assert "RECOVERY_GENERATION" in _codes(evidence)
+
+
+def test_recovery_event_from_another_run_is_invalid() -> None:
+    events = _copy(PROTECTED)
+    stable = f.find(events, "RECOVERY_STABLE")
+    other = "00000000-0000-4000-8000-000000000001"
+    stable["run_id"] = other
+    stable["event_id"] = f"{other}/control/1/{stable['seq']}"
+    evidence = _run(events)
+    assert evidence.verdict is c.Verdict.INVALID
+    assert "MIXED_RUN_ID" in _codes(evidence)
+
+
+def test_protected_recovery_failed_is_unexpected() -> None:
+    events = _copy(PROTECTED)
+    _insert_event(
+        events,
+        "supervisor",
+        1,
+        "RECOVERY_FAILED",
+        {
+            "service": "fusion",
+            "generation": 2,
+            "reason": "budget_exhausted",
+            "fault_id": "crash-1",
+        },
+        f.T0 + 1_150_000,
+    )
+    evidence = _run(events)
+    assert evidence.verdict is c.Verdict.FAIL
+    assert "UNEXPECTED_RECOVERY_FAILED" in _codes(evidence)
+
+
+def test_missing_recovery_stable_is_reported_as_missing() -> None:
+    events = _copy(PROTECTED)
+    f.remove_event(events, "RECOVERY_STABLE")
+    evidence = _run(events)
+    assert evidence.verdict is c.Verdict.FAIL
+    codes = _codes(evidence)
+    assert "RECOVERY_NOT_STABLE" in codes
+    assert not codes & {
+        "RECOVERY_ATTRIBUTION",
+        "RECOVERY_FAULT",
+        "RECOVERY_GENERATION",
+        "RECOVERY_SERVICE",
+        "RECOVERY_SOURCE",
+    }
+
+
 @pytest.mark.parametrize("verdict", list(c.Verdict))
 def test_verdict_round_trips(verdict: c.Verdict) -> None:
     assert json.loads(json.dumps({"verdict": verdict.value}))["verdict"] == verdict
@@ -531,6 +826,67 @@ def test_delay_insufficient_stable_cycles_fails() -> None:
     evidence = _delay_run(events)
     assert evidence.verdict is c.Verdict.FAIL
     assert "INSUFFICIENT_STABLE_CYCLES" in _codes(evidence)
+
+
+def test_delay_recovery_stable_requires_control_producer() -> None:
+    events = _copy(DELAY_PROTECTED)
+    stable = f.find(events, "RECOVERY_STABLE")
+    _move_to_source(events, stable, "supervisor")
+    evidence = _delay_run(events)
+    assert evidence.verdict is c.Verdict.INVALID
+    assert "RECOVERY_SOURCE" in _codes(evidence)
+
+
+def test_delay_recovery_stable_rejects_a_foreign_fault_id() -> None:
+    events = _copy(DELAY_PROTECTED)
+    f.find(events, "RECOVERY_STABLE")["data"]["fault_id"] = "delay-2"
+    evidence = _delay_run(events)
+    assert evidence.verdict is c.Verdict.INVALID
+    assert "RECOVERY_FAULT" in _codes(evidence)
+
+
+def test_delay_recovery_stable_must_name_the_live_generation() -> None:
+    events = _copy(DELAY_PROTECTED)
+    f.find(events, "RECOVERY_STABLE")["data"]["generation"] = 2
+    evidence = _delay_run(events)
+    assert evidence.verdict is c.Verdict.INVALID
+    assert "RECOVERY_GENERATION" in _codes(evidence)
+    assert "MISSING_RECOVERY_STABLE" not in _codes(evidence)
+
+
+def test_delay_duplicate_recovery_stable_fails() -> None:
+    events = _copy(DELAY_PROTECTED)
+    stable = f.find(events, "RECOVERY_STABLE")
+    _insert_event(
+        events,
+        "control",
+        1,
+        "RECOVERY_STABLE",
+        copy.deepcopy(stable["data"]),
+        stable["mono_us"] + 1,
+    )
+    evidence = _delay_run(events)
+    assert evidence.verdict is c.Verdict.FAIL
+    assert "DUPLICATE_RECOVERY_STABLE" in _codes(evidence)
+
+
+def test_delay_pre_fault_stable_is_not_attributed() -> None:
+    events = _copy(DELAY_PROTECTED)
+    _insert_event(
+        events,
+        "control",
+        1,
+        "RECOVERY_STABLE",
+        {
+            "service": "fusion",
+            "generation": 1,
+            "reason": "stable_cycles_3",
+        },
+        f.T0 + 100_000,
+    )
+    evidence = _delay_run(events)
+    assert evidence.verdict is c.Verdict.PASS
+    assert evidence.metrics["derived.recovery_duration_ms"] == "322.1"
 
 
 def test_delay_process_exit_present_fails() -> None:
@@ -829,6 +1185,62 @@ def test_restart_exhaust_fifth_generation_invalid() -> None:
     evidence = verify_run(f.wire(events), f.exhaust_experiment(), "protected")
     assert evidence.verdict is c.Verdict.INVALID
     assert _codes(evidence) & {"RESTART_GENERATION_SEQUENCE", "MISSING_SOURCE_SUMMARY"}
+
+
+def test_restart_exhaust_accepts_control_stable_without_fault_id() -> None:
+    events = _copy(f.exhaust_events())
+    _insert_event(
+        events,
+        "control",
+        1,
+        "RECOVERY_STABLE",
+        {
+            "service": "fusion",
+            "generation": 2,
+            "reason": "stable_cycles_3",
+        },
+        f.T0 + 1_200_000,
+    )
+    evidence = verify_run(f.wire(events), f.exhaust_experiment(), "protected")
+    assert evidence.verdict is c.Verdict.PASS
+    assert evidence.reasons == ()
+
+
+def test_restart_exhaust_duplicate_stable_fails() -> None:
+    events = _copy(f.exhaust_events())
+    for offset in (200_000, 210_000):
+        _insert_event(
+            events,
+            "control",
+            1,
+            "RECOVERY_STABLE",
+            {
+                "service": "fusion",
+                "generation": 2,
+                "reason": "stable_cycles_3",
+            },
+            f.T0 + 1_000_000 + offset,
+        )
+    evidence = verify_run(f.wire(events), f.exhaust_experiment(), "protected")
+    assert evidence.verdict is c.Verdict.FAIL
+    assert "DUPLICATE_RECOVERY_STABLE" in _codes(evidence)
+
+
+def test_restart_exhaust_recovery_started_fault_id_must_match() -> None:
+    events = _copy(f.exhaust_events())
+    f.find(events, "RECOVERY_STARTED", generation=2)["data"]["fault_id"] = "crash-2"
+    evidence = verify_run(f.wire(events), f.exhaust_experiment(), "protected")
+    assert evidence.verdict is c.Verdict.INVALID
+    assert "RECOVERY_FAULT" in _codes(evidence)
+
+
+def test_restart_exhaust_recovery_failed_requires_supervisor() -> None:
+    events = _copy(f.exhaust_events())
+    failed = f.find(events, "RECOVERY_FAILED")
+    _move_to_source(events, failed, "control")
+    evidence = verify_run(f.wire(events), f.exhaust_experiment(), "protected")
+    assert evidence.verdict is c.Verdict.INVALID
+    assert "RECOVERY_SOURCE" in _codes(evidence)
 
 
 def test_restart_exhaust_stale_normal_output_fails() -> None:

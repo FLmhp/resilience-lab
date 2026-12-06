@@ -11,7 +11,7 @@ import pytest
 from resiliencelab import contracts as c
 from resiliencelab import orchestrator
 
-from t08_fixtures import FailingBackend, FakeBackend, make_repository
+from t08_fixtures import FailingBackend, FakeBackend, FakeConnection, make_repository
 
 
 def _manager(tmp_path: Path, backend, **kwargs):
@@ -54,6 +54,65 @@ def test_run_completes_with_pass_report(tmp_path: Path) -> None:
     html = session.paths.file("report.html").read_text(encoding="utf-8")
     assert "REPLAY" in html or "replay" in html
     assert session.events_sha256 in html
+
+
+@pytest.mark.parametrize(
+    ("loss", "expected", "reason"),
+    [
+        ("none", c.Verdict.PASS, None),
+        ("mismatch", c.Verdict.INVALID, "RAW_EVIDENCE_MISMATCH"),
+        ("wrong-attribution", c.Verdict.INVALID, "RECOVERY_FAULT"),
+        ("truncated", c.Verdict.INVALID, "RAW_EVIDENCE_TRUNCATED"),
+        ("malformed", c.Verdict.INVALID, "RAW_EVIDENCE_INVALID"),
+        ("missing", c.Verdict.INVALID, "RAW_EVIDENCE_MISSING"),
+    ],
+)
+def test_live_report_requires_matching_authoritative_ndjson(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    loss: str,
+    expected: c.Verdict,
+    reason: str | None,
+) -> None:
+    """A structurally passing stream cannot cover absent or inconsistent raw evidence."""
+    class SimulatedLiveBackend(FakeBackend):
+        data_mode = "live"
+
+    backend = SimulatedLiveBackend()
+    if loss == "wrong-attribution":
+        stable = next(event for event in backend._raw if event["kind"] == "RECOVERY_STABLE")
+        stable["data"]["fault_id"] = "unrelated-fault"
+
+    def fetch_raw(_connection: FakeConnection, run_id: str, destination: Path) -> Path | None:
+        if loss == "missing":
+            return None
+        raw = b"".join(
+            event.model_dump_json().encode("utf-8") + b"\n"
+            for event in backend.events_for(run_id)
+        )
+        if loss == "mismatch":
+            raw = raw[: raw.rindex(b"\n", 0, -1) + 1]
+        elif loss == "truncated":
+            raw = raw[:-1]
+        elif loss == "malformed":
+            raw += b"{}\n"
+        destination.write_bytes(raw)
+        return destination
+
+    monkeypatch.setattr(FakeConnection, "fetch_raw", fetch_raw)
+    manager = _manager(tmp_path, backend)
+    try:
+        session = manager.start_run(
+            manager.scenarios.resolve("fusion-crash", None), async_run=False
+        )
+        assert session.state is c.RunState.COMPLETED
+        assert session.verdict is expected
+        assert session.report is not None
+        assert session.report.verdict is expected
+        if reason is not None:
+            assert any(item.startswith(reason + ":") for item in session.report.verdict_reasons)
+    finally:
+        manager.close()
 
 
 def test_cancel_is_aborted_and_never_pass(tmp_path: Path) -> None:

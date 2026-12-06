@@ -245,9 +245,9 @@ IDs, commands and the parent gate reviews.
   light-theme variants, multi-client SSE, API restart while streaming and a
   second live delay run were not verified. See the T09 section of
   `docs/STATUS.md`.
-- The E05 fresh gateway session did not retain the run id
-  (`fresh_session_status: null`); events came from the verified file and that
-  gap is recorded rather than hidden.
+- Historical E05 proved local completion after gateway loss. Its stream did not
+  resume; the remaining events came from the verified guest file. The historical
+  receipt did not record the fresh gateway's successful status responses.
 - The UI mock server (`ui/test-support/mock-host.mjs`) is HOST_ONLY test
   support. Its data is synthetic, is labelled as mock, and is never evidence.
 

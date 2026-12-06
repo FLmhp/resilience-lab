@@ -84,10 +84,14 @@ T06_LOG_LIMIT = 4096
 T06_EXPERIMENT = T04_EXPERIMENT
 T06_EXPERIMENT_HASH = T04_PROTECTED_HASH
 T08_MIN_FREE_KB = 2048
-T08_ESTIMATED_RUN_KB = 1536
+T08_ESTIMATED_RUN_KB = 2048
+T08_RUN_BUDGET_KB = T08_ESTIMATED_RUN_KB + T08_MIN_FREE_KB
 T08_E2E_CASE = "t08-e2e"
-T08_E2E_REQUIRED_KB = 8192
+T08_E2E_LIVE_RUNS = 4
+T08_E2E_REQUIRED_KB = T08_E2E_LIVE_RUNS * T08_ESTIMATED_RUN_KB + T08_MIN_FREE_KB
 T08_E2E_API_PORT_FALLBACK = 8000
+DEPLOY_SAFETY_RESERVE_KB = T08_MIN_FREE_KB
+SPACE_PROBE_PREFIX = "RL_SPACE_PATH="
 
 
 class LiveTargetError(RuntimeError):
@@ -117,7 +121,7 @@ class LiveTargetSpec:
 
 @dataclass
 class LiveSpace:
-    """Parsed guest ``df -k /data`` snapshot."""
+    """Parsed guest ``df -k`` snapshot for the deployment data path."""
 
     ok: bool
     total_kb: int | None
@@ -125,6 +129,9 @@ class LiveSpace:
     available_kb: int | None
     percent: int | None
     reason: str | None
+    path: str | None = None
+    probe: str | None = None
+    required_kb: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -134,6 +141,9 @@ class LiveSpace:
             "available_kb": self.available_kb,
             "percent": self.percent,
             "reason": self.reason,
+            "path": self.path,
+            "probe": self.probe,
+            "required_kb": self.required_kb,
         }
 
 _BUILD_ID_RE = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{8}")
@@ -840,6 +850,26 @@ def _checked_build(
     return build_id, files, base
 
 
+def _verified_bundle_kb(base: Path) -> int:
+    """Return the rounded-up release payload size of a verified build.
+
+    The files were already hash-checked by ``_checked_build``; this second
+    pass only reads their sizes and still rejects a link or non-file that was
+    swapped in afterwards.
+    """
+    total = 0
+    for name in RELEASE_FILES:
+        path = base / name
+        try:
+            info = path.lstat()
+        except OSError as exc:
+            raise _Failed(f"build artifact {name} size is unavailable") from exc
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+            raise _Failed(f"build artifact {name} is not a plain file")
+        total += info.st_size
+    return (total + 1023) // 1024
+
+
 def _target_record(target: _Target) -> dict[str, Any]:
     """Return the local deployment receipt view of a validated target."""
     return {
@@ -1135,6 +1165,31 @@ def _create_script(target: _Target, release: str) -> str:
         f"test ! -L {release_path} || {{ echo rl:release-symlink; exit 22; }}; "
         f"test ! -e {release_path} || {{ echo rl:release-exists; exit 27; }}; "
         f"mkdir {release_path} || {{ echo rl:mkdir-failed; exit 28; }}"
+    )
+
+
+def _space_probe_script(target: _Target) -> str:
+    """Return the fixed layout-safe ``df`` probe for the deployment data path.
+
+    ``bin`` is preferred because it is the directory that receives the
+    release.  When it is absent, the already audited work directory is the
+    fallback location on the same filesystem.  Both choices reject symbolic
+    links exactly like the release layout preflight, and no caller-controlled
+    path reaches the remote shell.
+    """
+    workdir = _sh_quote(target.workdir)
+    return (
+        f"test -d {workdir} || {{ echo rl:workdir-missing; exit 11; }}; "
+        f"test ! -L {workdir} || {{ echo rl:workdir-symlink; exit 12; }}; "
+        f"if [ -d {workdir}/bin ]; then "
+        f"test ! -L {workdir}/bin || {{ echo rl:bin-symlink; exit 14; }}; "
+        f"p={workdir}/bin; "
+        f"else "
+        f"test ! -L {workdir}/bin || {{ echo rl:bin-symlink; exit 14; }}; "
+        f"if [ -e {workdir}/bin ]; then echo rl:bin-not-directory; exit 13; fi; "
+        f"p={workdir}; fi; "
+        f"echo \"{SPACE_PROBE_PREFIX}$p\"; "
+        f"df -k \"$p\""
     )
 
 
@@ -1740,6 +1795,9 @@ def _run_t02_baseline(
     summary.update(deployment_receipt=receipt_path.relative_to(evidence.root).as_posix(),
                    deployment_receipt_sha256=_sha256_file(receipt_path),
                    remote_verify=verify_mode, scp_mode=scp_mode)
+    summary["space"] = require_live_space(
+        evidence, target, release, stage="T02", required_kb=T08_RUN_BUDGET_KB
+    )
 
     name_run_id = str(uuid4())
     name_run = _supervisor_run(
@@ -2091,7 +2149,7 @@ def _run_t04(
         scp_mode=scp_mode,
     )
     summary["space"] = require_live_space(
-        evidence, target, release, stage="T04"
+        evidence, target, release, stage="T04", required_kb=T08_RUN_BUDGET_KB
     )
 
     run_id = str(uuid4())
@@ -2836,8 +2894,49 @@ def prepare_live_target(
     return spec
 
 
-def _parse_df_data(stdout: str) -> LiveSpace:
-    """Parse QNX ``df -k /data`` output without inventing a value."""
+def _space_failure_reason(run: Run, target: _Target, release: str) -> str:
+    """Return a bounded, scrubbed LOW_DISK reason for a failed df probe."""
+    if run.timed_out:
+        return "LOW_DISK: deployment data path df probe timed out"
+    detail = _scrub(run.stderr.strip() or run.stdout.strip(), target, release)
+    detail = " ".join(detail.split())[:160]
+    suffix = f": {detail}" if detail else ""
+    return (
+        "LOW_DISK: deployment data path df probe failed with exit "
+        f"{run.code}{suffix}"
+    )
+
+
+def _probe_selection(stdout: str, target: _Target) -> tuple[str, str]:
+    """Return the displayed probe path and layout label from the fixed marker."""
+    raw = ""
+    for line in stdout.splitlines():
+        if line.startswith(SPACE_PROBE_PREFIX):
+            raw = line[len(SPACE_PROBE_PREFIX) :].strip()
+            break
+    if not raw:
+        raise LiveTargetError(
+            "SPACE_CHECK_FAILED",
+            "LOW_DISK: df probe did not report the deployment data path",
+        )
+    if raw == f"{target.workdir}/bin":
+        return "<target-workdir>/bin", "bin"
+    if raw == target.workdir:
+        return "<target-workdir>", "workdir"
+    raise LiveTargetError(
+        "SPACE_CHECK_FAILED",
+        "LOW_DISK: df probe reported an unexpected deployment data path",
+    )
+
+
+def _parse_df_data(
+    stdout: str,
+    *,
+    required_kb: int = T08_RUN_BUDGET_KB,
+    probe_path: str = "deployment data path",
+    probe_label: str | None = None,
+) -> LiveSpace:
+    """Parse one QNX ``df -k`` probe output without inventing a value."""
     for line in reversed(stdout.splitlines()):
         tokens = line.split()
         percent_index = next(
@@ -2855,23 +2954,37 @@ def _parse_df_data(stdout: str) -> LiveSpace:
             continue
         if total <= 0 or used + available != total:
             continue
-        need = max(T08_MIN_FREE_KB - available, 0)
+        need = max(required_kb - available, 0)
         reason = None
-        if available < T08_MIN_FREE_KB:
+        if available < required_kb:
             reason = (
-                f"LOW_DISK: /data has {available} KiB free but {T08_MIN_FREE_KB} KiB "
-                f"is required; free at least {need} KiB by deleting project-owned "
-                "old releases or run directories only with explicit user approval"
+                f"LOW_DISK: {probe_path} has {available} KiB free but "
+                f"{required_kb} KiB is required; free at least {need} KiB by "
+                "deleting project-owned old releases or run directories only "
+                "with explicit user approval"
             )
         return LiveSpace(
-            ok=available >= T08_MIN_FREE_KB,
+            ok=available >= required_kb,
             total_kb=total,
             used_kb=used,
             available_kb=available,
             percent=percent,
             reason=reason,
+            path=probe_path,
+            probe=probe_label,
+            required_kb=required_kb,
         )
-    return LiveSpace(False, None, None, None, None, "df -k /data produced no usable row")
+    return LiveSpace(
+        False,
+        None,
+        None,
+        None,
+        None,
+        f"LOW_DISK: {probe_path} df output has no usable row",
+        path=probe_path,
+        probe=probe_label,
+        required_kb=required_kb,
+    )
 
 
 def _read_data_space(
@@ -2880,29 +2993,62 @@ def _read_data_space(
     release: str,
     *,
     stage: str,
+    required_kb: int = T08_RUN_BUDGET_KB,
 ) -> LiveSpace:
-    """Run the one fixed read-only ``df -k /data`` command."""
+    """Probe the deployment data path and record the actual disk snapshot.
+
+    ``bin`` is used when it exists and the audited work directory otherwise.
+    A failed command, a missing path marker, or an unexpected path is a
+    closed failure; malformed ``df`` rows become a non-OK snapshot.
+    """
     run = _run_remote(
         evidence,
         target,
-        "df -k /data",
+        _space_probe_script(target),
         stage=stage,
         label="df-data",
         release=release,
         timeout=30,
     )
     if run.timed_out or run.code != 0:
-        raise LiveTargetError(
-            "SPACE_CHECK_FAILED", "df -k /data did not complete successfully"
+        reason = _space_failure_reason(run, target, release)
+        evidence.record(
+            stage,
+            "disk-preflight",
+            ["df", "-k", "<target-workdir>"],
+            run.code,
+            f"ok=false\nprobe=unavailable\npath=<target-workdir>\n"
+            f"required_kb={required_kb}\nreason={reason}",
+            timed_out=run.timed_out,
         )
-    space = _parse_df_data(run.stdout)
+        raise LiveTargetError("SPACE_CHECK_FAILED", reason)
+    try:
+        path, probe = _probe_selection(run.stdout, target)
+    except LiveTargetError as exc:
+        evidence.record(
+            stage,
+            "disk-preflight",
+            ["df", "-k", "<target-workdir>"],
+            run.code,
+            f"ok=false\nprobe=unexpected\npath=unexpected\n"
+            f"required_kb={required_kb}\nreason={exc}",
+        )
+        raise
+    space = _parse_df_data(
+        run.stdout,
+        required_kb=required_kb,
+        probe_path=path,
+        probe_label=probe,
+    )
     evidence.record(
         stage,
         "disk-preflight",
-        ["df", "-k", "/data"],
+        ["df", "-k", path],
         0 if space.ok else 3,
-        f"ok={str(space.ok).lower()}\navailable_kb={space.available_kb}\n"
-        f"total_kb={space.total_kb}\nreason={space.reason or 'none'}",
+        f"ok={str(space.ok).lower()}\nprobe={probe}\npath={path}\n"
+        f"required_kb={required_kb}\navailable_kb={space.available_kb}\n"
+        f"used_kb={space.used_kb}\ntotal_kb={space.total_kb}\n"
+        f"percent={space.percent}\nreason={space.reason or 'none'}",
     )
     return space
 
@@ -2913,14 +3059,14 @@ def check_live_space(
     *,
     stage: str = "T08",
 ) -> dict[str, Any]:
-    """Require the guest reserve before a live run starts."""
+    """Require the per-run reserve before a live run starts."""
     space = _read_data_space(
         evidence, spec.target, spec.release, stage=stage
     )
     if not space.ok:
         raise LiveTargetError(
             "LOW_DISK",
-            space.reason or "guest free space is below the run reserve",
+            space.reason or "deployment data path free space is below the run budget",
             retryable=False,
         )
     return space.to_dict()
@@ -2932,15 +3078,51 @@ def require_live_space(
     release: str,
     *,
     stage: str,
+    required_kb: int = T08_RUN_BUDGET_KB,
 ) -> dict[str, Any]:
-    """Return BLOCKED instead of a fake run failure when /data is low."""
+    """Return BLOCKED instead of a fake run failure when the budget is short."""
     try:
-        space = _read_data_space(evidence, target, release, stage=stage)
+        space = _read_data_space(
+            evidence, target, release, stage=stage, required_kb=required_kb
+        )
     except LiveTargetError as exc:
         raise _Blocked(str(exc)) from None
     if not space.ok:
         raise _Blocked(
-            space.reason or "guest free space is below the run reserve"
+            space.reason or "deployment data path free space is below the run budget"
+        )
+    return space.to_dict()
+
+
+def _require_deploy_space(
+    evidence: Evidence,
+    target: _Target,
+    base: Path,
+    release: str,
+    *,
+    stage: str = STAGE,
+) -> dict[str, Any]:
+    """Admit a deployment only when the verified payload plus reserve fits."""
+    bundle_kb = _verified_bundle_kb(base)
+    required_kb = bundle_kb + DEPLOY_SAFETY_RESERVE_KB
+    evidence.record(
+        stage,
+        "deploy-space-budget",
+        ["verify", "verified bundle size"],
+        0,
+        f"bundle_kb={bundle_kb}\nreserve_kb={DEPLOY_SAFETY_RESERVE_KB}\n"
+        f"required_kb={required_kb}",
+    )
+    try:
+        space = _read_data_space(
+            evidence, target, release, stage=stage, required_kb=required_kb
+        )
+    except LiveTargetError as exc:
+        raise _Blocked(str(exc)) from None
+    if not space.ok:
+        raise _Blocked(
+            space.reason
+            or "deployment data path free space is below the verified bundle budget"
         )
     return space.to_dict()
 
@@ -3334,17 +3516,19 @@ def _run_t08_e2e(
     spec = prepare_live_target(evidence, config, manifest)
     try:
         space = _read_data_space(
-            evidence, spec.target, spec.release, stage="T08"
+            evidence,
+            spec.target,
+            spec.release,
+            stage="T08",
+            required_kb=T08_E2E_REQUIRED_KB,
         )
     except LiveTargetError as exc:
         raise _Blocked(str(exc)) from None
     summary["space"] = space.to_dict()
-    if (space.available_kb or 0) < T08_E2E_REQUIRED_KB:
+    if not space.ok:
         raise _Blocked(
-            "LOW_DISK: /data has "
-            f"{space.available_kb} KiB free but t08-e2e needs "
-            f"{T08_E2E_REQUIRED_KB} KiB for its live runs; project-owned guest "
-            "files must be removed only with explicit user approval"
+            space.reason
+            or "deployment data path free space is below the t08-e2e run budget"
         )
 
     cases: list[dict[str, Any]] = []
@@ -3769,7 +3953,7 @@ def _run_t06(
         scp_mode=scp_mode,
     )
     summary["space"] = require_live_space(
-        evidence, target, release, stage="T06"
+        evidence, target, release, stage="T06", required_kb=T08_RUN_BUDGET_KB
     )
 
     token = secrets.token_hex(32)
@@ -4153,9 +4337,10 @@ def deploy(evidence: Evidence, config: dict[str, str], manifest: dict[str, Any])
     """
     try:
         build_id, files, base = _checked_build(evidence, manifest)
-        _archive_previous_deploy(evidence)
         target = _audit(evidence, config)
         release = target.release_dir(build_id)
+        _require_deploy_space(evidence, target, base, release)
+        _archive_previous_deploy(evidence)
         _create_release(evidence, target, release)
         scp_mode = _upload(evidence, target, base, release, target.scp_mode)
         _chmod_binaries(evidence, target, release)

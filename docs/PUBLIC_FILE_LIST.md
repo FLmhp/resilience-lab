@@ -5,7 +5,7 @@ why. It is also the allowlist audited by `scripts/rl.ps1 release-check`.
 
 The public set is machine-derived, never hand-maintained: it is exactly
 `git ls-files --cached --others --exclude-standard` on the release snapshot.
-The list below was generated on 2026-12-06 (142 files). A file that is not in
+The list below enumerates the reviewed source tree. A file that is not in
 this list must not be published.
 
 ## What ships
@@ -122,6 +122,7 @@ host/tests/test_cli.py
 host/tests/test_contracts.py
 host/tests/test_evidence.py
 host/tests/test_gateway.py
+host/tests/test_live.py
 host/tests/test_metrics.py
 host/tests/test_orchestrator.py
 host/tests/test_report.py
@@ -139,8 +140,12 @@ scripts/rl_host.py
 scripts/rl_matrix.py
 scripts/rl_release.py
 scripts/rl_sdk.py
+scripts/rl_storage.py
 scripts/rl_target.py
 scripts/target/capabilities.sh
+scripts/tests/test_matrix_retention.py
+scripts/tests/test_storage_archive.py
+scripts/tests/test_storage_budget.py
 scripts/tests/test_t02_evidence.py
 scripts/tests/test_t03_evidence.py
 target/Makefile

@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from . import orchestrator
+from .contracts import TERMINAL_STATES, RunState
 from .orchestrator import TargetBlocked, TargetUnavailable
 
 __all__ = ["LiveBackend", "UnavailableBackend", "default_backend"]
@@ -30,6 +31,12 @@ _SCRIPTS = _REPO_ROOT / "scripts"
 
 def _session_id() -> str:
     return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4)
+
+
+def _error_code(exc: BaseException) -> str:
+    """Return a bounded error code without exposing exception text."""
+    code = getattr(exc, "code", None)
+    return code if isinstance(code, str) and code else type(exc).__name__
 
 
 def _load_scripts() -> dict[str, Any]:
@@ -95,7 +102,7 @@ class LiveBackend:
         with self._lock:
             self._active += 1
         self._set_state("CONNECTED", None)
-        return LiveConnection(self, session, token)
+        return LiveConnection(self, session, token, run_id)
 
     def _released(self) -> None:
         with self._lock:
@@ -147,28 +154,90 @@ class LiveBackend:
 class LiveConnection:
     """One authenticated gateway session plus its SSH tunnel/server children."""
 
-    def __init__(self, backend: LiveBackend, session: Any, token: str) -> None:
+    def __init__(
+        self, backend: LiveBackend, session: Any, token: str, run_id: str
+    ) -> None:
         self._backend = backend
         self._session = session
         self._token = token
+        self._run_id = run_id
         self.client = session.client
         self._closed = False
         self._gateway_killed = False
 
     def reconnect(self) -> None:
-        """Restart a dropped local forward and resume the same gateway run."""
+        """Restore a dropped transport and resume the original gateway run.
+
+        The cheap same-boot path restarts only the local forward.  When that
+        fails because the gateway is gone or was replaced, one fresh pinned
+        gateway is opened and admitted only if ``GET_STATUS`` confirms the
+        original run as still active.  The gateway reads the run's durable
+        marker; no ``START_RUN`` or ``STOP_RUN`` is replayed here.
+        """
         if self._gateway_killed:
             raise RuntimeError("the gateway was killed; reconnect is not attempted")
-        detail = self._backend._runner.reconnect_live_gateway(
-            self._backend._evidence,
-            self._backend._spec,
-            self._session,
-            self._token,
-            stage="T08",
-        )
+        try:
+            detail = self._backend._runner.reconnect_live_gateway(
+                self._backend._evidence,
+                self._backend._spec,
+                self._session,
+                self._token,
+                stage="T08",
+            )
+        except Exception as exc:  # noqa: BLE001 - unavailable/changed gateway
+            return self._reattach(exc)
         self.client = self._session.client
         self._backend._set_state("CONNECTED", None)
         return detail
+
+    def _reattach(self, failure: Exception) -> dict[str, Any]:
+        """Replace an unreachable gateway transport, reusing the original run."""
+        runner = self._backend._runner
+        try:
+            self._session.close()
+        except Exception:  # noqa: BLE001 - cleanup must not mask reattachment
+            pass
+        try:
+            session = runner.open_live_gateway(
+                self._backend._evidence,
+                self._backend._spec,
+                self._token,
+                stage="T08",
+            )
+        except Exception as exc:  # noqa: BLE001 - fresh gateway unavailable
+            code = _error_code(exc)
+            self._backend._set_state("DISCONNECTED", code)
+            raise RuntimeError(f"gateway reattach failed: {code}") from None
+        try:
+            status = session.client.get_status(self._run_id, retry=False)
+        except Exception as exc:  # noqa: BLE001 - original run not served
+            code = _error_code(exc)
+            session.close()
+            self._backend._set_state("DISCONNECTED", code)
+            raise RuntimeError(
+                f"original run not available: {code}"
+            ) from None
+        admitted = (
+            status.run_id == self._run_id
+            and (
+                status.status == RunState.RUNNING
+                or status.status in TERMINAL_STATES
+            )
+        )
+        if not admitted:
+            session.close()
+            self._backend._set_state("DISCONNECTED", "RUN_NOT_ACTIVE")
+            raise RuntimeError("gateway did not confirm the original run as active")
+        self._session = session
+        self.client = session.client
+        self._backend._set_state("CONNECTED", None)
+        hello = session.client.hello
+        return {
+            "boot_id": getattr(hello, "boot_id", None),
+            "session_id": getattr(hello, "session_id", None),
+            "run_id": self._run_id,
+            "recovered_from": _error_code(failure),
+        }
 
     def drop_tunnel(self) -> None:
         """Close only the local SSH forward; the guest gateway keeps running."""

@@ -14,6 +14,7 @@ from rl_config import ConfigError, load_config
 from rl_evidence import Evidence, write_json
 from rl_host import doctor_host
 from rl_sdk import SdkCheck, inspect_sdk
+from rl_storage import BUILD_ID_RE, RUN_ID_RE
 from rl_target import (
     T02_CASE,
     T03_CASE,
@@ -28,7 +29,7 @@ from rl_target import (
 ROOT = Path(__file__).resolve().parent.parent
 SESSION = re.compile(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}")
 FUTURE_ACTIONS = ("demo",)
-TARGET_ACTIONS = ("target-build", "target-deploy", "target-smoke")
+TARGET_ACTIONS = ("target-build", "target-deploy", "target-smoke", "target-storage")
 HOST_ACTIONS = ("host-test",)
 UI_ACTIONS = ("ui-test",)
 HOST_CLI_ACTIONS = ("run", "compare", "report", "replay", "serve")
@@ -41,7 +42,8 @@ class Parser(argparse.ArgumentParser):
     def error(self, message: str) -> None:
         """Reject invalid arguments without printing arbitrary values."""
         self.exit(64, "Usage: rl.py ACTION [--session ID] [--case CASE] "
-                  "[--sdk-path PATH --env-script PATH --vm-dir PATH]\n"
+                  "[--sdk-path PATH --env-script PATH --vm-dir PATH] "
+                  "[--release BUILD_ID --run UUID --archive]\n"
                   "Invalid arguments. Use --help for accepted actions and options.\n")
 
 
@@ -59,6 +61,9 @@ def _args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--cases", default=None)
     parser.add_argument("--pilot", action="store_true")
+    parser.add_argument("--release", default=None, action="append")
+    parser.add_argument("--run", default=None, action="append")
+    parser.add_argument("--archive", action="store_true")
     for name in ("sdk-path", "env-script", "vm-dir"):
         parser.add_argument(f"--{name}", default=None, action="append")
     args = parser.parse_args(argv)
@@ -77,6 +82,23 @@ def _args(argv: list[str]) -> argparse.Namespace:
         args.rounds != 3 or args.cases is not None or args.pilot
     ):
         parser.error("--rounds/--cases/--pilot are only valid for matrix")
+    if args.action != "target-storage" and (
+        args.release is not None or args.run is not None or args.archive
+    ):
+        parser.error("--release/--run/--archive are only valid for target-storage")
+    if args.release is not None and (
+        len(args.release) != 1
+        or not BUILD_ID_RE.fullmatch(args.release[0])
+    ):
+        parser.error("invalid release ID")
+    if args.run is not None and (
+        len(args.run) > 32
+        or len(set(args.run)) != len(args.run)
+        or any(not RUN_ID_RE.fullmatch(value) for value in args.run)
+    ):
+        parser.error("invalid run ID")
+    if args.action == "target-storage" and args.archive and args.run is None:
+        parser.error("target-storage --archive requires --run")
     return args
 
 
@@ -263,6 +285,16 @@ def main(argv: list[str]) -> int:
         return 2
     if args.action == "target-build":
         return build(evidence, values)
+    if args.action == "target-storage":
+        from rl_storage import storage
+
+        return storage(
+            evidence,
+            values,
+            args.release[0] if args.release else None,
+            tuple(args.run or ()),
+            args.archive,
+        )
     try:
         manifest = load_build(evidence)
     except UnverifiedBuild as exc:

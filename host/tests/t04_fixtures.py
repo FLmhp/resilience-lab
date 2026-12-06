@@ -345,7 +345,7 @@ def protected_events(
         )
         if index == 112:
             b.add(
-                "supervisor",
+                "control",
                 1,
                 finish + 100,
                 "RECOVERY_STABLE",

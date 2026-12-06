@@ -52,9 +52,26 @@ Exit codes: `0` completed + PASS, `1` verdict FAIL, `2` INVALID/ERROR/ABORTED, `
 
 `serve` binds only `127.0.0.1:8000` (CORS only for the dev UI on port 5173). The frozen routes are `/api/v1/health`, `/scenarios`, `/runs`, `/runs/{id}`, `/runs/{id}/stop`, `/runs/{id}/events`, `/runs/{id}/stream` (SSE with `Last-Event-ID`), `/runs/{id}/report?format=json|html`, `/comparisons`, and `/comparisons/{id}`. Errors always use `{"error":{"code","message","retryable"}}`. `/health` and every run expose `data_mode` (`live` or `replay`); a replay never contacts QNX.
 
-The live runner now checks guest `/data` free space before a run. If it is below the reserve it returns `BLOCKED` with the exact KiB shortfall instead of a fake failure; deleting project-owned guest files requires explicit user approval. `docs/openapi.json` is generated from the FastAPI app and checked by `host-test`.
+The runner checks free space on the filesystem holding the guest release. Deployment needs space for the verified payload plus a 2 MiB reserve; the fixed live presets need 4 MiB. A failed preflight returns `BLOCKED` before starting the workload. No guest data is removed to satisfy the reserve. `docs/openapi.json` is generated from the FastAPI app and checked by `host-test`.
 
-Full acceptance uses `.\scripts\rl.ps1 integration --case t08-e2e`; it needs at least 8 MiB free on guest `/data` for its live runs.
+Full end-to-end acceptance uses `.\scripts\rl.ps1 integration --case t08-e2e`; it needs at least 10 MiB free for its live runs.
+
+### Inspect and archive guest runs
+
+```powershell
+.\scripts\rl.ps1 target-storage
+.\scripts\rl.ps1 target-storage --release <build-id>
+.\scripts\rl.ps1 target-storage --release <build-id> --run <run-id> --archive
+.\scripts\rl.ps1 target-storage --release <build-id> --run <run-id>
+```
+
+The default inspects the current pinned deployment. Use a recorded build ID
+to select an older release, and repeat `--run` for specific UUIDs. Archival is
+opt-in, requires stopped project workloads, and verifies two pinned copies
+before writing `artifacts/archive/<build-id>/runs/`. An explicit read-only
+run check can list cleanup candidates only after verifying an inactive
+release's archive against the guest. Any reclaimed-space figure is a
+projection; the runner never deletes guest evidence.
 
 ## T10 live matrix (G3 evidence)
 
@@ -65,7 +82,7 @@ After G2, a fresh `target-deploy` and an explicitly quiet host, run the fixed ma
 .\scripts\rl.ps1 matrix --rounds 3
 ```
 
-The PILOT bundle is labelled and excluded from G3 statistics. The formal command runs B01/B02/C01/C02/D01/D02 in that fixed order for every round, then N01 and E01-E05 once, with a 5 s rest between rounds. It refuses to start if `docs/T10_PERFORMANCE_PARAMETERS.md` is missing, records that file's SHA-256 before round 1, requires at least 8192 KiB free on guest `/data` before each run, and between runs first verifies that no `rl-*` process is present before removing only the current release's `runs/*`. Evidence, raw per-round metrics, median/range, `SUMMARY.md` and `MANIFEST.sha256` are written under `artifacts/matrix/<matrix-id>/`. A FAIL or INVALID is retained; it is never replaced by a rerun.
+The PILOT bundle is labelled and excluded from G3 statistics. The formal command runs B01/B02/C01/C02/D01/D02 in that order for every round, then N01 and E01–E05 once, with a 5 s rest between rounds. It records the frozen parameters document's SHA-256, checks that no project process remains before the next run, and stops below the 8 MiB free-space floor. The historical T10 matrix used an operator-approved deletion step; the current runner retains guest run files. Size the guest budget for all requested runs, not just one. Evidence, raw per-round metrics, median/range, `SUMMARY.md` and `MANIFEST.sha256` are written under `artifacts/matrix/<matrix-id>/`. A FAIL or INVALID is retained; it is never replaced by a rerun.
 
 ## Dashboard (T09)
 
