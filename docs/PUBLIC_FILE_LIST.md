@@ -19,6 +19,8 @@ this list must not be published.
 | Contracts | `schemas/*.schema.json`, `experiments/*.yaml`, `tests/fixtures/contract/v1.ndjson` | Frozen v1 interface, experiment configs and the shared 73-case fixture. |
 | Host | `host/pyproject.toml`, `host/requirements.lock`, `host/resiliencelab/*`, `host/tests/*` | Verifier, metrics, reports, orchestrator, REST/SSE API and host-only tests. |
 | Runner | `scripts/*.py`, `scripts/rl.ps1`, `scripts/qnx-env.cmd`, `scripts/target/capabilities.sh`, `scripts/tests/*` | Allowlisted build/deploy/integration/matrix/release commands and their evidence tests. |
+| Experiments and suites | `experiments/*.yaml`, `experiments/suites/*.yaml` | Frozen presets, the P1 CPU-load and sensor-fault presets, and the serial regression suite. |
+| Codelab and notes | `docs/CODELAB.md`, `codelab/**`, `docs/HARDWARE_PORTABILITY.md`, `docs/MULTI_TARGET.md` | Standalone QNX IPC codelab with its exercise sources; portability and multi-target design notes with explicit non-claims. |
 | QNX native | `target/**` | Workloads, supervisor, gateway, contracts validator, probes, Makefiles and the vendored nlohmann/json header with its MIT licence. |
 | Dashboard | `ui/**` | Vite/React/TypeScript source, lockfile, tests and the clearly labelled HOST_ONLY mock. |
 
@@ -76,7 +78,15 @@ evidence were not modified.
 .gitignore
 AGENTS.md
 README.md
+codelab/.gitignore
+codelab/Makefile
+codelab/client.cpp
+codelab/common.hpp
+codelab/server.cpp
+docs/CODELAB.md
 docs/DEMO_SCRIPT.md
+docs/HARDWARE_PORTABILITY.md
+docs/MULTI_TARGET.md
 docs/PUBLIC_FILE_LIST.md
 docs/QNX_HACKATHON_2026_GUIDE.md
 docs/STATUS.md
@@ -87,16 +97,24 @@ docs/environment.md
 docs/openapi.json
 docs/quickstart.md
 experiments/baseline.yaml
+experiments/cpu-load-unprotected.yaml
+experiments/cpu-load.yaml
 experiments/fusion-crash.yaml
 experiments/fusion-delay.yaml
 experiments/fusion-restart-exhaust.yaml
+experiments/sensor-fault-unprotected.yaml
+experiments/sensor-fault.yaml
+experiments/suites/p0-regression.yaml
 host/pyproject.toml
 host/requirements.lock
 host/resiliencelab/__init__.py
 host/resiliencelab/__main__.py
 host/resiliencelab/api.py
+host/resiliencelab/batch.py
+host/resiliencelab/causality.py
 host/resiliencelab/cli.py
 host/resiliencelab/contracts.py
+host/resiliencelab/diagnostics.py
 host/resiliencelab/evidence.py
 host/resiliencelab/gateway.py
 host/resiliencelab/live.py
@@ -104,6 +122,11 @@ host/resiliencelab/metrics.py
 host/resiliencelab/orchestrator.py
 host/resiliencelab/report.py
 host/resiliencelab/store.py
+host/resiliencelab/targets.py
+host/tests/fixtures/p1_live_20261206T071926Z/cpu-load-process-events-expected.ndjson
+host/tests/fixtures/p1_live_20261206T071926Z/cpu-load-process-events.ndjson
+host/tests/fixtures/p1_live_20261206T071926Z/sensor-fault-fallback-events.ndjson
+host/tests/fixtures/p1_live_20261206T071926Z/source.json
 host/tests/golden/README.md
 host/tests/golden/crash-pair-protected.json
 host/tests/golden/crash-pair-unprotected.json
@@ -118,14 +141,21 @@ host/tests/golden/window-drain.json
 host/tests/t04_fixtures.py
 host/tests/t08_fixtures.py
 host/tests/test_api.py
+host/tests/test_api_p1.py
+host/tests/test_batch.py
+host/tests/test_causality.py
 host/tests/test_cli.py
 host/tests/test_contracts.py
+host/tests/test_diagnostics.py
 host/tests/test_evidence.py
 host/tests/test_gateway.py
 host/tests/test_live.py
 host/tests/test_metrics.py
 host/tests/test_orchestrator.py
+host/tests/test_p1_faults.py
+host/tests/test_p1_live_regressions.py
 host/tests/test_report.py
+host/tests/test_targets.py
 schemas/event.schema.json
 schemas/experiment.schema.json
 schemas/protocol.schema.json
@@ -144,6 +174,7 @@ scripts/rl_storage.py
 scripts/rl_target.py
 scripts/target/capabilities.sh
 scripts/tests/test_matrix_retention.py
+scripts/tests/test_p1_integration.py
 scripts/tests/test_storage_archive.py
 scripts/tests/test_storage_budget.py
 scripts/tests/test_t02_evidence.py
@@ -152,6 +183,7 @@ target/Makefile
 target/common/baseline.hpp
 target/common/contracts.cpp
 target/common/contracts.hpp
+target/common/extended.hpp
 target/common/ipc.hpp
 target/common/telemetry.hpp
 target/common/timing.hpp
@@ -167,6 +199,7 @@ target/supervisor/main.cpp
 target/vendor/nlohmann/LICENSE.MIT
 target/vendor/nlohmann/json.hpp
 target/workloads/control.cpp
+target/workloads/cpuload.cpp
 target/workloads/fallback.hpp
 target/workloads/fusion.cpp
 target/workloads/sensor.cpp
@@ -181,8 +214,10 @@ ui/src/api/client.ts
 ui/src/api/errors.test.ts
 ui/src/api/errors.ts
 ui/src/api/types.ts
+ui/src/components/AnalysisPanels.tsx
 ui/src/components/Badges.test.tsx
 ui/src/components/Badges.tsx
+ui/src/components/BatchBars.tsx
 ui/src/components/ConfigView.tsx
 ui/src/components/EventTable.tsx
 ui/src/components/Icon.tsx
@@ -195,6 +230,7 @@ ui/src/events/timeline.ts
 ui/src/format.ts
 ui/src/hooks/useHashRoute.ts
 ui/src/hooks/useHealth.ts
+ui/src/hooks/useRunAnalysis.ts
 ui/src/hooks/useRunStream.ts
 ui/src/hooks/useScenarios.ts
 ui/src/main.tsx
@@ -204,14 +240,19 @@ ui/src/styles.css
 ui/src/test/fixtures.ts
 ui/src/test/setup.ts
 ui/src/test/support.ts
+ui/src/views/BatchesView.test.tsx
+ui/src/views/BatchesView.tsx
 ui/src/views/BuilderView.test.tsx
 ui/src/views/BuilderView.tsx
+ui/src/views/CapabilitiesView.test.tsx
+ui/src/views/CapabilitiesView.tsx
 ui/src/views/CompareView.test.tsx
 ui/src/views/CompareView.tsx
 ui/src/views/ReportView.test.tsx
 ui/src/views/ReportView.tsx
 ui/src/views/RunView.test.tsx
 ui/src/views/RunView.tsx
+ui/src/views/RunViewAnalysis.test.tsx
 ui/src/views/RunsView.test.tsx
 ui/src/views/RunsView.tsx
 ui/src/vite-env.d.ts

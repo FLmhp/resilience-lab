@@ -44,8 +44,8 @@ _SYNTHETIC_FINGERPRINT = "SHA256:" + "A" * 43
 
 def _receipt(**overrides: Any) -> dict[str, Any]:
     receipt: dict[str, Any] = {
-        "vmx": r"C:\Users\example\Documents\VMs\qnx80\qnx80.vmx",
-        "ip": "10.20.30.40",
+        "vmx": r"D:\vm-images\VMs\qnx80\qnx80.vmx",
+        "ip": "127.0.0.1",
         "alias": "qnx-target",
         "user": "rluser",
         "port": 22,
@@ -66,7 +66,7 @@ def _descriptor(target_id: str, **overrides: Any) -> TargetDescriptor:
         "qnx_version": "8.0.0",
         "transport": "ssh-tcp-forward",
         "capabilities": {"ssh": True, "virtual_sensor": True},
-        "endpoint": TargetEndpoint("10.20.30.41", 22, DEFAULT_GATEWAY_PORT),
+        "endpoint": TargetEndpoint("target-a.invalid", 22, DEFAULT_GATEWAY_PORT),
         "vm_identity": r"C:\VMs\qnx-a\qnx-a.vmx",
     }
     values.update(overrides)
@@ -81,7 +81,7 @@ def test_registry_registers_lists_and_requires_enabled() -> None:
     first = _descriptor("alpha")
     second = _descriptor(
         "beta",
-        endpoint=TargetEndpoint("10.20.30.42", 22, DEFAULT_GATEWAY_PORT),
+        endpoint=TargetEndpoint("target-b.invalid", 22, DEFAULT_GATEWAY_PORT),
         vm_identity=r"C:\VMs\qnx-b\qnx-b.vmx",
         enabled=False,
     )
@@ -109,7 +109,7 @@ def test_registry_rejects_same_ssh_endpoint_under_another_id() -> None:
     registry = TargetRegistry([_descriptor("alpha")])
     alias = _descriptor(
         "beta",
-        endpoint=TargetEndpoint("10.20.30.41", 22, 9876),
+        endpoint=TargetEndpoint("target-a.invalid", 22, 9876),
         vm_identity=r"C:\VMs\qnx-b\qnx-b.vmx",
     )
     with pytest.raises(TargetAliasError):
@@ -120,7 +120,7 @@ def test_registry_rejects_same_gateway_endpoint_under_another_id() -> None:
     registry = TargetRegistry([_descriptor("alpha")])
     alias = _descriptor(
         "beta",
-        endpoint=TargetEndpoint("10.20.30.41", 2222, DEFAULT_GATEWAY_PORT),
+        endpoint=TargetEndpoint("target-a.invalid", 2222, DEFAULT_GATEWAY_PORT),
         vm_identity=r"C:\VMs\qnx-b\qnx-b.vmx",
     )
     with pytest.raises(TargetAliasError):
@@ -131,7 +131,7 @@ def test_registry_rejects_same_vm_identity_at_another_address() -> None:
     registry = TargetRegistry([_descriptor("alpha")])
     alias = _descriptor(
         "beta",
-        endpoint=TargetEndpoint("10.20.30.99", 22, DEFAULT_GATEWAY_PORT),
+        endpoint=TargetEndpoint("target-c.invalid", 22, DEFAULT_GATEWAY_PORT),
         vm_identity=r"C:\VMs\QNX-A\qnx-a.vmx",
     )
     with pytest.raises(TargetAliasError):
@@ -142,7 +142,7 @@ def test_registry_rejects_same_ssh_alias_at_another_address() -> None:
     registry = TargetRegistry([_descriptor("alpha", ssh_alias="qnx-target")])
     alias = _descriptor(
         "beta",
-        endpoint=TargetEndpoint("10.20.30.77", 2222, 9876),
+        endpoint=TargetEndpoint("target-d.invalid", 2222, 9876),
         vm_identity=r"C:\VMs\qnx-b\qnx-b.vmx",
         ssh_alias="qnx-target",
     )
@@ -156,7 +156,7 @@ def test_registry_accepts_distinct_targets() -> None:
             _descriptor("alpha"),
             _descriptor(
                 "beta",
-                endpoint=TargetEndpoint("10.20.30.42", 22, DEFAULT_GATEWAY_PORT),
+                endpoint=TargetEndpoint("target-b.invalid", 22, DEFAULT_GATEWAY_PORT),
                 vm_identity=r"C:\VMs\qnx-b\qnx-b.vmx",
             ),
         ]
@@ -172,7 +172,7 @@ def test_registry_validates_target_ids_and_descriptor_fields() -> None:
     with pytest.raises(TargetConfigurationError):
         _descriptor("alpha", transport="carrier-pigeon")
     with pytest.raises(TargetConfigurationError):
-        TargetEndpoint("10.20.30.41", 0, DEFAULT_GATEWAY_PORT)
+        TargetEndpoint("target-a.invalid", 0, DEFAULT_GATEWAY_PORT)
     with pytest.raises(TargetConfigurationError):
         TargetEndpoint("", 22, DEFAULT_GATEWAY_PORT)
     with pytest.raises(TargetConfigurationError):
@@ -208,8 +208,8 @@ def test_default_registry_from_receipt_matches_single_vm_shape(
     assert descriptor.enabled is True
     assert descriptor.sensor == "virtual"
     assert descriptor.ssh_alias == "qnx-target"
-    assert descriptor.endpoint == TargetEndpoint("10.20.30.40", 22, 8765)
-    assert descriptor.vm_identity == r"C:\Users\example\Documents\VMs\qnx80\qnx80.vmx"
+    assert descriptor.endpoint == TargetEndpoint("127.0.0.1", 22, 8765)
+    assert descriptor.vm_identity == r"D:\vm-images\VMs\qnx80\qnx80.vmx"
     assert descriptor.capabilities["sftp"] is True
     assert descriptor.capabilities["pinned_host_key"] is True
     assert descriptor.capabilities["virtual_sensor"] is True
@@ -286,7 +286,7 @@ def test_receipt_requires_vmx_for_vmware_and_allows_it_for_hardware() -> None:
     generic = descriptor_from_receipt(receipt, kind="hardware_qnx")
     assert generic.vm_identity is None
     assert generic.endpoint is not None
-    assert generic.endpoint.host == "10.20.30.40"
+    assert generic.endpoint.host == "127.0.0.1"
 
 
 def test_receipt_reader_rejects_malformed_documents(tmp_path: Path) -> None:
