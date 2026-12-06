@@ -28,6 +28,7 @@ this list must not be published.
 | --- | --- |
 | `docs/RESILIENCELAB_AGENT_PLAN_WINDOWS.md` | Local implementation plan: strategy, internal sequencing and operator notes. Gitignored; not a public design document. |
 | `docs/RESILIENCELAB_ENV_SETUP_PROMPT.md` | Local setup prompt with machine-specific workflow. Gitignored. |
+| `docs/POST_G3_EXECUTION_PLAN.md`, `docs/DEFECT_REGISTER.md`, `docs/RELEASE_PLAN.md`, `docs/RELEASE_AUTHORIZATION.md` | Internal task and release records; only reviewed summaries belong in a public package. |
 | `.env.local` | Local SDK, VM and account configuration. Never commit values. |
 | `artifacts/` | Raw run logs, event streams, receipts, matrix bundles and screenshots. Contains guest identity, PIDs and local paths; only a reviewed, curated evidence bundle may be published separately. The formal `MANIFEST.sha256` stays with that bundle. |
 | `.venv/`, `build/`, `ui/node_modules/`, `ui/dist/`, `ui/coverage/` | Installed or generated outputs; not source. |
@@ -76,6 +77,7 @@ evidence were not modified.
 AGENTS.md
 README.md
 docs/DEMO_SCRIPT.md
+docs/PUBLIC_FILE_LIST.md
 docs/QNX_HACKATHON_2026_GUIDE.md
 docs/STATUS.md
 docs/SUBMISSION_CHECKLIST.md

@@ -7,11 +7,12 @@ fault, and verifies the raw event chain on the host. The protected policy keeps 
 valid, degraded output by falling back locally and restarting the failed service;
 the unprotected comparison does neither.
 
-**Status: G0-G3 PASS** on a project-owned VMware QNX 8.0.0 x86_64 guest, build
-`20261205T163017Z-994fa6c8`, formal matrix `20261205T170231Z-b4ac436f`. **G4
-submission is `BLOCKED_HUMAN_REQUIRED`**: licensing, the public repository, the
-video, the Devpost form and the final tag are human decisions. The source
-revision is `UNBORN` - this tree has not been committed or published yet.
+**Historical status: G0–G3 passed** on a project-owned VMware QNX 8.0.0 x86_64
+guest, build `20261205T163017Z-994fa6c8`, formal matrix `20261205T170231Z-b4ac436f`.
+That matrix retains its original `UNBORN` source revision. The local
+`baseline-p0-g3` tag records the later, committed P0 source snapshot and
+baseline recheck. See [current status](docs/STATUS.md). **G4 submission is
+`BLOCKED_HUMAN_REQUIRED`.** Nothing has been published.
 
 ## Problem
 

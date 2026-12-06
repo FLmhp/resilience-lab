@@ -17,7 +17,7 @@ and never counts them as a PASS.
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| Project is new or substantially upgraded during the contest, with a traceable history | HUMAN_REQUIRED | Git is still `UNBORN`; the owner must create the public history and decide what the initial commit contains. |
+| Project is new or substantially upgraded during the contest, with a traceable history | HUMAN_REQUIRED | Local baseline `baseline-p0-g3` exists; the owner must confirm the contest history and approve the exact public version. |
 | Public GitHub/GitLab/Bitbucket repository, anonymously reachable | HUMAN_REQUIRED | No remote exists. Publishing requires the owner's approval. |
 | Recognizable open-source licence in the repository | HUMAN_REQUIRED | Licence pending by owner decision; no `LICENSE` file is added here. |
 | Repo contains source, legally distributable assets and reproducible build/run instructions | DONE | `README.md`, `docs/TUTORIAL.md`, `docs/quickstart.md`, `scripts/rl.ps1`, `host/requirements.lock`, `ui/package-lock.json`. Clean-copy host/UI checks are recorded in `docs/STATUS.md` (T11). |
@@ -40,7 +40,7 @@ and never counts them as a PASS.
 | Tutorial-prize fields and public tutorial URL (only if entering that prize) | HUMAN_REQUIRED | `docs/TUTORIAL.md` is ready to publish; the owner decides whether to enter and supplies the URL. |
 | AI-use and third-party-code/asset disclosure completed accurately | HUMAN_REQUIRED | The project uses AI-assisted development and third-party components; the owner must write the disclosure from the actual contribution record. |
 | Projects available free for judging through 2027-01-29 17:00 EST | HUMAN_REQUIRED | Keep the repository and a lawful environment available; do not delete the submission snapshot. |
-| Final formal submission (not a draft); confirmation, page URL, Git tag and commit SHA saved | HUMAN_REQUIRED | No commit, tag, push or Devpost action has been performed. |
+| Final formal submission (not a draft); confirmation, page URL, Git tag and commit SHA saved | HUMAN_REQUIRED | Only a local baseline tag exists. No release tag, push or Devpost action has been performed. |
 | No copyrighted music, trademarks or unauthorized material in the video | HUMAN_REQUIRED | Human recording decision; `docs/DEMO_SCRIPT.md` forbids it. |
 
 ## Verification commands and evidence

@@ -1,6 +1,17 @@
 # ResilienceLab status
 
-Scope: approved crash-first P0, starting with T02. **G0: PASS.** Git: `UNBORN` (no commit, add, or push). Project licensing: pending. No `LICENSE` was added.
+Scope: approved post-G3 engineering. Historical **G0: PASS**; earlier run sections retain their original source provenance. Project licence: pending. No `LICENSE` was added and nothing has been published.
+
+## S0 — Committed P0 baseline
+
+- **S0: PASS.** Local root commit `a7c1aadb64c630c7506adbda40a8f320fd1297b2` (`baseline-p0-g3`), 142 audited text files, no configured remote. The historical G0–G3 evidence remains `UNBORN`; this tag does not retroactively identify its source or authorize publication.
+- S0-01: Git author available; exact candidate tree matches the documented inventory (including the list itself). `release-check` exited `0` (11/11 automated checks; human items remain separate). Third-party licence metadata was inspected from the Python environment and npm lock; vendored MIT notice is present. This is not a final licence or notices review.
+- S0-02: all 74 manifest entries rehashed, 24 original rows retained, and all 22 distinct historical raw logs independently reverified PASS. Derived receipt: `artifacts/baseline/p0-g3/historical-verification-v2.json`; includes verifier source/hash and 12 retained live/replay UI file hashes. The retained first derived attempt exited `2` because E02 was given the wrong preset; the corrected E02 baseline replay exited `0`. No originals changed.
+- S0-03: `_tmp_import_matrix.py` was absent and the source/docs reference search returned no matches (exit `1`). Nothing removed or archived.
+- S0-04: native project runner (`.venv` CPython 3.12): `doctor`/`release-check`/`target-build` exited `0`; evidence sessions `artifacts/env/20261206T100001Z-a3b00101/`, `20261206T100001Z-a3b00102/`, `20261206T100001Z-a3b00104/`. New build `20261206T050612Z-7600887a` records the baseline SHA; 10 native ELF programs verified. Pre-deploy `/data` measured 23,176 KiB free of 64,132 KiB (`artifacts/env/20261206T100001Z-a3b00103/baseline-storage.json`); release was 3,155,216 bytes.
+- Live: `target-deploy`, `target-smoke`, `integration --case t03-contract`, `t02-baseline`, `t04-crash-protected`, `t04-delay-protected` and `t06-gateway` all exited `0`. Evidence and commands: `artifacts/baseline/p0-g3/live-baseline.json` and `artifacts/env/20261206T100001Z-a3b00110/` through `artifacts/env/20261206T100001Z-a3b00116/`. No guest experiment files removed.
+- HOST_ONLY: `host-test` exited `0` (225 passed; Starlette test-client deprecation warning); `ui-test` exited `0` (typecheck, 19 tests, build; existing dependencies). Evidence: `artifacts/env/20261206T100001Z-a3b00105/` and `artifacts/env/20261206T100001Z-a3b00106/`.
+- S1 starts with guest storage. G3.1–G3.4 are not accepted; G4 remains `BLOCKED_HUMAN_REQUIRED`. The post-G3 plan, defect register and release plan are local-only.
 
 ## T00 — Windows and SDK setup
 

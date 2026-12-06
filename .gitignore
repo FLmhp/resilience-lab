@@ -21,6 +21,10 @@ resiliencelab_qnx_ed25519
 *.sensitive.log
 /docs/RESILIENCELAB_AGENT_PLAN_WINDOWS.md
 /docs/RESILIENCELAB_ENV_SETUP_PROMPT.md
+/docs/POST_G3_EXECUTION_PLAN.md
+/docs/DEFECT_REGISTER.md
+/docs/RELEASE_PLAN.md
+/docs/RELEASE_AUTHORIZATION.md
 _tmp_*
 
 /ui/dist/
