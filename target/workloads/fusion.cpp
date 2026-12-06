@@ -853,13 +853,15 @@ int main(int argc, char** argv) {
         (void)pthread_join(delay_reply, nullptr);
         (void)pthread_join(delay_notice, nullptr);
     }
-    if (heartbeat_started) {
-        g_heartbeat_stop.store(true, std::memory_order_release);
-        (void)pthread_join(heartbeat, nullptr);
-    }
-    if (heartbeat_coid >= 0) {
-        (void)ConnectDetach(heartbeat_coid);
-    }
+    /*
+     * The heartbeat must stay alive through evidence dump, summary report
+     * and process teardown.  The supervisor treats three missed 50 ms
+     * pulses (150 ms) as a dead Fusion; stopping the heartbeat before the
+     * dump makes a healthy child look dead for the duration of the teardown
+     * (under QEMU/TCG this reliably exceeded 150 ms) and the supervisor
+     * killed it before the generation-2 summary arrived, producing
+     * `run-incomplete` instead of a completed protected run.
+     */
     g_server_stop.store(true, std::memory_order_release);
     (void)pthread_join(server_thread, nullptr);
     sensor_link.shutdown();
@@ -889,6 +891,13 @@ int main(int argc, char** argv) {
                             sched);
     if (report_summary(summary) != 0) {
         exit_code = 2;
+    }
+    if (heartbeat_started) {
+        g_heartbeat_stop.store(true, std::memory_order_release);
+        (void)pthread_join(heartbeat, nullptr);
+    }
+    if (heartbeat_coid >= 0) {
+        (void)ConnectDetach(heartbeat_coid);
     }
     /* Scheduler permission is reported through Summary.sched_error so the
      * supervisor can distinguish a permission blocker from a child crash. */

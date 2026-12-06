@@ -1,7 +1,10 @@
 """Synthetic checks for the Windows T02 evidence reader; never live evidence."""
 
 import unittest
+from pathlib import Path
 
+import rl_qemu
+from rl_matrix import MATRIX_CASES
 from rl_target import (
     _check_baseline_marker,
     _check_watchdog_evidence,
@@ -9,6 +12,8 @@ from rl_target import (
     _parse_t02_cycles,
     _validate_t02_summary,
 )
+
+ROOT = Path(__file__).resolve().parents[2]
 
 RUN_ID = "3e4cd02b-6624-40b3-9160-0aa4eb5b2710"
 T0_US = 1_000_000
@@ -197,3 +202,39 @@ class WatchdogEvidenceTests(unittest.TestCase):
         for name, stderr in cases.items():
             with self.subTest(name=name), self.assertRaises(_Failed):
                 _check_watchdog_evidence(_watchdog_stdout(), stderr, RUN_ID)
+
+
+class QemuEventCaseTests(unittest.TestCase):
+    """QEMU core rows must reuse the same frozen presets as the matrix."""
+
+    def test_core_rows_match_the_frozen_matrix(self) -> None:
+        """A swapped preset, mode, hash or experiment changes the verdict."""
+        self.assertEqual(
+            set(rl_qemu.QEMU_EVENT_CASES),
+            {"B01", "B02", "C01", "C02", "D01", "D02"},
+        )
+        for case_id, spec in rl_qemu.QEMU_EVENT_CASES.items():
+            with self.subTest(case=case_id):
+                matrix = MATRIX_CASES[case_id]
+                self.assertEqual(spec.experiment.as_posix(), matrix.experiment)
+                self.assertEqual(spec.config_hash, matrix.protected_hash)
+                self.assertEqual(spec.preset, matrix.preset)
+                self.assertEqual(spec.mode, matrix.mode)
+                self.assertTrue((ROOT / spec.experiment).is_file())
+
+    def test_each_case_has_its_own_receipt(self) -> None:
+        """Reusing qemu-c02.json would overwrite the protected-crash receipt."""
+        receipts = {
+            spec.receipt.as_posix() for spec in rl_qemu.QEMU_EVENT_CASES.values()
+        }
+        self.assertEqual(len(receipts), len(rl_qemu.QEMU_EVENT_CASES))
+        self.assertEqual(
+            rl_qemu.QEMU_EVENT_CASES["C02"].receipt.as_posix(),
+            "artifacts/qemu/qemu-c02.json",
+        )
+        for case_id, spec in rl_qemu.QEMU_EVENT_CASES.items():
+            if case_id != "C02":
+                self.assertEqual(
+                    spec.receipt.as_posix(),
+                    f"artifacts/qemu/qemu-{case_id.lower()}.json",
+                )

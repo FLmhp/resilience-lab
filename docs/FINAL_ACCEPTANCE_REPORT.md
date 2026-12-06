@@ -29,7 +29,7 @@ The build manifest's `source_revision` field says `7457a45c91da5b7833070e17037cf
 | QA-03 evidence chain | PASS | `scripts/rl_provenance.py`: 22 raw logs re-hashed and independently re-verified PASS |
 | QA-04 clean room | PASS (host side) | `docs/CLEANROOM_REPORT.md`: 207/207 files, host tests, UI build, SDK-only cross-build. Clean-tree `release-check` needs ignored local artifacts, as recorded |
 | QA-05 security | PASS | `docs/SECURITY_REVIEW.md`: no unresolved high-risk code finding; C/C++ advisory scan NOT_RUN |
-| QA-06 rules and QEMU | PASS with deviation (TCG flakiness) | New build redeployed to QEMU: deploy and smoke PASS; 1 of 3 protected C02 runs PASS at 3 vCPU (`73d28e6f-e735-4928-b1fb-3af4bb5c608b`, 190.624 ms) and 2 ended `run-incomplete` (`20261206T135710Z-36b31a28`, `20261206T135744Z-aa05a3e4`); earlier 2-vCPU runs failed twice |
+| QA-06 rules and QEMU | PASS on the fixed QEMU build | The earlier 1-of-3 C02 result was a target teardown-ordering defect, not TCG flakiness. On QEMU-only build `20261206T150730Z-cbea4525` (only `rl-fusion` changed), deploy `20261206T150752Z-f71c5d16` and smoke `20261206T150808Z-2d6ff174` PASS; 10 of 10 consecutive protected C02 runs PASS with independent verifier verdicts (runs `3730a29f`, `00d8aa87`, `be1f7d7e`, `73378bfd`, `3c615c19`, `c176ed1a`, `393acec9`, `9bc52799`, `07ee9afb`, `d11e27e5`; recovery n=10, min 189.828, median 229.4135, max 248.209 ms, limit 500). The six core rows B01/B02/C01/C02/D01/D02 passed once each on QEMU. The VMware matrix was not rerun and remains build `20261206T134007Z-6ce91bd9`. QEMU is 3-vCPU TCG software emulation, not hardware or VMware timing |
 
 ## Final matrix results (VMware, 2 vCPU / 2 GiB, 3 rounds)
 
@@ -50,7 +50,7 @@ Not claimed: kernel tracing, HAM, a working native resource manager, multi-node 
 
 ## Residual risks
 
-- Whether a VMware guest alone satisfies the rules' "(hardware or QEMU)" wording is unconfirmed; the QEMU runs reduce but do not remove that question. QEMU C02 needed 3 vCPU and is flaky under TCG (1 PASS, 2 `run-incomplete` on the new build).
+- Whether a VMware guest alone satisfies the rules' "(hardware or QEMU)" wording is unconfirmed; the QEMU runs reduce but do not remove that question. The fixed 3-vCPU TCG target passed protected C02 10/10 and each core row once, but the 2-vCPU configuration was not retested and QEMU timings are software-emulation results, not hardware or VMware results.
 - The Apache-2.0 `LICENSE` and `NOTICE` are present locally, but the owner's release authorization and public licence detection remain pending; nothing is published.
 - Devpost terms restrict automated access; the final form entry may need to be manual.
 - C/C++ advisory scanning and a fresh-user run of the codelab are NOT_RUN.
@@ -60,3 +60,5 @@ Not claimed: kernel tracing, HAM, a working native resource manager, multi-node 
 The QNX target bytes exercised by this matrix are the build `20261206T134007Z-6ce91bd9` binaries whose SHA-256 values are in `artifacts/build/20261206T134007Z-6ce91bd9/manifest.json`; the FIX-010 source changes were uncommitted at test time. Any later change to `target/` or the host verifier requires a new build, deploy, smoke and matrix run. The previous matrix and its frozen identity are retained as history and are not mixed with these numbers.
 
 The previous report's note about dashboard commit `c4cca69` (Target Timeline markers) is historical: that commit is part of the tree now tested, and the matrix still exercises the target and host, not UI layout. The FIX-010 build changed `rl-gateway`, `rl-contract-check` and the new `contract-p1.ndjson`; the Supervisor, sensor, fusion, control and `rl-cpuload` hashes are identical to build `20261206T095529Z-f60ac6a6`.
+
+Post-matrix QEMU change (stated deviation): the QEMU teardown-heartbeat fix changed `target/workloads/fusion.cpp` after the VMware matrix was frozen, producing QEMU build `20261206T150730Z-cbea4525`. Only `rl-fusion` differs from the matrix build `20261206T134007Z-6ce91bd9`; the QEMU build was deployed, smoke-tested and stress-tested on QEMU as reported above, but the VMware matrix, VMware deployment and VMware evidence were not rerun and remain at `20261206T134007Z-6ce91bd9`. The QEMU build is therefore not identical to the VMware matrix build, and no QEMU timing is mixed into the matrix numbers.

@@ -35,12 +35,20 @@ from rl_target import (
 ROOT = Path(__file__).resolve().parent.parent
 SESSION = re.compile(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}")
 FUTURE_ACTIONS = ("demo",)
+QEMU_CASE_ACTIONS = {
+    "qemu-b01": "B01",
+    "qemu-b02": "B02",
+    "qemu-c01": "C01",
+    "qemu-d01": "D01",
+    "qemu-d02": "D02",
+}
 QEMU_ACTIONS = (
     "qemu-bringup",
     "qemu-pin",
     "qemu-deploy",
     "qemu-smoke",
     "qemu-c02",
+    *QEMU_CASE_ACTIONS,
     "qemu-stop",
 )
 TARGET_ACTIONS = (
@@ -398,6 +406,10 @@ def main(argv: list[str]) -> int:
         from rl_qemu import c02 as qemu_c02
 
         return qemu_c02(evidence, values, manifest)
+    if args.action in QEMU_CASE_ACTIONS:
+        from rl_qemu import case as qemu_case
+
+        return qemu_case(evidence, values, manifest, QEMU_CASE_ACTIONS[args.action])
     if args.action == "integration":
         return integration(evidence, values, manifest, args.case[0])
     if args.action == "matrix":

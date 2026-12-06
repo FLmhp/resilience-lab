@@ -22,6 +22,7 @@ import socket
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,9 @@ from uuid import uuid4
 
 from rl_evidence import Evidence, write_json
 from rl_target import (
+    P1_07_BASELINE_HASH,
+    T04_DELAY_EXPERIMENT,
+    T04_DELAY_PROTECTED_HASH,
     T04_EXPERIMENT,
     T04_PROTECTED_HASH,
     T04_TIMEOUT_S,
@@ -87,6 +91,77 @@ BUILD_RECEIPT = QEMU_DIR / "image-build.json"
 DEPLOYED_PATH = QEMU_DIR / "deployed.json"
 RECEIPTS_PATH = QEMU_DIR / "receipts"
 C02_PATH = QEMU_DIR / "qemu-c02.json"
+
+
+@dataclass(frozen=True)
+class _EventCase:
+    """One frozen matrix row the QEMU runner executes and verifies."""
+
+    case_id: str
+    experiment: Path
+    experiment_name: str
+    config_hash: str
+    preset: str
+    mode: str
+    receipt: Path
+
+
+QEMU_EVENT_CASES = {
+    "B01": _EventCase(
+        "B01",
+        Path("experiments/baseline.yaml"),
+        "baseline",
+        P1_07_BASELINE_HASH,
+        "baseline-events",
+        "protected",
+        QEMU_DIR / "qemu-b01.json",
+    ),
+    "B02": _EventCase(
+        "B02",
+        Path("experiments/baseline.yaml"),
+        "baseline",
+        P1_07_BASELINE_HASH,
+        "baseline-events",
+        "unprotected",
+        QEMU_DIR / "qemu-b02.json",
+    ),
+    "C01": _EventCase(
+        "C01",
+        T04_EXPERIMENT,
+        "fusion-crash",
+        T04_PROTECTED_HASH,
+        "fusion-crash",
+        "unprotected",
+        QEMU_DIR / "qemu-c01.json",
+    ),
+    "C02": _EventCase(
+        "C02",
+        T04_EXPERIMENT,
+        "fusion-crash",
+        T04_PROTECTED_HASH,
+        "fusion-crash",
+        "protected",
+        C02_PATH,
+    ),
+    "D01": _EventCase(
+        "D01",
+        T04_DELAY_EXPERIMENT,
+        "fusion-delay",
+        T04_DELAY_PROTECTED_HASH,
+        "fusion-delay",
+        "unprotected",
+        QEMU_DIR / "qemu-d01.json",
+    ),
+    "D02": _EventCase(
+        "D02",
+        T04_DELAY_EXPERIMENT,
+        "fusion-delay",
+        T04_DELAY_PROTECTED_HASH,
+        "fusion-delay",
+        "protected",
+        QEMU_DIR / "qemu-d02.json",
+    ),
+}
 
 TARGET_ID = "qemu"
 HOST = "127.0.0.1"
@@ -1379,49 +1454,63 @@ def _finish_qemu_smoke(
     return result
 
 
-def c02(evidence: Evidence, config: dict[str, str], manifest: dict[str, Any]) -> int:
-    """Run the protected C02 crash case on the approved QEMU target."""
-    summary: dict[str, Any] = {"case": "C02", "target": TARGET_ID}
+def _run_event_case(
+    evidence: Evidence, manifest: dict[str, Any], spec: _EventCase
+) -> int:
+    """Execute one frozen event case and verify its downloaded NDJSON."""
+    action = f"qemu-{spec.case_id.lower()}"
+    summary: dict[str, Any] = {"case": spec.case_id, "target": TARGET_ID}
     try:
         target, release, scp_mode, build_id = _ensure_deployment(evidence, manifest)
-        experiment_path = _ROOT / T04_EXPERIMENT
+        experiment_path = _ROOT / spec.experiment
         try:
             experiment = host_contracts.load_experiment_yaml(experiment_path.read_bytes())
         except (OSError, host_contracts.ContractError):
-            raise _Failed("frozen fusion-crash experiment is unavailable")
+            raise _Failed(f"frozen {spec.experiment_name} experiment is unavailable")
         if (
-            experiment.name != "fusion-crash"
-            or host_contracts.config_hash(experiment) != T04_PROTECTED_HASH
+            experiment.name != spec.experiment_name
+            or host_contracts.config_hash(experiment) != spec.config_hash
         ):
-            raise _Failed("fusion-crash experiment is not the frozen protected preset")
+            raise _Failed(
+                f"{spec.experiment_name} experiment is not the frozen {spec.mode} preset"
+            )
         summary["experiment"] = {
-            "path": T04_EXPERIMENT.as_posix(),
+            "path": spec.experiment.as_posix(),
             "config_hash": host_contracts.config_hash(experiment),
-            "mode": "protected",
+            "mode": spec.mode,
         }
         summary["build_id"] = build_id
         summary["release"] = release
         summary["scp_mode"] = scp_mode
         summary["space"] = require_live_space(
-            evidence, target, release, stage="C02", required_kb=T08_RUN_BUDGET_KB
+            evidence,
+            target,
+            release,
+            stage=spec.case_id,
+            required_kb=T08_RUN_BUDGET_KB,
         )
         run_id = str(uuid4())
         run = _run_remote(
             evidence,
             target,
-            _t04_command(release, "fusion-crash", "protected", run_id),
-            stage="C02",
-            label="qemu-c02-supervisor",
+            _t04_command(release, spec.preset, spec.mode, run_id),
+            stage=spec.case_id,
+            label=f"{action}-supervisor",
             release=release,
             timeout=T04_TIMEOUT_S,
         )
         if run.timed_out or run.code is None or run.code == 255 or run.code != 0:
             if run.code == 255:
-                raise _Blocked("QEMU SSH transport failed during C02")
-            raise _Failed(f"C02 supervisor exited with status {run.code}")
-        marker = _check_t04_marker(run.stdout, run_id, "protected")
+                raise _Blocked(f"QEMU SSH transport failed during {spec.case_id}")
+            raise _Failed(f"{spec.case_id} supervisor exited with status {run.code}")
+        marker = _check_t04_marker(run.stdout, run_id, spec.mode)
         destination = _download_t04_events(
-            evidence, target, release, run_id, scp_mode, label="qemu-c02-events"
+            evidence,
+            target,
+            release,
+            run_id,
+            scp_mode,
+            label=f"{action}-events",
         )
         data = destination.read_bytes()
         digest = _sha256_file(destination)
@@ -1431,8 +1520,10 @@ def c02(evidence: Evidence, config: dict[str, str], manifest: dict[str, Any]) ->
             or count != marker["events"]
             or digest != marker["sha256"]
         ):
-            raise _Failed("downloaded C02 events do not match the terminal marker")
-        verification = verify_t04_evidence(data, experiment, "protected")
+            raise _Failed(
+                f"downloaded {spec.case_id} events do not match the terminal marker"
+            )
+        verification = verify_t04_evidence(data, experiment, spec.mode)
         summary.update(
             run_id=run_id,
             events={
@@ -1445,47 +1536,68 @@ def c02(evidence: Evidence, config: dict[str, str], manifest: dict[str, Any]) ->
             result="PASS" if verification.verdict is host_contracts.Verdict.PASS else "FAIL",
             utc=_utc(),
         )
-        write_json(_path(C02_PATH), summary)
+        write_json(_path(spec.receipt), summary)
         if verification.verdict is not host_contracts.Verdict.PASS:
             codes = ",".join(reason.code for reason in verification.reasons)
-            raise _Failed(f"C02 verdict {verification.verdict.value} ({codes})")
-        _update_bringup(c02=True)
+            raise _Failed(f"{spec.case_id} verdict {verification.verdict.value} ({codes})")
+        if spec.case_id == "C02":
+            _update_bringup(c02=True)
         evidence.record(
-            "C02",
-            "qemu-c02-result",
-            ["rl.py", "qemu-c02"],
+            spec.case_id,
+            f"{action}-result",
+            ["rl.py", action],
             0,
             f"result=PASS\nbuild_id={build_id}\nrun_id={run_id}\n"
             f"events={count}\nbytes={len(data)}\nverdict=PASS",
         )
         print(
-            f"qemu-c02: PASS (build {build_id}, events={count}, bytes={len(data)}, "
+            f"{action}: PASS (build {build_id}, events={count}, bytes={len(data)}, "
             "verdict=PASS; QEMU timing, not hardware or VMware)"
         )
         return 0
     except _Blocked as exc:
         summary.update(result="BLOCKED", reason=str(exc), utc=_utc())
         try:
-            write_json(_path(C02_PATH), summary)
+            write_json(_path(spec.receipt), summary)
         except OSError:
             pass
-        _record_failure(evidence, "qemu-c02", 3, str(exc))
-        print(f"qemu-c02: BLOCKED - {exc}", file=sys.stderr)
+        _record_failure(evidence, action, 3, str(exc))
+        print(f"{action}: BLOCKED - {exc}", file=sys.stderr)
         return 3
     except _Failed as exc:
         summary.update(result="FAIL", reason=str(exc), utc=_utc())
         try:
-            write_json(_path(C02_PATH), summary)
+            write_json(_path(spec.receipt), summary)
         except OSError:
             pass
-        _record_failure(evidence, "qemu-c02", 2, str(exc))
-        print(f"qemu-c02: FAIL - {exc}", file=sys.stderr)
+        _record_failure(evidence, action, 2, str(exc))
+        print(f"{action}: FAIL - {exc}", file=sys.stderr)
         return 2
     except OSError:
-        summary.update(result="BLOCKED", reason="local evidence or filesystem I/O failure", utc=_utc())
-        _record_failure(evidence, "qemu-c02", 3, "local evidence or filesystem I/O failure")
-        print("qemu-c02: BLOCKED - local evidence or filesystem I/O failure", file=sys.stderr)
+        summary.update(
+            result="BLOCKED",
+            reason="local evidence or filesystem I/O failure",
+            utc=_utc(),
+        )
+        _record_failure(evidence, action, 3, "local evidence or filesystem I/O failure")
+        print(f"{action}: BLOCKED - local evidence or filesystem I/O failure", file=sys.stderr)
         return 3
 
 
-__all__ = ["bringup", "c02", "deploy", "pin", "smoke", "stop"]
+def case(
+    evidence: Evidence, config: dict[str, str], manifest: dict[str, Any], case_id: str
+) -> int:
+    """Run one fixed core matrix row on the approved QEMU target."""
+    spec = QEMU_EVENT_CASES.get(case_id)
+    if spec is None:
+        print(f"qemu-case: BLOCKED - unsupported case {case_id}", file=sys.stderr)
+        return 3
+    return _run_event_case(evidence, manifest, spec)
+
+
+def c02(evidence: Evidence, config: dict[str, str], manifest: dict[str, Any]) -> int:
+    """Run the protected C02 crash case on the approved QEMU target."""
+    return _run_event_case(evidence, manifest, QEMU_EVENT_CASES["C02"])
+
+
+__all__ = ["bringup", "c02", "case", "deploy", "pin", "smoke", "stop"]
