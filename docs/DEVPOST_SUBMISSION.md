@@ -92,7 +92,7 @@ QNX SDP 8.0, C++17, Python 3.12, FastAPI, React, TypeScript, ECharts, Vite, VMwa
 
 ## AI-use disclosure (owner must confirm the wording)
 
-AI coding agents were used under the owner's direction to write and review code, tests and documentation, and to run build, test and QNX experiments. Every result in this submission comes from commands that were actually run, and the raw logs are kept. The diagnostics feature is rule-based and does not call a language model.
+AI coding agents were used under the owner's direction to write and review code, tests and documentation, and to run build, test and QNX experiments. Every result in this submission comes from commands that were actually run, and the raw logs are kept. The diagnostics feature is rule-based and does not call a language model. The demo video narration is a synthetic voice made locally with the open Kokoro-82M text-to-speech model (Apache-2.0); it is not a recording or clone of a real person, and the narration script was written for this project.
 
 ## Links (fill only from real actions)
 

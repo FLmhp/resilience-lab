@@ -253,7 +253,7 @@ def _synthesize(units: list[dict[str, Any]], manifest: Path) -> None:
     for unit in units:
         raw = ROOT / unit["wav"]
         tmp = raw.with_suffix(".48k.wav")
-        _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(raw),
+        _run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(raw),
               "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(tmp)], timeout=120)
         tmp.replace(raw)
 
@@ -744,7 +744,7 @@ def terminal() -> int:
     time.sleep(0.8)
     output = CAPTURES / "terminal_target_smoke.mp4"
     ffmpeg = subprocess.Popen([
-        "ffmpeg", "-hide_banner", "-loglevel", "warning", "-y",
+        "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "warning", "-y",
         "-f", "gdigrab", "-framerate", "30", "-i", f"title={TERM_TITLE}",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
         "-pix_fmt", "yuv420p", str(output),
@@ -836,7 +836,7 @@ def _segment(
         else:
             vf = (f"scale={W}:{H}:flags=lanczos,fps={FPS},format=yuv420p,"
                   f"trim=duration={duration:.3f},setpts=PTS-STARTPTS")
-        args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        args = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                 "-loop", "1", "-framerate", str(FPS), "-i", str(source),
                 "-vf", vf, "-t", f"{duration:.3f}",
                 "-c:v", "libx264", "-preset", "slow", "-crf", "14",
@@ -857,7 +857,7 @@ def _segment(
         if hold > 0.01:
             vf += f",tpad=stop_mode=clone:stop_duration={hold:.3f}"
         vf += f",trim=duration={duration:.3f},setpts=PTS-STARTPTS"
-        args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        args = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                 "-ss", f"{start:.3f}", "-t", f"{min(span, available):.3f}",
                 "-i", str(source), "-vf", vf, "-t", f"{duration:.3f}",
                 "-r", str(FPS), "-c:v", "libx264", "-preset", "slow",
@@ -898,7 +898,7 @@ def _compose_scene(scene: dict[str, Any], spec: dict[str, Any]) -> Path:
     concat = work / "concat.txt"
     concat.write_text("".join(f"file '{part.as_posix()}'\n" for part in parts), encoding="utf-8")
     scene_out = work / "scene.mp4"
-    _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat",
+    _run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat",
           "-safe", "0", "-i", str(concat), "-c", "copy", str(scene_out)], timeout=300)
     actual = _ffprobe_duration(scene_out)
     if abs(actual - target) > 0.08:
@@ -982,7 +982,7 @@ def compose() -> int:
     concat.parent.mkdir(parents=True, exist_ok=True)
     concat.write_text("".join(f"file '{part.as_posix()}'\n" for part in scene_paths), encoding="utf-8")
     silent = WORK / "video-silent.mp4"
-    _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat",
+    _run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat",
           "-safe", "0", "-i", str(concat), "-c", "copy", str(silent)], timeout=600)
 
     _write_ass(voice, manifest)
@@ -995,16 +995,16 @@ def compose() -> int:
         f"ass={ass_path},"
         f"fade=t=in:st=0:d=0.4,fade=t=out:st={max(0.0, duration - 0.6):.2f}:d=0.6"
     )
-    _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(silent),
+    _run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(silent),
           "-vf", vf, "-c:v", "libx264", "-preset", "slow", "-crf", "14",
           "-pix_fmt", "yuv420p", "-an", str(burned)], timeout=1800)
 
     voice_wav = VOICE / "narration.wav"
-    _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+    _run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
           "-i", str(burned), "-i", str(voice_wav),
           "-map", "0:v:0", "-map", "1:a:0",
           "-af", "loudnorm=I=-16:TP=-1.5:LRA=7",
-          "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+          "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
           "-ac", "1", "-movflags", "+faststart", "-shortest", str(FINAL_MP4)],
          timeout=600)
     print(f"wrote {FINAL_MP4} ({_ffprobe_duration(FINAL_MP4):.2f} s)")
@@ -1042,7 +1042,7 @@ def verify() -> int:
     stills.mkdir(parents=True, exist_ok=True)
     for index in range(10):
         seconds = duration * (index + 0.5) / 10
-        _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        _run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
               "-ss", f"{seconds:.2f}", "-i", str(FINAL_MP4), "-frames:v", "1",
               str(stills / f"still_{index:02d}.png")])
     print(f"stills: {stills}")
