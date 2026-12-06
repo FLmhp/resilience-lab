@@ -99,6 +99,7 @@ docs/CLEANROOM_REPORT.md
 docs/CODELAB.md
 docs/DEVPOST_SUBMISSION.md
 docs/FINAL_ACCEPTANCE_REPORT.md
+docs/DEMO_PRODUCTION.md
 docs/DEMO_SCRIPT.md
 docs/EXPERIMENT_DSL.md
 docs/HARDWARE_PORTABILITY.md
@@ -193,6 +194,9 @@ scripts/rl.ps1
 scripts/rl.py
 scripts/rl_build.py
 scripts/rl_config.py
+scripts/rl_demo.py
+scripts/rl_demo_capture.py
+scripts/rl_demo_tts.py
 scripts/rl_evidence.py
 scripts/rl_host.py
 scripts/rl_matrix.py

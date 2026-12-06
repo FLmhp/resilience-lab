@@ -16,6 +16,34 @@ sets `tag.created` to `false`. The output directory is
 `artifacts/release/<label>/`, which is already git-ignored. The command refuses
 to reuse a non-empty output directory.
 
+## Current package (2026-12-06)
+
+The final local package is `artifacts/release/v1.0.0-d2812b24/`, built from
+`HEAD` `d2812b24bcaa9b6bb988cf39619532341cbce52b` against matrix
+`20261206T134658Z-6b7c7edc`:
+
+| Item | Value |
+| --- | --- |
+| Command | `.venv\Scripts\python.exe scripts\rl.py package --matrix 20261206T134658Z-6b7c7edc --ref HEAD --tag-name v1.0.0-d2812b24` |
+| Source set | 227 public files; 57 evidence files; 22 live runs |
+| `source/resilience-lab-d2812b24bcaa.tar.gz` | 1,010,279 bytes, SHA-256 `f44ebcbb411fa60a51e161dd82516777a359522c0556ac9ef9f6a8e300d1c4db` |
+| `SHA256SUMS` | 62 entries, SHA-256 `e2b583856be478664d738fcca955d50c0c13733a9a488328c607337045811c6a` |
+| `BUILD_RECORD.json` | SHA-256 `bb98134d07581dda92a41e9428bbddc18bde22761e30a65a7184e9fbb614c2c1` |
+| `evidence/MANIFEST.release.sha256` | SHA-256 `140a4ba318f1b9ee381eddb357cd871c2a0fc63e34e2122da851043704b61d79` |
+| Offline verification | `.venv\Scripts\python.exe scripts\rl.py package --verify artifacts\release\v1.0.0-d2812b24` — exit `0`; 62 files re-hashed, 57 evidence files, 22 runs re-verified, 22 verdicts matched |
+
+The build record's `public_file_list` reports 227 listed and shipped files and
+no tracked-unlisted files. `docs/PUBLIC_FILE_LIST.md` was updated in the
+working tree to enumerate the four demo-production files added by `d2812b24`
+(`docs/DEMO_PRODUCTION.md`, `scripts/rl_demo.py`, `scripts/rl_demo_capture.py`,
+`scripts/rl_demo_tts.py`); because the archive is cut from `HEAD`, its copy of
+that list is the revision before the update. The earlier build
+`artifacts/release/v1.0.0-d2812b24-final/` (223-file allowlist) is kept as a
+superseded comparison; it is not the final package.
+
+The package was verified offline only. Nothing was published, uploaded, tagged
+or submitted.
+
 ## Output layout
 
 | Path | Contents |
