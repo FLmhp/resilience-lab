@@ -1372,7 +1372,11 @@ class RunManager:
             session.fail(c.RunState.ERROR, exc.code, str(exc))
         except gateway.GatewayError as exc:
             session.error_code = "GATEWAY_ERROR"
-            session.fail(c.RunState.ERROR, "GATEWAY_ERROR", type(exc).__name__)
+            session.fail(
+                c.RunState.ERROR,
+                "GATEWAY_ERROR",
+                f"{type(exc).__name__}: {exc}",
+            )
         except Exception as exc:  # noqa: BLE001 - terminal state must always be set
             session.error_code = "RUN_ERROR"
             session.fail(c.RunState.ERROR, "RUN_ERROR", type(exc).__name__)
@@ -1423,7 +1427,11 @@ class RunManager:
             session.fail(c.RunState.ERROR, exc.code, str(exc))
         except gateway.GatewayError as exc:
             session.error_code = "GATEWAY_ERROR"
-            session.fail(c.RunState.ERROR, "GATEWAY_ERROR", type(exc).__name__)
+            session.fail(
+                c.RunState.ERROR,
+                "GATEWAY_ERROR",
+                f"{type(exc).__name__}: {exc}",
+            )
         except Exception as exc:  # noqa: BLE001 - terminal state must always be set
             session.error_code = "RUN_ERROR"
             session.fail(c.RunState.ERROR, "RUN_ERROR", type(exc).__name__)
