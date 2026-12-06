@@ -1,12 +1,12 @@
 # QEMU QNX target (QA-06)
 
-**Status: image build PASS, boot PASS, authenticated SSH PASS, deploy PASS,
-smoke PASS, and the protected C02 crash case PASS 10 of 10 consecutive
-attempts on the fixed QEMU build `20261206T150730Z-cbea4525`, each with an
-independent verifier verdict. The six core matrix rows (B01/B02/C01/C02/D01/
-D02) are supported by the QEMU runner and each passed at least once. The
-earlier 1-of-3 result was a target teardown-ordering defect, not TCG
-non-determinism; see the fix section below.**
+**Status: image build PASS, boot PASS, authenticated SSH PASS. On the final
+committed-tree build `20261206T153409Z-9498a1a7` and the rebuilt 512 MiB data
+image, deploy and smoke PASS, the protected C02 crash case PASS 10 of 10
+consecutive attempts with independent verifier verdicts, and each of B01, B02,
+C01, D01 and D02 PASS once. The earlier 1-of-3 C02 result was a target
+teardown-ordering defect (FIX-011), not TCG non-determinism; the pre-fix runs
+and the earlier 64 MiB image series are retained as history.**
 This is a separate target from the VMware guest. It does not change the VMware
 receipt, VMX audit, SSH alias, deployment or evidence paths.
 
@@ -64,8 +64,25 @@ remain VMware/host matrix work.
 same process. Paths below are relative to the project root except `<SDK>`:
 
 ```cmd
-call <SDK>\qnxsdp-env.bat >nul 2>&1 && cd /d <project>\tools\qemu-images\qnx800-x86_64 && mkqnximage --type=qemu --arch=x86_64 --cpu=3 --ram=1G --hostname=rl-qemu --users=rluser --sshd-pregen=yes --noprompt --clean --build=all
+call <SDK>\qnxsdp-env.bat >nul 2>&1 && cd /d <project>\tools\qemu-images\qnx800-x86_64 && mkqnximage --type=qemu --arch=x86_64 --cpu=3 --ram=1G --data-size=510 --hostname=rl-qemu --users=rluser --sshd-pregen=yes --noprompt --clean --build=all
 ```
+
+The data size is a named constant, `DATA_SIZE_MIB = 510` in
+`scripts/rl_qemu.py`, passed as `--data-size` (extra MiB beyond the initial
+partition) and checked in the image `options` file. It targets about 512 MiB
+total: the rebuilt guest reports `df -k /data` = 524,860 KiB total (512.56 MiB),
+506,528 KiB free, 4% used. The previous 60 MiB-extra image reported 64,028 KiB
+total and hit the 4096 KiB admission guard; its `disk-qemu`, `ifs.bin`,
+`options`, `image-build.json`, approved host-key pin and bring-up receipt are
+backed up unchanged at
+`tools/qemu-images/backup-20261206T160124Z-64mib/` (git-ignored, not deleted).
+The new build receipt is `artifacts/qemu/image-build.json`, with
+`options.data_size_mib: 510`, `exit_code: 0`, `reused: false`, an IFS SHA-256 of
+`5900340980e9f44843f93105b12070aa3c11ef96ea54dbe8510aa045c0b856f5`, a data-disk
+SHA-256 of `b5f411618393cb29909e44587c3d368e8e55aa7e5e51a57c739eff7dcc572132` and a
+shadow SHA-256 of `59508b0c6a9540b016d786e5d5661457b39d7f9a09fb0682410326024f3f8ff4`.
+`mkqnximage` reused the pregenerated SSH host key, so the live fingerprint and
+the owner-approved pin are unchanged.
 
 `--clean` regenerates the image files, including the data shadow file, and the
 runner removes the stale data disk before rebuilding. The local
@@ -186,6 +203,131 @@ hard-coded true.
   results.
 - The QNX image and QEMU binaries are local, git-ignored and not redistributed.
 
+## Final build series on the 64 MiB image (history)
+
+This was the first run of build `20261206T153409Z-9498a1a7` on the original
+64,028 KiB `/data` image. It is retained unchanged as history; the 4096 KiB
+admission guard blocked C01/D01/D02 and the image was rebuilt larger without
+deleting any guest evidence. The final series on the 512 MiB image follows.
+
+| Step | Session | Result |
+| --- | --- | --- |
+| `qemu-bringup` | `20261206T154807Z-c1d2b8fc` | PASS, approved pin, authenticated SSH; QEMU left running |
+| `qemu-deploy` | `20261206T154842Z-1a48efce` | PASS, 15 files, download hash verify |
+| `qemu-smoke` | `20261206T154855Z-9c40125f` | PASS, P00-P07 |
+| `qemu-c02` × 10 | `20261206T154918Z-77221161` through `20261206T155245Z-ee9ff1d6` | PASS 10/10, independent verifier verdicts |
+| `qemu-b01` | `20261206T155316Z-93ec11f0` | PASS, run `091de557-d66b-4733-9241-97bc7f9aa6ce` |
+| `qemu-b02` | `20261206T155339Z-89eb775e` | PASS, run `2085fc41-2e04-406f-aaf2-2ce6ff5651e0` |
+| `qemu-c01` | `20261206T155402Z-f617baae` | BLOCKED `LOW_DISK` (3856 KiB free, 4096 required); no run started |
+| `qemu-d01` | `20261206T155409Z-a2c38889` | BLOCKED `LOW_DISK`; no run started |
+| `qemu-d02` | `20261206T155417Z-9a6f0b67` | BLOCKED `LOW_DISK`; no run started |
+
+### Final 10-attempt C02 series
+
+Ten consecutive `qemu-c02` invocations, no retries and no other guest work
+between them. Every attempt exited `0`, completed the terminal marker, and its
+downloaded `events.ndjson` was independently verified by the host verifier.
+
+| # | Run id | Cycles completed/skipped | Miss rate | Recovery ms | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `652285d4-7193-47cc-b4a0-f8374d9ff6f4` | 1200/1200 | 0 | 190.81 | PASS |
+| 2 | `febeb2aa-7961-4b87-a6e5-4e469bf0e434` | 1200/1200 | 0 | 188.339 | PASS |
+| 3 | `087512a9-8795-4bcb-b7c7-e2ca0a4cb29b` | 1200/1200 | 0 | 229.87 | PASS |
+| 4 | `dbf1e4e3-647c-4389-a3c3-9399311dcc75` | 1200/1200 | 0 | 231.618 | PASS |
+| 5 | `eddf9656-9554-47ff-bf30-e02e9e2e5f1a` | 1200/1200 | 0 | 230.588 | PASS |
+| 6 | `4988904d-b310-4aa5-b183-6c34bc7d14b3` | 1200/1200 | 0 | 230.109 | PASS |
+| 7 | `5ed44f84-de1f-4072-b5f4-ecf2d41eb273` | 1200/1200 | 0 | 220.603 | PASS |
+| 8 | `d78d63f3-542b-4f0b-9a75-e116801cd422` | 1200/1200 | 0 | 231.184 | PASS |
+| 9 | `ad428365-7b03-497d-bb2a-2ff16d0daf5a` | 1200/1200 | 0 | 230.774 | PASS |
+| 10 | `25118056-64e2-45f7-a447-b58e1576f723` | 1200/1200 | 0 | 208.737 | PASS |
+
+Recovery duration: n = 10, min 188.339 ms, median 229.9895 ms, max 231.618 ms,
+against the unchanged 500 ms limit. All ten completed 1200/1200 cycles with
+0 miss rate and 1.0 valid-output rate. Every attempt was a separate supervisor
+process, a separate run id and a separate verifier verdict; nothing was retried
+or combined. Per-attempt receipts and logs are under
+`artifacts/qemu/reliability/final-series-20261206T153409Z-9498a1a7/`; the
+latest receipt is also `artifacts/qemu/qemu-c02.json`. Each attempt's
+`events.ndjson` is retained locally under `artifacts/runs/<run_id>/`.
+
+### Core rows
+
+The QEMU runner supports the six core rows with the same frozen experiments,
+modes and presets as the host matrix. B01 and B02 passed once each; C01, D02
+and D01 did not reach a run because the 64 MiB `/data` volume had 3,856 KiB
+free against the frozen 4,096 KiB admission guard. The runner refused before
+spawning a workload, so these are `NOT_RUN`, not FAIL and not INVALID. The
+refusals are recorded in `artifacts/qemu/qemu-c01.json`, `qemu-d01.json` and
+`qemu-d02.json`; no result was fabricated or substituted. N01 and E01-E05 plus
+the formal three-round matrix remain VMware/host work: the QEMU commands are
+single-run smoke/probe/case checks, not matrix rounds, and no QEMU result is
+entered in the VMware matrix. QEMU TCG timings remain software-emulation
+measurements, not hardware or VMware results.
+
+## Final build series on the 512 MiB image (final)
+
+The image was rebuilt with `--data-size=510` and reported `df -k /data` =
+524,860 KiB total (512.56 MiB), 506,528 KiB free, 4% used before the run, and
+485,136 KiB free, 8% used after the full set. No `LOW_DISK` guard fired.
+
+| Step | Session | Result |
+| --- | --- | --- |
+| `qemu-bringup` (image rebuild) | `20261206T160234Z-871c732b` | PASS, new image build exit 0, boot and authenticated SSH with the unchanged approved pin |
+| `qemu-deploy` | `20261206T160405Z-7ce286c4` | PASS, build `20261206T153409Z-9498a1a7`, 15 files, download hash verify |
+| `qemu-smoke` | `20261206T160422Z-32f18ee6` | PASS, P00-P07 |
+| `qemu-c02` × 10 | `20261206T160443Z-f415423a` through `20261206T160811Z-e06b33c8` | PASS 10/10, independent verifier verdicts |
+| `qemu-b01` | `20261206T160834Z-ee6254a8` | PASS, run `e45e1d30-13bb-46e0-b76a-417b20f8af17` |
+| `qemu-b02` | `20261206T160857Z-2eaf3e11` | PASS, run `07e5783c-6573-4a34-9a14-046d5cc0426f` |
+| `qemu-c01` | `20261206T160920Z-7c7b15d5` | PASS, run `2ecaf16f-a530-45e3-a90c-6ff767c7244a` |
+| `qemu-d01` | `20261206T160943Z-9855f291` | PASS, run `aeedb1a5-1694-450c-8136-a78a23b968c1` |
+| `qemu-d02` | `20261206T161006Z-1dc50be9` | PASS, run `5e5471fe-fe8a-43f0-8fc7-e7cea1543485` |
+| `qemu-stop` | `20261206T161046Z-164fcb70` | PASS, PID 66196 stopped; no QEMU process and no port 2222 listener remained |
+
+### Final 10-attempt C02 series (512 MiB image)
+
+Ten consecutive `qemu-c02` invocations, no retries and no other guest work
+between them. Every attempt exited `0`, completed the terminal marker, and its
+downloaded `events.ndjson` was independently verified.
+
+| # | Run id | Cycles completed | Miss rate | Recovery ms | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `dcca000b-8c12-4b7d-b150-3e17e99a4129` | 1200/1200 | 0 | 189.737 | PASS |
+| 2 | `a8d09325-ef48-469b-87bf-b9ede521b884` | 1200/1200 | 0 | 231.535 | PASS |
+| 3 | `68a7f9eb-307b-412a-bfa6-2e57689a2b08` | 1200/1200 | 0 | 229.168 | PASS |
+| 4 | `03ca787d-2536-4c34-9271-d95bd7ed4244` | 1200/1200 | 0 | 211.589 | PASS |
+| 5 | `7e32c3bf-fbec-4ca9-91bd-9f3beac4bff2` | 1200/1200 | 0 | 191.854 | PASS |
+| 6 | `f99992dc-91a1-4bb4-aba7-777fb49d73f3` | 1200/1200 | 0 | 229.714 | PASS |
+| 7 | `657b5459-0d90-4580-bf45-f3f030ca6f13` | 1200/1200 | 0 | 190.094 | PASS |
+| 8 | `2359116b-bdf0-45ba-bb71-8c911677f059` | 1199/1200 | 0.001 | 230.574 | PASS |
+| 9 | `f57be043-0366-4fe4-8f33-c14aefb07e23` | 1200/1200 | 0 | 230.825 | PASS |
+| 10 | `a1fc69b1-fb2f-4631-a07f-ea4f12e40e07` | 1200/1200 | 0 | 230.087 | PASS |
+
+Attempt 8 completed 1199/1200 cycles with one skipped period
+(`deadline_miss_rate=0.001`, `valid_output_rate=0.999`), inside the unchanged
+0.01 / 0.99 thresholds; it is reported, not hidden or retried. Recovery
+duration: n = 10, min 189.737 ms, median 229.441 ms, max 231.535 ms, against
+the unchanged 500 ms limit. Per-attempt receipts, logs and copied JSON are
+under
+`artifacts/qemu/reliability/final-series-20261206T153409Z-9498a1a7-512mib/`;
+`artifacts/qemu/qemu-c02.json` holds attempt 10, and each attempt's
+`events.ndjson` is retained under `artifacts/runs/<run_id>/`.
+
+### Core rows (512 MiB image)
+
+| Row | Run id | Events | Miss rate | Valid rate | Recovery ms | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| B01 | `e45e1d30-13bb-46e0-b76a-417b20f8af17` | 2,625 | 0 | 1 | none | PASS |
+| B02 | `07e5783c-6573-4a34-9a14-046d5cc0426f` | 2,625 | 0 | 1 | none | PASS |
+| C01 | `2ecaf16f-a530-45e3-a90c-6ff767c7244a` | 2,485 | 0 | 0.201 | none | PASS |
+| D01 | `aeedb1a5-1694-450c-8136-a78a23b968c1` | 2,369 | 0.101 | 0.909 | none | PASS |
+| D02 | `5e5471fe-fe8a-43f0-8fc7-e7cea1543485` | 2,519 | 0 | 1 | none (derived 1029.283) | PASS |
+
+All six QEMU core rows now have a live run and an independent verifier PASS on
+the same final build. N01 and E01-E05 plus the formal three-round matrix remain
+VMware/host work: the QEMU commands are single-run smoke/probe/case checks, not
+matrix rounds, and no QEMU result is entered in the VMware matrix. QEMU TCG
+timings remain software-emulation measurements, not hardware or VMware results.
+
 ## Re-run on the FIX-010 build (history)
 
 The build `20261206T134007Z-6ce91bd9` (15 release files including
@@ -203,7 +345,12 @@ The build `20261206T134007Z-6ce91bd9` (15 release files including
 Those failures were the observed symptom. The root cause was found and fixed
 on 2026-12-06; the sessions above are retained unchanged as history.
 
-## Teardown-heartbeat fix and 10-run reliability (2026-12-06)
+## Teardown-heartbeat fix and 10-run series on QEMU-only build (history)
+
+The series below ran on QEMU-only build `20261206T150730Z-cbea4525`, which was
+produced from an uncommitted tree and is superseded by the final
+committed-tree build `20261206T153409Z-9498a1a7`. It is retained unchanged as
+history and is not mixed with the final build's results.
 
 ### Root cause
 

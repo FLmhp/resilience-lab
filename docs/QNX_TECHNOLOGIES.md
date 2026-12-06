@@ -353,8 +353,12 @@ From `docs/STATUS.md` and the T10 matrix:
   also not run on the separate QEMU target. See
   [REPRODUCIBILITY.md](REPRODUCIBILITY.md) and
   `docs/HARDWARE_PORTABILITY.md` for the exact non-claims.
-- **QEMU (separate target): PASS with TCG flakiness, not matrix evidence.**
+- **QEMU (separate target): PASS on the final build, not matrix evidence.**
   Image build, boot, authenticated SSH, deploy and smoke passed at 3 vCPU /
-  1 GiB. Three protected C02 attempts gave one PASS (190.624 ms) and two
-  `run-incomplete`; earlier 2-vCPU attempts failed twice. See
+  1 GiB; the data image was rebuilt to a 512.56 MiB `/data` with
+  `--data-size=510`. Ten consecutive protected C02 attempts passed with
+  independent verifier verdicts (median 229.441 ms, limit 500), and
+  B01/B02/C01/D01/D02 each passed once. The earlier one-PASS-in-three result was
+  the FIX-011 Fusion teardown-heartbeat defect, not TCG non-determinism; those
+  runs are retained as pre-fix history. See
   [QEMU_TARGET.md](QEMU_TARGET.md).

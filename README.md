@@ -9,10 +9,10 @@ the unprotected comparison does neither.
 
 **Status: the P0–P2 scope is closed with the PASS/BLOCKED results below; G4
 submission is `BLOCKED_HUMAN_REQUIRED`.** The final verified tree is formal matrix
-`20261206T134658Z-6b7c7edc` (build `20261206T134007Z-6ce91bd9`; the manifest
-says `source_revision` `7457a45c91da5b7833070e17037cfa8904ba03cb` because the
-FIX-010 change was uncommitted at build time, and all 29 hashed sources match
-commit `2e5876b6`, so the tested code is that commit): all 24
+`20261206T153820Z-20b12e7f` (build `20261206T153409Z-9498a1a7`; the manifest
+records `source_revision` `f41d9cf10e0e927ef2d651b019a359dc9fdf6a7b` and all 29
+hashed sources match that committed tree, including the FIX-011 Fusion teardown
+fix): all 24
 entries PASS, 22 of them live QNX runs. G0–G3 passed earlier on the same
 project-owned VMware QNX 8.0.0 x86_64 guest, and the local `baseline-p0-g3`
 tag records the committed P0 snapshot. See [current status](docs/STATUS.md), the
@@ -42,9 +42,9 @@ hardware real-time results.
 
 | Feature | Status | Evidence and scope |
 | --- | --- | --- |
-| Crash/delay recovery core (P0) | **PASS, LIVE_QNX** | Final matrix `20261206T134658Z-6b7c7edc`; protected crash and delay cases recover locally. |
-| Bounded CPU load (P1-01) | **PASS, LIVE_QNX** | Host API/CLI path, protected run `9d7c5a90-de1b-435b-a684-83f7c4f5553d`: 0 deadline misses, latency p95 1,466 us, jitter p99 1,653 us, recovery 20.156 ms, 2,648 events. The 50% duty-cycled `SCHED_OTHER` load did not separate protected from unprotected behaviour; no separation is claimed. |
-| Sensor fault injection (P1-02) | **PASS, LIVE_QNX** | Host API/CLI path, protected run `c9fd644b-4b7e-426b-9e60-127bec152c8b`: 0 misses, degraded rate 0.159, recovery 29.529 ms, 0 required drops, 2,644 events; Control reports `stale_timestamp`. |
+| Crash/delay recovery core (P0) | **PASS, LIVE_QNX** | Final matrix `20261206T153820Z-20b12e7f`; protected crash and delay cases recover locally. |
+| Bounded CPU load (P1-01) | **PASS, LIVE_QNX** | Host API/CLI path, protected run `b153dd85-402a-4cc0-9671-eceb14305162`: 0 deadline misses, latency p95 1,151 us, jitter p99 1,311 us, recovery 30.021 ms, 2,649 events, measured load 44.605%. The 50% duty-cycled `SCHED_OTHER` load did not separate protected from unprotected behaviour; no separation is claimed. |
+| Sensor fault injection (P1-02) | **PASS, LIVE_QNX** | Host API/CLI path, protected run `321b7429-2220-40c3-bb27-691235ba6bc6`: 0 misses, degraded rate 0.157, recovery 19.605 ms, 0 required drops, 2,645 events; Control reports `stale_timestamp`. |
 | Fault causality graph (P1-05) | **PASS, HOST_VERIFIED** | Rule-assisted graph over stored v1 events and reports; every node and edge cites event IDs. No separate live-QNX run of the graph exists. |
 | Batch regression (P1-06) | **PASS, HOST_VERIFIED** | Serial batches, thresholds and aggregation are host-tested. A batch driven against the live guest is `NOT_RUN`. |
 | Observability overhead (P1-07) | **PASS, LIVE_QNX** | 40 runs, 8 per configuration; all 40 had 0 misses and 100% valid output, and every 95% bootstrap interval includes zero. No overhead or improvement is claimed. |
@@ -56,7 +56,7 @@ hardware real-time results.
 | Kernel tracing (P1-03) | **BLOCKED** | `tracelogger` start is `Operation not permitted` for the unprivileged runner. No kernel trace was captured or is claimed. |
 | HAM integration (P1-04) | **BLOCKED/DEFERRED** | The installed SDP has HAM documentation but no `ham`, `hamctrl`, `libham` or header. The supervisor remains the only recovery backend. |
 | Native resource manager (P2-02) | **BLOCKED** | The optional binary cross-compiles but exits 20 with `RESMGR_UNAVAILABLE reason=pathspace_denied errno=1`; the account cannot register `/dev/resiliencelab`. Read, query and fault expiry are `NOT_RUN`. |
-| QEMU target (QA-06) | **PASS with TCG flakiness (3 vCPU)** | The FIX-010 build was redeployed to the 3-vCPU, 1 GiB QEMU guest: deploy (15 files) and smoke (P00-P07) passed. Of three protected C02 runs, one PASSed (run `73d28e6f-e735-4928-b1fb-3af4bb5c608b`, 2,635 events, recovery 190.624 ms against the 500 ms limit) and two ended `run-incomplete` (sessions `20261206T135710Z-36b31a28` and `20261206T135744Z-aa05a3e4`); the earlier 2-vCPU runs also failed twice. QEMU TCG is not deterministic, and its timings are neither matrix evidence nor hardware results. See [docs/QEMU_TARGET.md](docs/QEMU_TARGET.md). |
+| QEMU target (QA-06) | **PASS (3 vCPU TCG, 512 MiB data)** | The same final build was deployed to the 3-vCPU, 1 GiB QEMU guest after rebuilding `/data` to 512.56 MiB: deploy (15 files) and smoke (P00-P07) passed; 10/10 consecutive protected C02 attempts passed with independent verifier verdicts (recovery median 229.441 ms against the 500 ms limit); B01/B02/C01/D01/D02 each passed once. The earlier 1-of-3 result was the FIX-011 Fusion teardown-heartbeat defect, not TCG nondeterminism, and is retained as pre-fix history. QEMU timings are neither matrix evidence nor hardware results. See [docs/QEMU_TARGET.md](docs/QEMU_TARGET.md). |
 
 ### What the core implements
 
@@ -145,9 +145,11 @@ remote SHA-256 values over the pinned SFTP path and refuses an unverified build.
 
 The live evidence in this README comes from the project-owned VMware
 Workstation QNX 8.0.0 x86_64 guest (2 vCPU, 2048 MiB). A separate QEMU (TCG) target
-ran deploy, smoke and three protected C02 attempts at 3 vCPU / 1 GiB (one PASS,
-two `run-incomplete`); earlier 2-vCPU attempts failed. QEMU results are
-cross-validation only and are not part of the
+ran the same final build at 3 vCPU / 1 GiB on a rebuilt 512.56 MiB `/data`:
+deploy, smoke, 10/10 protected C02 attempts and each core row once. The earlier
+one-in-three C02 result was the FIX-011 Fusion teardown-heartbeat defect, not
+TCG flakiness; it and the earlier 64 MiB image series are retained as
+history. QEMU results are cross-validation only and are not part of the
 matrix. See [docs/QEMU_TARGET.md](docs/QEMU_TARGET.md). The QNX SDP, guest images, VMware
 products and local QEMU artifacts are not redistributed.
 
@@ -208,14 +210,13 @@ shows that label persistently, along with OFFLINE/FAIL/INVALID states.
 
 ## Measured results
 
-Formal T10 matrix `20261206T134658Z-6b7c7edc`, build
-`20261206T134007Z-6ce91bd9`. The manifest's `source_revision` field says
-`7457a45c91da5b7833070e17037cfa8904ba03cb` because the build was produced from
-a working tree with the FIX-010 change uncommitted; all 29 hashed sources in the
-manifest match commit `2e5876b6`, so the tested code is exactly that commit (see
+Formal T10 matrix `20261206T153820Z-20b12e7f`, build
+`20261206T153409Z-9498a1a7`. The manifest records `source_revision`
+`f41d9cf10e0e927ef2d651b019a359dc9fdf6a7b`; all 29 hashed sources match that
+committed tree, which includes the FIX-011 Fusion teardown fix (see
 `docs/STATUS.md`). Three rounds per core case. Environment: VMware QNX 8.0.0 guest, 2 vCPU / 2048 MiB, no
 nested virtualization, SCHED_FIFO priority 10, Windows 11 AMD64 host, host CPU
-median 5.313% (min 0%, max 20.449%, n=251 2 s samples). Values are median
+median 4.990% (min 0%, max 14.445%, n=253 2 s samples). Values are median
 `[min, max]`; `null` means no stable recovery was observed and is never filled
 with `0`. "Dropped" is the frozen `telemetry.required_dropped` metric. All 24
 matrix entries passed: 18 core runs, N01, and E01 to E05. 22 are live QNX runs;
@@ -226,9 +227,9 @@ E01 and E03 are host-side checks with no run of their own.
 | --- | --- | --- | --- | --- | --- |
 | B01 | protected | 0 [0, 0] | 1 [1, 1] | null | 0 [0, 0] |
 | B02 | unprotected (advisory) | 0 [0, 0] | 1 [1, 1] | null | 0 [0, 0] |
-| C01 | unprotected (advisory) | 0 [0, 0] | 0.201 [0.201, 0.201] | null | 0 [0, 0] |
-| C02 | protected | 0 [0, 0] | 1 [1, 1] | 189.956 [189.36, 190.306] | 0 [0, 0] |
-| D01 | unprotected (advisory) | 0.101 [0.101, 0.101] | 0.915 [0.914, 0.919] | null | 0 [0, 0] |
+| C01 | unprotected (advisory) | 0 [0, 0] | 0.201 [0.2, 0.201] | null | 0 [0, 0] |
+| C02 | protected | 0 [0, 0] | 1 [1, 1] | 190.375 [189.513, 190.556] | 0 [0, 0] |
+| D01 | unprotected (advisory) | 0.101 [0.101, 0.101] | 0.916 [0.912, 0.92] | null | 0 [0, 0] |
 | D02 | protected | 0 [0, 0] | 1 [1, 1] | null | 0 [0, 0] |
 <!-- release-check:results:end -->
 
@@ -238,7 +239,7 @@ How to read this table:
   deadline; there is nothing to recover, so recovery is `null`.
 - **C01/C02** apply a real `process_crash` to the registered Fusion process at
   +4.0 s. C02 (protected) restarts Fusion, hands off generation 2 and returns to
-  normal output with a 189.956 ms median recovery against the frozen 500 ms
+  normal output with a 190.375 ms median recovery against the frozen 500 ms
   target. C01 (unprotected) never restarts and its valid-output rate is about 0.2.
 - **D01/D02** apply a real 30 ms `ipc_delay` for 1000 ms. D02 (protected)
   degrades to the fallback and returns to valid output. D01 (unprotected) has a
@@ -257,13 +258,15 @@ How to read this table:
   rerun reached 1193/1200 cycles with 7 misses, still within the 1% target.
 
 Raw evidence for every row is local under
-`artifacts/matrix/20261206T134658Z-6b7c7edc/` (`SUMMARY.md`, `matrix.json`,
+`artifacts/matrix/20261206T153820Z-20b12e7f/` (`SUMMARY.md`, `matrix.json`,
 `MANIFEST.sha256`, `runs/*/events.ndjson`) and is intentionally not committed.
-The previous final matrix `20261206T160300Z-a3b00233` (build
-`20261206T095529Z-f60ac6a6`, source `050f6e3fb257d434736b09ed5fdef642c40db9b6`;
-C02 median 190.063 ms) is superseded and kept unchanged as history. The earlier
-matrix `20261205T170231Z-b4ac436f` (build `20261205T163017Z-994fa6c8`, source
-revision `UNBORN`) is also unchanged; its C02 median was 190.144 ms.
+The previous final matrix `20261206T134658Z-6b7c7edc` (build
+`20261206T134007Z-6ce91bd9`, tested tree `2e5876b6`; C02 median 189.956 ms) is
+superseded history and kept unchanged. The earlier matrix
+`20261206T160300Z-a3b00233` (build `20261206T095529Z-f60ac6a6`, source
+`050f6e3fb257d434736b09ed5fdef642c40db9b6`; C02 median 190.063 ms) and
+`20261205T170231Z-b4ac436f` (build `20261205T163017Z-994fa6c8`, source revision
+`UNBORN`; C02 median 190.144 ms) are also unchanged history.
 `release-check` verifies the manifest hashes and the README table against
 `SUMMARY.md` when that bundle is present. Failures and INVALIDs are retained;
 no row was replaced by a rerun. See [docs/STATUS.md](docs/STATUS.md) for run
@@ -293,12 +296,13 @@ IDs, commands and the parent gate reviews.
   HAM is `BLOCKED/DEFERRED`, and the native resource manager is `BLOCKED`
   (`pathspace_denied`). The dashboard shows these as Unsupported or Disabled
   with their real reasons and no timeline.
-- **QEMU:** on a 3-vCPU TCG guest the protected C02 case was attempted three
-  times: one PASS (run `73d28e6f-e735-4928-b1fb-3af4bb5c608b`, recovery
-  190.624 ms) and two FAIL with `run-incomplete` because the restarted Fusion
-  generation missed its teardown window under software emulation. Earlier
-  2-vCPU attempts failed twice. No QEMU result is claimed for the 2-vCPU
-  configuration, and the full matrix was not repeated on QEMU.
+- **QEMU:** on a 3-vCPU TCG guest with a rebuilt 512.56 MiB `/data`, the final
+  build passed deploy, smoke, 10/10 consecutive protected C02 attempts and each
+  core row once (B01/B02/C01/D01/D02), all with independent verifier verdicts.
+  The earlier one-PASS-in-three C02 result was the FIX-011 Fusion
+  teardown-heartbeat defect, not TCG flakiness; those runs are retained as
+  pre-fix history. No QEMU result is claimed for the 2-vCPU configuration, and
+  the full three-round matrix was not repeated on QEMU.
 - **Targets:** the multi-target architecture is single-node only; a second QNX
   VM and multi-node runs are `NOT_RUN`. No physical hardware was tested.
 - **Diagnostics:** deterministic and rule-based only. No LLM is integrated, no

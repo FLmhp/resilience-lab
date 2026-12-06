@@ -16,6 +16,16 @@ Verification labels used below:
 
 ### Fixed
 
+- FIX-011: Fusion kept its 50 ms heartbeat alive through teardown. The
+  supervisor's 150 ms heartbeat-miss watchdog could kill a healthy Fusion exit
+  under QEMU/TCG before its summary reached the supervisor, producing
+  `run-incomplete`. `target/workloads/fusion.cpp` now stops and joins the
+  heartbeat only after `report_summary`. No threshold, preset, experiment,
+  protected assertion or verifier rule changed. Build
+  `20261206T153409Z-9498a1a7` is the first committed-tree build with this fix;
+  only `rl-fusion` differs from build `20261206T134007Z-6ce91bd9`
+  (`dc911cb3` vs `b423ceb0`). The QEMU series on that build is 10/10 protected
+  C02 PASS, all with independent verifier PASS.
 - FIX-010: the Gateway experiment validator now accepts the additive P1
   `cpu_load` and `sensor_fault` fault shapes with the Host bounds and emits
   them in canonical order, so the Host API/CLI/dashboard can start both
@@ -26,12 +36,26 @@ Verification labels used below:
   `20261206T134007Z-6ce91bd9` (working tree at HEAD `7457a45c`; only
   `rl-gateway` and `rl-contract-check` changed): live Host-path cpu-load
   `9d7c5a90-de1b-435b-a684-83f7c4f5553d` and sensor-fault
-  `c9fd644b-4b7e-426b-9e60-127bec152c8b` both `COMPLETED`/`PASS`/`LIVE`, and
-  matrix `20261206T134658Z-6b7c7edc` is 24/24 PASS with C02 recovery 189.956 ms
-  [189.36, 190.306]. The first Host-path attempt was `INVALID` because stored
+  `c9fd644b-4b7e-426b-9e60-127bec152c8b` both `COMPLETED`/`PASS`/`LIVE`. That
+  build and matrix `20261206T134658Z-6b7c7edc` are now superseded history.
+  The first Host-path attempt was `INVALID` because stored
   events wrote `measured_percent` as a string; that run is retained and the
   encoder is fixed. The previous matrix `20261206T160300Z-a3b00233` is
   superseded history.
+
+### Changed
+
+- Final build and matrix: build `20261206T153409Z-9498a1a7` from committed
+  `HEAD` `f41d9cf10e0e927ef2d651b019a359dc9fdf6a7b` (manifest
+  `source_revision` matches; 15 files, 29 sources). Formal matrix
+  `20261206T153820Z-20b12e7f`, manifest SHA-256
+  `42e1d6e15e22f782fc7274ba65debf567be465a374b099a553d4b83219ffc377`:
+  24/24 PASS, 22 live QNX runs. C02 recovery median 190.375 ms
+  [189.513, 190.556]; C01 valid output 0.201; D01 miss rate 0.101. Provenance
+  verifier exit `0` (22 live rows, 74 manifest hashes, 0 problems). The
+  VMware result is unchanged in scope; the QEMU caveat is no longer TCG
+  flakiness: the earlier failures were the FIX-011 defect and are retained as
+  pre-fix history.
 
 ### Added
 

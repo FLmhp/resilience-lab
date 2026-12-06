@@ -1,6 +1,6 @@
 # Devpost submission copy (DRAFT, not submitted)
 
-Nothing here has been entered into Devpost. URL fields stay empty until the real external actions happen. The results table and measured claims come from formal matrix `20261206T134658Z-6b7c7edc` (build `20261206T134007Z-6ce91bd9`) on a VMware QNX 8.0 guest. The build manifest's `source_revision` says `7457a45c91da5b7833070e17037cfa8904ba03cb` because it was built from a working tree with the FIX-010 change uncommitted; all 29 hashed sources match commit `2e5876b6`, so the tested code is exactly that commit. These are VM timings, not hardware real-time results. The separate QEMU note comes from `artifacts/qemu/qemu-c02*.json`.
+Nothing here has been entered into Devpost. URL fields stay empty until the real external actions happen. The results table and measured claims come from formal matrix `20261206T153820Z-20b12e7f` (build `20261206T153409Z-9498a1a7`) on a VMware QNX 8.0 guest. The build manifest records committed `source_revision` `f41d9cf10e0e927ef2d651b019a359dc9fdf6a7b`, and all 29 hashed sources match that tree. These are VM timings, not hardware real-time results. The separate QEMU series ran the same build on a rebuilt 512.56 MiB data image: 10/10 protected C02 plus each core row once, all with independent verifier PASS; the earlier 1-of-3 result was the FIX-011 teardown defect and is pre-fix history.
 
 ## Project title
 
@@ -32,9 +32,9 @@ Results from the final matrix (3 rounds per core case, median [min, max]):
 | Case | Mode | Deadline miss rate | Valid output rate | Recovery ms |
 | --- | --- | --- | --- | --- |
 | B01 baseline | protected | 0 | 1 | none |
-| C01 Fusion crash | unprotected | 0 | 0.201 [0.201, 0.201] | none |
-| C02 Fusion crash | protected | 0 | 1 | 189.956 [189.36, 190.306] |
-| D01 30 ms IPC delay | unprotected | 0.101 | 0.915 [0.914, 0.919] | none |
+| C01 Fusion crash | unprotected | 0 | 0.201 [0.2, 0.201] | none |
+| C02 Fusion crash | protected | 0 | 1 | 190.375 [189.513, 190.556] |
+| D01 30 ms IPC delay | unprotected | 0.101 | 0.916 [0.912, 0.92] | none |
 | D02 30 ms IPC delay | protected | 0 | 1 | none (no frozen recovery assertion) |
 
 All 24 matrix entries passed, 22 of them live runs. The unprotected rows are the naive comparison and are advisory, not protected acceptance.
@@ -63,7 +63,7 @@ All 24 matrix entries passed, 22 of them live runs. The unprotected rows are the
 
 ## Accomplishments
 
-- A final matrix with an end-to-end chain: build ID, binary hashes, config hash, run ID, raw log, independent verdict, manifest. The build came from a working tree with the FIX-010 change uncommitted; the manifest hashes match commit `2e5876b6`, so the tested code is that commit, and the stage is recorded honestly rather than called a clean tree.
+- A final matrix with an end-to-end chain: build ID, binary hashes, config hash, run ID, raw log, independent verdict, manifest. The build came from the committed tree `f41d9cf1`; its manifest `source_revision` is that commit and the provenance verifier found no program-code change. Only `rl-fusion` differs from the previous build (FIX-011).
 - Every failure and INVALID run is retained, not replaced by a rerun.
 - Overhead benchmark with 40 live runs. Every 95% interval includes zero, so the report says no difference was measured.
 
@@ -73,7 +73,7 @@ Recovery claims need generation-aware evidence. A time-ordered log is not a caus
 
 ## What's next
 
-Grant the guest the privileges needed for kernel tracing and a native resource manager, repeat the full matrix on QEMU and validate on physical hardware, and add HAM if the SDK provides it.
+Grant the guest the privileges needed for kernel tracing and a native resource manager, extend QEMU to the full three-round matrix, validate on physical hardware, and add HAM if the SDK provides it.
 
 ## Built with
 
@@ -88,7 +88,7 @@ QNX SDP 8.0, C++17, Python 3.12, FastAPI, React, TypeScript, ECharts, Vite, VMwa
 - Multi-target: architecture only; no second QNX node was run.
 - No LLM is integrated; diagnostics are rule-based.
 - No physical hardware was tested; no safety certification is claimed.
-- QEMU: build instructions target QNX 8.0 x86_64 on VMware and QEMU. On QEMU (TCG) the protected Fusion-crash case was attempted three times at 3 vCPU on the final build: one PASS (run `73d28e6f-e735-4928-b1fb-3af4bb5c608b`, 2,635 events, recovery 190.624 ms) and two FAIL with `run-incomplete` (sessions `20261206T135710Z-36b31a28`, `20261206T135744Z-aa05a3e4`; Fusion killed by signal 9); earlier 2-vCPU attempts also failed twice. The full matrix was not run on QEMU, and QEMU timings are not hardware results.
+- QEMU: build instructions target QNX 8.0 x86_64 on VMware and QEMU. On the final committed build `20261206T153409Z-9498a1a7` and a rebuilt 512.56 MiB data image, the protected Fusion-crash case passed 10/10 consecutive attempts with independent verifier verdicts (recovery median 229.441 ms, limit 500), and B01/B02/C01/D01/D02 each passed once. The three earlier attempts on build `20261206T134007Z-6ce91bd9` gave one PASS and two `run-incomplete`; that was the FIX-011 Fusion teardown-heartbeat defect, not TCG flakiness, and those runs are retained as pre-fix history. The full formal three-round matrix was not run on QEMU, and QEMU timings are not hardware results.
 
 ## AI-use disclosure (owner must confirm the wording)
 

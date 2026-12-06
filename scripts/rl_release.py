@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MATRIX_ID = "20261206T134658Z-6b7c7edc"
+MATRIX_ID = "20261206T153820Z-20b12e7f"
 MATRIX = ROOT / "artifacts" / "matrix" / MATRIX_ID
 CASE_ORDER = ("B01", "B02", "C01", "C02", "D01", "D02")
 METRIC_KEYS = (

@@ -173,6 +173,10 @@ WORKDIR = "/data/home/rluser/resiliencelab"
 ALIAS = "qemu-target"
 SCP_MODE = "sftp"
 RAM_MIB = 1024
+# Extra MiB for the QEMU data partition beyond mkqnximage's initial size.
+# 510 MiB extra targets about 512 MiB total /data (the previous 60 MiB extra
+# produced 64,028 KiB total and hit the 4096 KiB admission guard).
+DATA_SIZE_MIB = 510
 # The frozen protected-crash preset needs a third guest CPU under TCG.  With
 # two vCPUs the Fusion generation-2 teardown repeatedly loses the 150 ms
 # heartbeat window; with three it completes.  RAM remains 1024 MiB.
@@ -423,6 +427,7 @@ def _image_is_current() -> bool:
         "OPT_USERS='rluser'",
         "OPT_CPU='3'",
         "OPT_RAM='1G'",
+        f"OPT_DATA_SIZE='{DATA_SIZE_MIB}'",
     )
     if not all(item in text for item in required):
         return False
@@ -482,6 +487,7 @@ def _build_image(evidence: Evidence, config: dict[str, str]) -> dict[str, Any]:
                 "hostname": HOSTNAME,
                 "user": USER,
                 "sshd_pregen": True,
+                "data_size_mib": DATA_SIZE_MIB,
             },
             "image_dir": IMAGE_DIR.as_posix(),
             "ifs_sha256": _sha256_file(_path(IMAGE_OUTPUT / "ifs.bin")),
@@ -513,6 +519,7 @@ def _build_image(evidence: Evidence, config: dict[str, str]) -> dict[str, Any]:
         "if errorlevel 1 exit /b 3\r\n"
         f'cd /d "{_path(IMAGE_DIR)}"\r\n'
         f"mkqnximage --type=qemu --arch=x86_64 --cpu={VCPUS} --ram=1G "
+        f"--data-size={DATA_SIZE_MIB} "
         f"--hostname={HOSTNAME} --users={USER} --sshd-pregen=yes "
         "--noprompt --clean --build=all\r\n"
         "exit /b %errorlevel%\r\n",
@@ -546,6 +553,7 @@ def _build_image(evidence: Evidence, config: dict[str, str]) -> dict[str, Any]:
             "hostname": HOSTNAME,
             "user": USER,
             "sshd_pregen": True,
+            "data_size_mib": DATA_SIZE_MIB,
         },
         "image_dir": IMAGE_DIR.as_posix(),
         "ifs_sha256": _sha256_file(_path(IMAGE_OUTPUT / "ifs.bin")),

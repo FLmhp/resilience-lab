@@ -7,7 +7,7 @@ it does not commit, push, upload or create a git tag.
 ## Build
 
 ```powershell
-.venv\Scripts\python.exe scripts\rl.py package --matrix 20261206T134658Z-6b7c7edc --ref HEAD --tag-name <label>
+.venv\Scripts\python.exe scripts\rl.py package --matrix 20261206T153820Z-20b12e7f --ref HEAD --tag-name <label>
 ```
 
 `--ref` defaults to `HEAD`. `--matrix` names the matrix bundle under
@@ -16,11 +16,11 @@ sets `tag.created` to `false`. The output directory is
 `artifacts/release/<label>/`, which is already git-ignored. The command refuses
 to reuse a non-empty output directory.
 
-## Current package (2026-12-06)
+## Current package (superseded)
 
-The final local package is `artifacts/release/v1.0.0-d2812b24/`, built from
-`HEAD` `d2812b24bcaa9b6bb988cf39619532341cbce52b` against matrix
-`20261206T134658Z-6b7c7edc`:
+The existing local package `artifacts/release/v1.0.0-d2812b24/` is superseded
+history. It was built from `HEAD` `d2812b24bcaa9b6bb988cf39619532341cbce52b`
+against matrix `20261206T134658Z-6b7c7edc`:
 
 | Item | Value |
 | --- | --- |
@@ -32,17 +32,27 @@ The final local package is `artifacts/release/v1.0.0-d2812b24/`, built from
 | `evidence/MANIFEST.release.sha256` | SHA-256 `140a4ba318f1b9ee381eddb357cd871c2a0fc63e34e2122da851043704b61d79` |
 | Offline verification | `.venv\Scripts\python.exe scripts\rl.py package --verify artifacts\release\v1.0.0-d2812b24` — exit `0`; 62 files re-hashed, 57 evidence files, 22 runs re-verified, 22 verdicts matched |
 
-The build record's `public_file_list` reports 227 listed and shipped files and
-no tracked-unlisted files. `docs/PUBLIC_FILE_LIST.md` was updated in the
-working tree to enumerate the four demo-production files added by `d2812b24`
-(`docs/DEMO_PRODUCTION.md`, `scripts/rl_demo.py`, `scripts/rl_demo_capture.py`,
-`scripts/rl_demo_tts.py`); because the archive is cut from `HEAD`, its copy of
-that list is the revision before the update. The earlier build
-`artifacts/release/v1.0.0-d2812b24-final/` (223-file allowlist) is kept as a
-superseded comparison; it is not the final package.
+The earlier build `artifacts/release/v1.0.0-d2812b24-final/` (223-file
+allowlist) is also superseded.
 
-The package was verified offline only. Nothing was published, uploaded, tagged
-or submitted.
+## Pending final package
+
+The final package has **not** been rebuilt against the final matrix
+`20261206T153820Z-20b12e7f` (build `20261206T153409Z-9498a1a7`, source
+`f41d9cf10e0e927ef2d651b019a359dc9fdf6a7b`). The matrix-ID defaults in
+`scripts/rl_package.py` and `scripts/rl_release.py` now point at the final
+matrix, and the documentation and test counts are updated in the working tree,
+but those changes must be committed before a package can be cut from `HEAD`.
+The exact rebuild command after that commit is:
+
+```powershell
+.venv\Scripts\python.exe scripts\rl.py package --matrix 20261206T153820Z-20b12e7f --ref HEAD --tag-name <label>
+.venv\Scripts\python.exe scripts\rl.py package --verify artifacts\release\<label>
+```
+
+No package bytes or hashes are claimed for the final matrix until that command
+runs. The package is local only; nothing was published, uploaded, tagged or
+submitted.
 
 ## Output layout
 
