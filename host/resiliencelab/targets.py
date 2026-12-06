@@ -37,8 +37,10 @@ from typing import Any, Protocol, runtime_checkable
 __all__ = [
     "CAPABILITY_KEYS",
     "DEFAULT_GATEWAY_PORT",
+    "DEFAULT_QEMU_GATEWAY_PORT",
     "DEFAULT_SSH_PORT",
     "DEFAULT_TARGET_ID",
+    "QEMU_CAPABILITY_KEYS",
     "SENSOR_KINDS",
     "TARGET_KINDS",
     "TRANSPORT_KINDS",
@@ -62,6 +64,9 @@ __all__ = [
     "default_registry_from_receipt",
     "descriptor_from_receipt",
     "discover_capabilities",
+    "qemu_capabilities",
+    "qemu_descriptor_from_files",
+    "qemu_descriptor_from_receipt",
     "sensor_backend",
 ]
 
@@ -72,9 +77,24 @@ SENSOR_KINDS = ("virtual", "resource-manager", "hardware")
 DEFAULT_TARGET_ID = "default"
 DEFAULT_SSH_PORT = 22
 DEFAULT_GATEWAY_PORT = 8765
+#: The QEMU target uses a separate loopback forward so it can never collide
+#: with the existing VMware target's gateway tunnel.
+DEFAULT_QEMU_GATEWAY_PORT = 8767
 
 #: Capability names derived from a target receipt.  Sensor capabilities are
 #: explicit so an unsupported backend can never be mistaken for a working one.
+#: The ``qemu_*`` entries are evidence flags for the separate QEMU target and
+#: stay false for every VMware or hardware receipt.
+QEMU_CAPABILITY_KEYS = (
+    "qemu_image_built",
+    "qemu_booted",
+    "qemu_host_key_candidate",
+    "qemu_host_key_approved",
+    "qemu_ssh_authenticated",
+    "qemu_deployed",
+    "qemu_smoke",
+    "qemu_c02",
+)
 CAPABILITY_KEYS = (
     "ssh",
     "sftp",
@@ -86,6 +106,7 @@ CAPABILITY_KEYS = (
     "hardware_sensor",
     "trace_export",
     "ham_supervisor",
+    *QEMU_CAPABILITY_KEYS,
 )
 
 _TARGET_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}")
@@ -510,8 +531,55 @@ def discover_capabilities(receipt: Mapping[str, Any]) -> Mapping[str, bool]:
         "hardware_sensor": False,
         "trace_export": False,
         "ham_supervisor": False,
+        **{key: False for key in QEMU_CAPABILITY_KEYS},
     }
     return MappingProxyType(capabilities)
+
+
+def _bool_flag(receipt: Mapping[str, Any], key: str) -> bool:
+    """Read one evidence flag without coercion from strings or numbers."""
+    return receipt.get(key) is True
+
+
+def qemu_capabilities(receipt: Mapping[str, Any]) -> Mapping[str, bool]:
+    """Derive QEMU capabilities from recorded bring-up evidence only.
+
+    A receiver of a bring-up JSON cannot promote a capability by setting a
+    non-boolean value: only the JSON literal ``true`` counts.  ``ssh`` and
+    ``virtual_sensor`` require authenticated SSH and a successful deployment,
+    not merely a booted emulator.
+    """
+    if not isinstance(receipt, Mapping):
+        raise TargetConfigurationError("qemu receipt is invalid")
+    base = dict(discover_capabilities(receipt))
+    image_built = _bool_flag(receipt, "image_built")
+    booted = _bool_flag(receipt, "booted")
+    candidate = _bool_flag(receipt, "host_key_candidate")
+    approved = _bool_flag(receipt, "host_key_approved")
+    authenticated = _bool_flag(receipt, "ssh_authenticated")
+    deployed = _bool_flag(receipt, "deployed")
+    smoke = _bool_flag(receipt, "smoke")
+    c02 = _bool_flag(receipt, "c02")
+    scp_mode = receipt.get("scp_mode")
+    base.update(
+        {
+            "ssh": authenticated,
+            "sftp": deployed and scp_mode == "sftp",
+            "legacy_scp": deployed and scp_mode == "legacy",
+            "pinned_host_key": approved,
+            "vmx_identity": False,
+            "virtual_sensor": deployed,
+            "qemu_image_built": image_built,
+            "qemu_booted": booted,
+            "qemu_host_key_candidate": candidate,
+            "qemu_host_key_approved": approved,
+            "qemu_ssh_authenticated": authenticated,
+            "qemu_deployed": deployed,
+            "qemu_smoke": smoke,
+            "qemu_c02": c02,
+        }
+    )
+    return MappingProxyType(base)
 
 
 # ---------------------------------------------------------------------------
@@ -639,6 +707,52 @@ def descriptor_from_receipt(
     )
 
 
+def qemu_descriptor_from_receipt(
+    receipt: Mapping[str, Any],
+    *,
+    target_id: str = "qemu",
+    arch: str = "x86_64",
+    qnx_version: str = "8.0.0",
+    gateway_port: int = DEFAULT_QEMU_GATEWAY_PORT,
+) -> TargetDescriptor:
+    """Build the separate QEMU descriptor from recorded evidence only.
+
+    The endpoint must be a loopback address because the QEMU guest is reached
+    only through a host-side ``hostfwd`` bound to ``127.0.0.1``.  The target is
+    enabled only after a recorded boot and an owner-approved host-key pin.
+    """
+    values = _validated_receipt(receipt)
+    if values["vmx"] is not None:
+        raise TargetConfigurationError("QEMU target must not claim a VMX identity")
+    try:
+        loopback = ipaddress.ip_address(values["host"]).is_loopback
+    except ValueError:
+        loopback = False
+    if not loopback:
+        raise TargetConfigurationError("QEMU target endpoint must be loopback")
+    capabilities = qemu_capabilities(receipt)
+    return TargetDescriptor(
+        target_id=target_id,
+        kind="qemu_qnx",
+        arch=arch,
+        qnx_version=qnx_version,
+        transport="ssh-tcp-forward",
+        capabilities=capabilities,
+        enabled=bool(
+            capabilities["qemu_booted"]
+            and capabilities["qemu_host_key_approved"]
+        ),
+        endpoint=TargetEndpoint(
+            host=values["host"],
+            ssh_port=values["ssh_port"],
+            gateway_port=_require_port(gateway_port, "target gateway port"),
+        ),
+        vm_identity=None,
+        sensor="virtual",
+        ssh_alias=values["alias"],
+    )
+
+
 def _load_receipt(path: Path) -> Mapping[str, Any]:
     try:
         size = path.stat().st_size
@@ -663,6 +777,37 @@ def _load_receipt(path: Path) -> Mapping[str, Any]:
     if not isinstance(document, Mapping):
         raise TargetConfigurationError("target receipt is not a JSON object")
     return document
+
+
+def qemu_descriptor_from_files(
+    bringup_path: str | Path,
+    approval_path: str | Path | None = None,
+    *,
+    target_id: str = "qemu",
+    gateway_port: int = DEFAULT_QEMU_GATEWAY_PORT,
+) -> TargetDescriptor:
+    """Load a QEMU bring-up receipt plus optional owner approval.
+
+    A missing, malformed or mismatched approval file can only make capabilities
+    false; it never promotes a flag or echoes the fingerprint.
+    """
+    document = dict(_load_receipt(Path(bringup_path)))
+    approved = False
+    if approval_path is not None:
+        try:
+            approval = _load_receipt(Path(approval_path))
+        except TargetConfigurationError:
+            approval = {}
+        fingerprint = approval.get("fingerprint")
+        approved = (
+            approval.get("approved") is True
+            and isinstance(fingerprint, str)
+            and fingerprint == document.get("host_fingerprint")
+        )
+    document["host_key_approved"] = approved
+    return qemu_descriptor_from_receipt(
+        document, target_id=target_id, gateway_port=gateway_port
+    )
 
 
 def default_registry_from_receipt(

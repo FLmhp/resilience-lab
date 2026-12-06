@@ -35,7 +35,21 @@ from rl_target import (
 ROOT = Path(__file__).resolve().parent.parent
 SESSION = re.compile(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}")
 FUTURE_ACTIONS = ("demo",)
-TARGET_ACTIONS = ("target-build", "target-deploy", "target-smoke", "target-storage")
+QEMU_ACTIONS = (
+    "qemu-bringup",
+    "qemu-pin",
+    "qemu-deploy",
+    "qemu-smoke",
+    "qemu-c02",
+    "qemu-stop",
+)
+TARGET_ACTIONS = (
+    "target-build",
+    "target-deploy",
+    "target-smoke",
+    "target-storage",
+    *QEMU_ACTIONS,
+)
 HOST_ACTIONS = ("host-test",)
 UI_ACTIONS = ("ui-test",)
 HOST_CLI_ACTIONS = ("run", "compare", "report", "replay", "serve")
@@ -82,6 +96,7 @@ def _args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--release", default=None, action="append")
     parser.add_argument("--run", default=None, action="append")
     parser.add_argument("--archive", action="store_true")
+    parser.add_argument("--approver", default=None)
     for name in ("sdk-path", "env-script", "vm-dir"):
         parser.add_argument(f"--{name}", default=None, action="append")
     args = parser.parse_args(argv)
@@ -117,6 +132,11 @@ def _args(argv: list[str]) -> argparse.Namespace:
         parser.error("invalid run ID")
     if args.action == "target-storage" and args.archive and args.run is None:
         parser.error("target-storage --archive requires --run")
+    if args.approver is not None and (
+        args.action != "qemu-pin"
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}", args.approver)
+    ):
+        parser.error("invalid --approver")
     return args
 
 
@@ -313,6 +333,18 @@ def main(argv: list[str]) -> int:
             tuple(args.run or ()),
             args.archive,
         )
+    if args.action == "qemu-bringup":
+        from rl_qemu import bringup as qemu_bringup
+
+        return qemu_bringup(evidence, values)
+    if args.action == "qemu-pin":
+        from rl_qemu import pin as qemu_pin
+
+        return qemu_pin(evidence, args.approver)
+    if args.action == "qemu-stop":
+        from rl_qemu import stop as qemu_stop
+
+        return qemu_stop(evidence)
     try:
         manifest = load_build(evidence)
     except UnverifiedBuild as exc:
@@ -320,6 +352,18 @@ def main(argv: list[str]) -> int:
         print(detail, file=sys.stderr)
         evidence.record("E04", args.action, command, 3, detail)
         return 3
+    if args.action == "qemu-deploy":
+        from rl_qemu import deploy as qemu_deploy
+
+        return qemu_deploy(evidence, values, manifest)
+    if args.action == "qemu-smoke":
+        from rl_qemu import smoke as qemu_smoke
+
+        return qemu_smoke(evidence, values, manifest)
+    if args.action == "qemu-c02":
+        from rl_qemu import c02 as qemu_c02
+
+        return qemu_c02(evidence, values, manifest)
     if args.action == "integration":
         return integration(evidence, values, manifest, args.case[0])
     if args.action == "matrix":

@@ -14,12 +14,12 @@ this list must not be published.
 | --- | --- | --- |
 | Root docs and metadata | `README.md`, `AGENTS.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `.env.example`, `.gitignore`, `.gitattributes` | Build/run instructions, agent rules, security and third-party disclosures, contribution notes, configuration template and ignore policy. No values. |
 | Status and setup | `docs/STATUS.md`, `docs/environment.md`, `docs/quickstart.md`, `docs/T10_PERFORMANCE_PARAMETERS.md`, `docs/API_REFERENCE.md`, `docs/ARCHITECTURE.md`, `docs/EXPERIMENT_DSL.md`, `docs/QNX_TECHNOLOGIES.md`, `docs/REPRODUCIBILITY.md`, `docs/RESOURCE_MANAGER.md`, `docs/openapi.json` | Honest gate status, environment facts, repeatable commands, frozen measurement plan, design references and the generated API contract. |
-| Release docs | `docs/PUBLIC_FILE_LIST.md`, `docs/TUTORIAL.md`, `docs/DEMO_SCRIPT.md`, `docs/SUBMISSION_CHECKLIST.md`, `docs/P1_HAM_ASSESSMENT.md`, `docs/P1_KERNEL_TRACE_ASSESSMENT.md`, `docs/P1_OVERHEAD_BENCHMARK.md`, `docs/P1_ACCEPTANCE_REPORT.md`, `docs/P2_ACCEPTANCE_REPORT.md` | Publication boundary, tutorial, demo storyboard, human submission checklist and explicit P1 capability assessments with non-claims. |
+| Release docs | `docs/PUBLIC_FILE_LIST.md`, `docs/TUTORIAL.md`, `docs/DEMO_SCRIPT.md`, `docs/SUBMISSION_CHECKLIST.md`, `docs/P1_HAM_ASSESSMENT.md`, `docs/P1_KERNEL_TRACE_ASSESSMENT.md`, `docs/P1_OVERHEAD_BENCHMARK.md`, `docs/P1_ACCEPTANCE_REPORT.md`, `docs/P2_ACCEPTANCE_REPORT.md`, `docs/QEMU_TARGET.md` | Publication boundary, tutorial, demo storyboard, human submission checklist, explicit P1 capability assessments with non-claims and the QEMU target bring-up record. |
 | Review records | `docs/SECURITY_REVIEW.md`, `docs/CLEANROOM_REPORT.md` | QA-05 security/compliance findings and the QA-04 public-tree dry-run results, including honest NOT_RUN markers. |
 | Competition guide | `docs/QNX_HACKATHON_2026_GUIDE.md` | Compliance reference used for the checklist. |
 | Contracts | `schemas/*.schema.json`, `experiments/*.yaml`, `tests/fixtures/contract/v1.ndjson` | Frozen v1 interface, experiment configs and the shared 73-case fixture. |
 | Host | `host/pyproject.toml`, `host/requirements.lock`, `host/resiliencelab/*`, `host/tests/*` | Verifier, metrics, reports, orchestrator, REST/SSE API and host-only tests. |
-| Runner | `scripts/*.py`, `scripts/rl.ps1`, `scripts/qnx-env.cmd`, `scripts/target/capabilities.sh`, `scripts/tests/*` | Allowlisted build/deploy/integration/matrix/release commands and their evidence tests. |
+| Runner | `scripts/*.py`, `scripts/rl.ps1`, `scripts/qnx-env.cmd`, `scripts/target/capabilities.sh`, `scripts/tests/*` | Allowlisted build/deploy/integration/matrix/release commands, the separate QEMU bring-up/deploy/probe commands, and their evidence tests. |
 | Experiments and suites | `experiments/*.yaml`, `experiments/suites/*.yaml` | Frozen presets, the P1 CPU-load and sensor-fault presets, and the serial regression suite. |
 | Codelab and notes | `docs/CODELAB.md`, `codelab/**`, `docs/HARDWARE_PORTABILITY.md`, `docs/MULTI_TARGET.md` | Standalone QNX IPC codelab with its exercise sources; portability and multi-target design notes with explicit non-claims. |
 | QNX native | `target/**` | Workloads, supervisor, gateway, contracts validator, probes, Makefiles and the vendored nlohmann/json header with its MIT licence. |
@@ -36,6 +36,7 @@ this list must not be published.
 | `artifacts/` | Raw run logs, event streams, receipts, matrix bundles and screenshots. Contains guest identity, PIDs and local paths; only a reviewed, curated evidence bundle may be published separately. The formal `MANIFEST.sha256` stays with that bundle. |
 | `.venv/`, `build/`, `ui/node_modules/`, `ui/dist/`, `ui/coverage/` | Installed or generated outputs; not source. |
 | `qnx800/`, `qnx-vms/`, `*.vmx`, `*.vmdk`, `*.vmem`, `*.vmsn`, `*.nvram` | QNX SDK and VM images. Not redistributable; obtain them under their own licences. |
+| `tools/` (`tools/qemu/`, `tools/qemu-images/`) | Project-local QEMU binaries and the QNX QEMU image. Not redistributable; the image is built locally from the licensed SDK. |
 | `*.pem`, `*.key`, `id_rsa`, `id_ecdsa`, `id_ed25519`, `resiliencelab_qnx_ed25519` | Private keys and host-identity material. |
 | `*.sensitive.log` | Logs that may contain account, path or token material. |
 | `_tmp_*` | One-off local helper scripts. Not part of the release. |
@@ -95,6 +96,7 @@ docs/API_REFERENCE.md
 docs/ARCHITECTURE.md
 docs/CLEANROOM_REPORT.md
 docs/CODELAB.md
+docs/DEVPOST_SUBMISSION.md
 docs/DEMO_SCRIPT.md
 docs/EXPERIMENT_DSL.md
 docs/HARDWARE_PORTABILITY.md
@@ -105,6 +107,7 @@ docs/P1_KERNEL_TRACE_ASSESSMENT.md
 docs/P1_OVERHEAD_BENCHMARK.md
 docs/P2_ACCEPTANCE_REPORT.md
 docs/PUBLIC_FILE_LIST.md
+docs/QEMU_TARGET.md
 docs/QNX_HACKATHON_2026_GUIDE.md
 docs/QNX_TECHNOLOGIES.md
 docs/REPRODUCIBILITY.md
@@ -191,6 +194,7 @@ scripts/rl_evidence.py
 scripts/rl_host.py
 scripts/rl_matrix.py
 scripts/rl_provenance.py
+scripts/rl_qemu.py
 scripts/rl_release.py
 scripts/rl_sdk.py
 scripts/rl_storage.py

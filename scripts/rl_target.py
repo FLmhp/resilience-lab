@@ -399,6 +399,10 @@ class _Target:
     scp: str
     ssh_keygen: str
     data_device: str | None = None
+    # Optional dedicated OpenSSH inputs for a separately approved target.
+    # The VMware target leaves both unset and keeps the existing alias config.
+    ssh_config: Path | None = None
+    identity: Path | None = None
 
     def release_dir(self, build_id: str) -> str:
         """Return the single per-build release directory below ``workdir``."""
@@ -1120,6 +1124,10 @@ def _common_ssh_options(target: _Target) -> list[str]:
 def _ssh_argv(target: _Target, remote_command: str) -> list[str]:
     """Build one SSH invocation pinned to the receipt endpoint."""
     argv = [target.ssh]
+    if target.ssh_config is not None:
+        argv.extend(("-F", str(target.ssh_config)))
+    if target.identity is not None:
+        argv.extend(("-i", str(target.identity)))
     for option in _common_ssh_options(target):
         argv.extend(("-o", option))
     for option in (
@@ -1137,6 +1145,10 @@ def _scp_argv(
 ) -> list[str]:
     """Build one SCP invocation pinned to the receipt endpoint."""
     argv = [target.scp]
+    if target.ssh_config is not None:
+        argv.extend(("-F", str(target.ssh_config)))
+    if target.identity is not None:
+        argv.extend(("-i", str(target.identity)))
     for option in _common_ssh_options(target):
         argv.extend(("-o", option))
     for option in (f"HostName={target.ip}", f"User={target.user}"):
@@ -1167,6 +1179,10 @@ def _scrub(
             (target.user, "<target-user>"),
         )
     )
+    if target.ssh_config is not None:
+        replacements.append((str(target.ssh_config), "<target-ssh-config>"))
+    if target.identity is not None:
+        replacements.append((str(target.identity), "<target-identity>"))
     for secret in secret_values:
         if secret:
             replacements.append((secret, "<redacted-token>"))

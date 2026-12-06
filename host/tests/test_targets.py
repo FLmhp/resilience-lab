@@ -34,6 +34,9 @@ from resiliencelab.targets import (
     default_registry_from_receipt,
     descriptor_from_receipt,
     discover_capabilities,
+    qemu_capabilities,
+    qemu_descriptor_from_files,
+    qemu_descriptor_from_receipt,
     sensor_backend,
 )
 
@@ -243,9 +246,128 @@ def test_receipt_capability_discovery_uses_only_supported_features() -> None:
         "hardware_sensor",
         "trace_export",
         "ham_supervisor",
+        "qemu_image_built",
+        "qemu_booted",
+        "qemu_host_key_candidate",
+        "qemu_host_key_approved",
+        "qemu_ssh_authenticated",
+        "qemu_deployed",
+        "qemu_smoke",
+        "qemu_c02",
     ):
         assert capabilities[unsupported] is False
     assert _SYNTHETIC_FINGERPRINT not in capabilities
+
+
+def _qemu_receipt(**overrides: Any) -> dict[str, Any]:
+    receipt: dict[str, Any] = {
+        "ip": "127.0.0.1",
+        "alias": "qemu-target",
+        "user": "rluser",
+        "port": 2222,
+        "workdir": "/data/home/rluser/resiliencelab",
+        "host_fingerprint": _SYNTHETIC_FINGERPRINT,
+        "scp_mode": "sftp",
+        "scp_missing": False,
+        "image_built": True,
+        "booted": True,
+        "host_key_candidate": True,
+        "host_key_approved": False,
+        "ssh_authenticated": False,
+        "deployed": False,
+        "smoke": False,
+        "c02": False,
+    }
+    receipt.update(overrides)
+    return receipt
+
+
+def test_qemu_descriptor_stays_disabled_until_host_key_approval() -> None:
+    descriptor = qemu_descriptor_from_receipt(_qemu_receipt())
+
+    assert descriptor.kind == "qemu_qnx"
+    assert descriptor.enabled is False
+    assert descriptor.vm_identity is None
+    assert descriptor.endpoint == TargetEndpoint(
+        "127.0.0.1", 2222, targets.DEFAULT_QEMU_GATEWAY_PORT
+    )
+    assert descriptor.capabilities["qemu_image_built"] is True
+    assert descriptor.capabilities["qemu_booted"] is True
+    assert descriptor.capabilities["qemu_host_key_candidate"] is True
+    assert descriptor.capabilities["qemu_host_key_approved"] is False
+    assert descriptor.capabilities["ssh"] is False
+    assert descriptor.capabilities["pinned_host_key"] is False
+    assert descriptor.capabilities["vmx_identity"] is False
+    assert descriptor.capabilities["virtual_sensor"] is False
+    assert _SYNTHETIC_FINGERPRINT not in repr(descriptor)
+
+
+def test_qemu_descriptor_capabilities_require_evidence_not_strings() -> None:
+    claimed = qemu_capabilities(
+        _qemu_receipt(host_key_approved="true", ssh_authenticated="true")
+    )
+    assert claimed["qemu_host_key_approved"] is False
+    assert claimed["ssh"] is False
+
+    evidence = qemu_capabilities(
+        _qemu_receipt(host_key_approved=True, ssh_authenticated=True, deployed=True)
+    )
+    assert evidence["ssh"] is True
+    assert evidence["sftp"] is True
+    assert evidence["pinned_host_key"] is True
+    assert evidence["virtual_sensor"] is True
+    assert evidence["vmx_identity"] is False
+    assert evidence["qemu_c02"] is False
+
+
+def test_qemu_descriptor_requires_loopback_and_no_vmx() -> None:
+    with pytest.raises(TargetConfigurationError):
+        qemu_descriptor_from_receipt(_qemu_receipt(ip="target.invalid"))
+    with pytest.raises(TargetConfigurationError):
+        qemu_descriptor_from_receipt(
+            _qemu_receipt(vmx=r"D:\vm-images\VMs\qnx80\qnx80.vmx")
+        )
+
+
+def test_qemu_descriptor_from_files_requires_matching_approval(
+    tmp_path: Path,
+) -> None:
+    bringup = tmp_path / "qemu-bringup.json"
+    bringup.write_text(json.dumps(_qemu_receipt()), encoding="utf-8")
+    approval = tmp_path / "approval.json"
+
+    missing = qemu_descriptor_from_files(bringup, approval)
+    assert missing.enabled is False
+    assert missing.capabilities["qemu_host_key_approved"] is False
+
+    approval.write_text(
+        json.dumps(
+            {
+                "approved": True,
+                "fingerprint": "SHA256:" + "B" * 43,
+                "approver": "owner",
+            }
+        ),
+        encoding="utf-8",
+    )
+    mismatch = qemu_descriptor_from_files(bringup, approval)
+    assert mismatch.enabled is False
+
+    approval.write_text(
+        json.dumps(
+            {
+                "approved": True,
+                "fingerprint": _SYNTHETIC_FINGERPRINT,
+                "approver": "owner",
+            }
+        ),
+        encoding="utf-8",
+    )
+    approved = qemu_descriptor_from_files(bringup, approval)
+    assert approved.enabled is True
+    assert approved.capabilities["qemu_host_key_approved"] is True
+    assert approved.capabilities["ssh"] is False
+    assert _SYNTHETIC_FINGERPRINT not in repr(approved)
 
 
 def test_receipt_validation_names_fields_without_echoing_secrets(
