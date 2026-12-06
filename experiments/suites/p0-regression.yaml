@@ -1,0 +1,65 @@
+schema_version: 1
+name: p0-regression
+description: >-
+  Serial P0 regression over the frozen baseline, crash and delay experiments.
+  Protected entries gate the exit code; unprotected entries are retained as
+  expected-negative comparison observations and never gate the exit code.
+entries:
+  - id: p0-baseline-protected
+    scenario_id: baseline
+    mode: protected
+    rounds: 1
+    thresholds:
+      control.deadline_miss_rate:
+        max: 0.01
+      control.valid_output_rate:
+        min: 0.99
+      telemetry.required_dropped:
+        max: 0
+    expect: required
+  - id: p0-crash-protected
+    scenario_id: fusion-crash
+    mode: protected
+    rounds: 1
+    thresholds:
+      control.deadline_miss_rate:
+        max: 0.01
+      control.valid_output_rate:
+        min: 0.99
+      recovery.duration_ms:
+        max: 500
+      telemetry.required_dropped:
+        max: 0
+    expect: required
+  - id: p0-crash-unprotected
+    experiment: experiments/fusion-crash.yaml
+    mode: unprotected
+    rounds: 1
+    thresholds:
+      control.deadline_miss_rate:
+        max: 0.01
+      control.valid_output_rate:
+        min: 0.99
+    expect: expected_negative
+  - id: p0-delay-protected
+    scenario_id: fusion-delay
+    mode: protected
+    rounds: 1
+    thresholds:
+      control.deadline_miss_rate:
+        max: 0.01
+      control.valid_output_rate:
+        min: 0.99
+      telemetry.required_dropped:
+        max: 0
+    expect: required
+  - id: p0-delay-unprotected
+    scenario_id: fusion-delay
+    mode: unprotected
+    rounds: 1
+    thresholds:
+      control.deadline_miss_rate:
+        max: 0.01
+      control.valid_output_rate:
+        min: 0.99
+    expect: expected_negative

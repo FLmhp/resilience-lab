@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 from typing import Any, Sequence
 
-from . import __version__, orchestrator
+from . import __version__, batch, orchestrator
 from .orchestrator import (
     InvalidRequest,
     OrchestratorError,
@@ -246,6 +246,113 @@ def _cmd_replay(args: argparse.Namespace, manager: RunManager) -> int:
     return exit_code
 
 
+def _print_batch_round(item: dict[str, Any]) -> None:
+    print(
+        f"batch entry {item['entry_id']} round {item['round']}/{item['rounds']}: "
+        f"{item['verdict']} run={item['run_id']} data_mode={item['data_mode']}"
+    )
+
+
+def _check_batch_backend(args: argparse.Namespace, manager: RunManager) -> None:
+    if args.backend is None:
+        return
+    actual = str(getattr(manager.backend, "data_mode", "unknown"))
+    if args.backend != actual:
+        raise InvalidRequest(
+            f"--backend {args.backend} does not match the active {actual} backend"
+        )
+
+
+def _batch_path(result: dict[str, Any]) -> str:
+    output = result.get("output") or {}
+    directory = str(output.get("directory") or ".")
+    filename = str(output.get("file") or "")
+    return filename if directory in {".", ""} else f"{directory}/{filename}"
+
+
+def _cmd_batch(args: argparse.Namespace, manager: RunManager) -> int:
+    _check_batch_backend(args, manager)
+    if args.compare is not None:
+        if args.baseline is not None:
+            raise InvalidRequest("--baseline is only valid with --suite")
+        comparison = batch.compare_batch_files(args.compare[0], args.compare[1])
+        written = None
+        if args.output is not None:
+            target = batch.output_path(
+                args.output, args.name or "batch-comparison.json"
+            )
+            batch.write_document(target, comparison)
+            written = _relative(manager.root, target)
+        summary = {
+            "action": "batch",
+            "mode": "compare",
+            "comparable": comparison["comparable"],
+            "reason": comparison["reason"],
+            "data_mode": comparison["data_mode"],
+            "path": written,
+            "summary": comparison["summary"],
+            "exit_code": int(comparison["exit_code"]),
+        }
+        print(
+            f"batch comparison: comparable={summary['comparable']} "
+            f"entries={comparison['summary']['entries']} "
+            f"exit={summary['exit_code']}"
+        )
+        _print_result(summary)
+        return int(summary["exit_code"])
+    if args.suite is None:
+        raise InvalidRequest("batch needs --suite or --compare")
+    if args.output is None:
+        raise InvalidRequest("batch --suite requires --output")
+    result = batch.run_suite_file(
+        manager,
+        args.suite,
+        output_dir=args.output,
+        filename=args.name or "batch.json",
+        baseline=args.baseline,
+        on_round=_print_batch_round,
+    )
+    path = _batch_path(result)
+    summary = {
+        "action": "batch",
+        "mode": "suite",
+        "batch_id": result["batch_id"],
+        "suite": result["suite"]["name"],
+        "data_mode": result["data_mode"],
+        "verification_scope": result["verification_scope"],
+        "cancelled": result["cancelled"],
+        "baseline": (
+            None
+            if result["baseline"] is None
+            else {
+                "comparable": result["baseline"]["comparable"],
+                "reason": result["baseline"]["reason"],
+            }
+        ),
+        "entries": [
+            {
+                "entry_id": item["entry_id"],
+                "expect": item["expect"],
+                "verdict": item["verdict"],
+                "expectation_met": item["expectation_met"],
+            }
+            for item in result["entries"]
+        ],
+        "summary": result["summary"],
+        "path": path,
+        "build_id": manager.build_id(),
+        "source_revision": manager.source_revision(),
+        "exit_code": int(result["exit_code"]),
+    }
+    print(
+        f"batch {result['batch_id']}: entries={summary['summary']['entries']} "
+        f"verdicts={summary['summary']['verdicts']} "
+        f"scope={result['verification_scope']} exit={summary['exit_code']}"
+    )
+    _print_result(summary)
+    return int(summary["exit_code"])
+
+
 def _commands() -> argparse.ArgumentParser:
     parser = _Parser(prog="resiliencelab", allow_abbrev=False)
     parser.add_argument("--version", action="version", version=__version__)
@@ -270,6 +377,26 @@ def _commands() -> argparse.ArgumentParser:
     replay = sub.add_parser("replay", allow_abbrev=False)
     replay.add_argument("--run-id", required=True)
     replay.set_defaults(handler=_cmd_replay)
+
+    batch_parser = sub.add_parser("batch", allow_abbrev=False)
+    batch_group = batch_parser.add_mutually_exclusive_group(required=True)
+    batch_group.add_argument("--suite")
+    batch_group.add_argument(
+        "--compare",
+        nargs=2,
+        metavar=("BASELINE", "CURRENT"),
+        help="compare two previous batch result JSON documents",
+    )
+    batch_parser.add_argument("--output")
+    batch_parser.add_argument("--name", default=None)
+    batch_parser.add_argument("--baseline", default=None)
+    batch_parser.add_argument(
+        "--backend",
+        choices=("live", "replay", "fake"),
+        default=None,
+        help="must match the active backend; the CLI only creates live backends",
+    )
+    batch_parser.set_defaults(handler=_cmd_batch)
 
     serve = sub.add_parser("serve", allow_abbrev=False)
     serve.add_argument("--port", type=int, default=8000)
@@ -355,6 +482,8 @@ def main(
             return _cmd_report(args, manager)
         if args.action == "replay":
             return _cmd_replay(args, manager)
+        if args.action == "batch":
+            return _cmd_batch(args, manager)
         raise InvalidRequest(f"unknown action {args.action!r}")
     except InvalidRequest as exc:
         print(f"argument error: {exc}", file=sys.stderr)
