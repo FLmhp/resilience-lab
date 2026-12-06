@@ -1,11 +1,20 @@
 # Optional native resource manager (P2-02)
 
 **Status: source, opt-in build wiring and host cross-compilation implemented;
-live QNX validation: NOT_RUN.** The program has been cross-compiled with the
-project QNX 8.0 toolchain and checked as a QNX x86_64 ELF, but it has never
-been attached, read, devctl-queried or faulted on the guest. Nothing on this
-page is live QNX evidence, and the program is not part of the default build,
-the default release or the frozen v1 event stream.
+live QNX validation: BLOCKED.** A real bounded probe on 2026-12-06
+(session `20261206T094101Z-25740472`, build `20261206T093553Z-1c70036e`)
+started `rl-sensor-resmgr -l 3` on the guest under the ordinary project
+account. It exited `20` with:
+
+```text
+RESMGR_UNAVAILABLE reason=pathspace_denied node=/dev/resiliencelab errno=1 detail=Operation not permitted
+```
+
+No node was created, so the client read, devctl query and fault checks are
+`NOT_RUN`; the node remained absent and no `rl-*` process survived. This is the
+documented unprivileged-account failure mode, not a successful live validation.
+Receipt: `artifacts/baseline/p0-g3/p2-02-resmgr-live.json`. The program is not
+part of the default build, default release or frozen v1 event stream.
 
 ## Purpose
 
@@ -343,8 +352,10 @@ lifetime is a second safety net if both terminals are lost.
 
 ## Limits
 
-- Live QNX validation: **NOT_RUN**. Only host cross-compilation and ELF
-  inspection exist.
+- Live QNX validation: **BLOCKED**. The 3 s guest probe exited `20` with
+  `RESMGR_UNAVAILABLE reason=pathspace_denied errno=1 detail=Operation not
+  permitted`; no node was created and read/query/fault checks are `NOT_RUN`.
+  Only host cross-compilation and this bounded attach probe exist.
 - Not part of the default build, default manifest, default deploy or v1 event
   stream; the optional ELF must be copied manually and is not signed,
   versioned or included in release accounting.

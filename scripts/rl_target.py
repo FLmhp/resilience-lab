@@ -14,6 +14,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import platform
+import random
 import re
 import secrets
 import shutil
@@ -26,6 +28,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Any
@@ -42,6 +45,7 @@ if str(_HOST_ROOT) not in sys.path:
 
 from resiliencelab import contracts as host_contracts  # noqa: E402
 from resiliencelab import gateway as host_gateway  # noqa: E402
+from resiliencelab import metrics as host_metrics  # noqa: E402
 from resiliencelab.evidence import verify_run as verify_t04_evidence  # noqa: E402
 
 STAGE = "E04"
@@ -138,6 +142,61 @@ FIX003_RUN_TIMEOUT_S = 60.0
 FIX003_KILL_AFTER_EVENTS = 50
 FIX003_WATCHDOG_KILL_AFTER_S = 8.0
 FIX003_IDLE_TIMEOUT_S = 75.0
+# P1-07: serial observability-overhead comparison on one deploy.  Every
+# configuration runs the frozen baseline workload; only the observability path
+# changes.  The only compiled-in telemetry-off path is the historical T02
+# ``baseline`` preset (mode 0), so that preset is the honest "telemetry off"
+# treatment and its confound is recorded in the receipt and the report.
+P1_07_CASE = "p1-07-overhead"
+P1_07_RECEIPT = Path("artifacts/baseline/p0-g3/p1-07-overhead.json")
+P1_07_BASELINE_EXPERIMENT = Path("experiments/baseline.yaml")
+# Frozen canonical hash of experiments/baseline.yaml (protected).
+P1_07_BASELINE_HASH = (
+    "355121f63820a1b91006bc05b02daceb24498fb7208c3ac015d46cbb0620099b"
+)
+P1_07_ROUNDS = 8
+P1_07_TIMEOUT_S = 90
+P1_07_API_POLL_S = 0.1
+P1_07_SSE_CLIENTS = 3
+P1_07_CONFIG_OFF = "local-telemetry-off"
+P1_07_CONFIG_ON = "local-telemetry-on"
+P1_07_CONFIG_GATEWAY = "gateway-stream"
+P1_07_CONFIG_API_0 = "dashboard-0sse"
+P1_07_CONFIG_API_3 = "dashboard-3sse"
+P1_07_CONFIGS = (
+    P1_07_CONFIG_OFF,
+    P1_07_CONFIG_ON,
+    P1_07_CONFIG_GATEWAY,
+    P1_07_CONFIG_API_0,
+    P1_07_CONFIG_API_3,
+)
+P1_07_EVENT_CONFIGS = frozenset(
+    {
+        P1_07_CONFIG_ON,
+        P1_07_CONFIG_GATEWAY,
+        P1_07_CONFIG_API_0,
+        P1_07_CONFIG_API_3,
+    }
+)
+P1_07_COMPARISONS = (
+    ("telemetry", P1_07_CONFIG_OFF, P1_07_CONFIG_ON),
+    ("gateway-stream", P1_07_CONFIG_ON, P1_07_CONFIG_GATEWAY),
+    ("dashboard-sse", P1_07_CONFIG_API_0, P1_07_CONFIG_API_3),
+)
+P1_07_COMPARISON_METRICS = (
+    "control.latency_p50_us",
+    "control.latency_p95_us",
+    "control.latency_p99_us",
+    "control.jitter_abs_p99_us",
+    "control.deadline_miss_rate",
+    "control.completed_cycles",
+)
+P1_07_BOOTSTRAP_ITERATIONS = 2000
+P1_07_BOOTSTRAP_SEED = 20261206
+# 32 event-producing runs leave one run directory plus, for gateway/API runs,
+# one supervisor log.  The direct telemetry-off preset writes no run directory.
+P1_07_ESTIMATED_RUN_KB = T08_ESTIMATED_RUN_KB
+P1_07_REQUIRED_KB = 32 * P1_07_ESTIMATED_RUN_KB + T08_MIN_FREE_KB
 DEPLOY_SAFETY_RESERVE_KB = T08_MIN_FREE_KB
 SPACE_PROBE_PREFIX = "RL_SPACE_PATH="
 
@@ -3688,8 +3747,6 @@ def _t08_verify_report(
     mode: str,
 ) -> dict[str, Any]:
     """Require report metrics and verdict to equal ``evidence.verify_run``."""
-    from decimal import Decimal
-
     directory = evidence.root / T04_RUNS / run_id
     report_path = directory / "report.json"
     events_path = directory / "events.ndjson"
@@ -5705,6 +5762,1267 @@ def _run_fix004(
     )
 
 
+# ---------------------------------------------------------------------------
+# P1-07: observability overhead benchmark
+
+
+_P1_07_RATE_METRICS = frozenset(
+    {
+        "control.deadline_miss_rate",
+        "control.valid_output_rate",
+    }
+)
+_P1_07_CROSS_CHECK_METRICS = (
+    "control.latency_p50_us",
+    "control.latency_p95_us",
+    "control.latency_p99_us",
+    "control.latency_max_us",
+    "control.jitter_abs_p50_us",
+    "control.jitter_abs_p95_us",
+    "control.jitter_abs_p99_us",
+    "control.deadline_miss_rate",
+    "control.valid_output_rate",
+    "control.expected_cycles",
+    "control.completed_cycles",
+    "control.skipped_cycles",
+    "control.missing_cycles",
+)
+_P1_07_AGGREGATE_METRICS = (
+    *_P1_07_CROSS_CHECK_METRICS,
+    "telemetry.required_dropped",
+)
+
+
+def _p1_decimal(value: Any) -> Decimal | None:
+    """Return one canonical decimal, or ``None`` for null/invalid values."""
+    if value is None:
+        return None
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _p1_nearest_rank(ordered: list[int], percentile: int) -> int | None:
+    """Return the nearest-rank percentile over an already sorted list."""
+    if not ordered:
+        return None
+    index = -(-percentile * len(ordered) // 100) - 1
+    return ordered[max(0, min(index, len(ordered) - 1))]
+
+
+def _p1_cycle_rows(text: str, run_id: str) -> dict[str, dict[int, _CycleRow]]:
+    """Parse the fixed T02 per-cycle rows emitted by the workload processes."""
+    rows: dict[str, dict[int, _CycleRow]] = {
+        service: {} for service in _CYCLE_SPECS
+    }
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line.startswith("T02 cycle "):
+            continue
+        match = _CYCLE_RE.fullmatch(line)
+        if match is None:
+            raise _Failed("P1-07 cycle line is malformed")
+        if match["run_id"] != run_id:
+            raise _Failed("P1-07 cycle line belongs to a different run")
+        row = _cycle_row(match)
+        expected = _CYCLE_SPECS[row.service][0]
+        if row.index >= expected or row.index in rows[row.service]:
+            raise _Failed("P1-07 cycle coverage is duplicated or out of range")
+        _check_cycle_row(row)
+        rows[row.service][row.index] = row
+    return rows
+
+
+def _p1_stdout_metrics(text: str, run_id: str) -> dict[str, Any]:
+    """Compute window metrics from the control cycle rows in one stdout capture.
+
+    The definitions match ``resiliencelab.metrics.compute_metrics``: the 2000 ms
+    warmup removes the first 200 cycles at a 10 ms period; skipped or missing
+    cycles count as deadline misses and supply no latency sample.
+    """
+    rows = _p1_cycle_rows(text, run_id)
+    total = _CYCLE_SPECS["control"][0]
+    if set(rows["control"]) != set(range(total)):
+        raise _Failed("P1-07 control cycle rows are incomplete")
+    first = 2_000_000 // _CYCLE_SPECS["control"][1]
+    window = [rows["control"][index] for index in range(first, total)]
+    completed = [row for row in window if row.state != "SKIP"]
+    skipped = sum(row.state == "SKIP" for row in window)
+    missing = len(window) - len(completed) - skipped
+    late = sum(
+        row.finish_us > row.release_us + _CONTROL_DEADLINE_US
+        for row in completed
+    )
+    misses = skipped + missing + late
+    expected = len(window)
+    latencies = sorted(
+        row.finish_us - row.release_us for row in completed
+    )
+    jitters = sorted(abs(row.start_us - row.release_us) for row in completed)
+    deadline_rate = Decimal(misses) / Decimal(expected) if expected else None
+    valid_rate = Decimal(len(completed)) / Decimal(expected) if expected else None
+    return {
+        "control.expected_cycles": expected,
+        "control.completed_cycles": len(completed),
+        "control.skipped_cycles": skipped,
+        "control.missing_cycles": missing,
+        "control.deadline_misses": misses,
+        "control.deadline_miss_rate": host_metrics.decimal_text(deadline_rate),
+        "control.valid_output_rate": host_metrics.decimal_text(valid_rate),
+        "control.latency_p50_us": _p1_nearest_rank(latencies, 50),
+        "control.latency_p95_us": _p1_nearest_rank(latencies, 95),
+        "control.latency_p99_us": _p1_nearest_rank(latencies, 99),
+        "control.latency_max_us": latencies[-1] if latencies else None,
+        "control.jitter_abs_p50_us": _p1_nearest_rank(jitters, 50),
+        "control.jitter_abs_p95_us": _p1_nearest_rank(jitters, 95),
+        "control.jitter_abs_p99_us": _p1_nearest_rank(jitters, 99),
+        "telemetry.required_dropped": None,
+    }
+
+
+def _p1_flatten_metrics(metrics: Any) -> dict[str, Any]:
+    """Flatten the verifier's typed metrics into the benchmark's stable keys."""
+    latency = metrics.latency
+    jitter = metrics.start_jitter_abs_us
+    return {
+        "control.expected_cycles": metrics.expected_cycles,
+        "control.completed_cycles": metrics.completed_cycles,
+        "control.skipped_cycles": metrics.skipped_cycles,
+        "control.missing_cycles": metrics.missing_cycles,
+        "control.deadline_miss_rate": host_metrics.decimal_text(
+            metrics.deadline_miss_rate
+        ),
+        "control.valid_output_rate": host_metrics.decimal_text(
+            metrics.valid_output_rate
+        ),
+        "control.latency_p50_us": latency.p50_us,
+        "control.latency_p95_us": latency.p95_us,
+        "control.latency_p99_us": latency.p99_us,
+        "control.latency_max_us": latency.max_us,
+        "control.jitter_abs_p50_us": jitter[0],
+        "control.jitter_abs_p95_us": jitter[1],
+        "control.jitter_abs_p99_us": jitter[2],
+        "telemetry.required_dropped": metrics.required_dropped,
+    }
+
+
+def _p1_event_metrics(raw: bytes, experiment: Any) -> tuple[dict[str, Any], Any]:
+    """Parse one real NDJSON stream and recompute the verifier's metrics."""
+    events = []
+    for line in raw.splitlines():
+        if not line:
+            continue
+        try:
+            events.append(host_contracts.parse_event(line))
+        except (host_contracts.ContractError, ValueError) as exc:
+            raise _Failed("P1-07 event stream is not valid v1 NDJSON") from exc
+    if not events:
+        raise _Failed("P1-07 event stream is empty")
+    try:
+        metrics = host_metrics.compute_metrics(events, experiment)
+    except host_metrics.MetricsError as exc:
+        raise _Failed("P1-07 metrics could not be computed") from exc
+    if not metrics.valid:
+        detail = "; ".join(metrics.invalid_reasons[:3])
+        raise _Failed(f"P1-07 metrics are invalid ({detail})")
+    return _p1_flatten_metrics(metrics), metrics
+
+
+def _p1_metric_equal(name: str, left: Any, right: Any) -> bool:
+    """Compare one metric field using its canonical numeric meaning."""
+    if left is None or right is None:
+        return left is right or left == right
+    if name in _P1_07_RATE_METRICS:
+        first = _p1_decimal(left)
+        second = _p1_decimal(right)
+        return first is not None and second is not None and first == second
+    try:
+        return int(left) == int(right)
+    except (TypeError, ValueError):
+        return str(left) == str(right)
+
+
+def _p1_cross_check(
+    stdout_metrics: dict[str, Any], event_metrics: dict[str, Any]
+) -> list[str]:
+    """Return every field where stdout and event derivations disagree."""
+    differences = []
+    for name in _P1_07_CROSS_CHECK_METRICS:
+        if not _p1_metric_equal(
+            name, stdout_metrics.get(name), event_metrics.get(name)
+        ):
+            differences.append(
+                f"{name}: stdout={stdout_metrics.get(name)!r} "
+                f"events={event_metrics.get(name)!r}"
+            )
+    return differences
+
+
+def _p1_stats(values: list[Any]) -> dict[str, Any]:
+    """Return n, median, nearest-rank p95, min and max for one metric."""
+    numbers = [decimal for value in values if (decimal := _p1_decimal(value)) is not None]
+    if not numbers:
+        return {"n": 0, "median": None, "p95": None, "min": None, "max": None}
+    ordered = sorted(numbers)
+    middle = len(ordered) // 2
+    median = (
+        ordered[middle]
+        if len(ordered) % 2
+        else (ordered[middle - 1] + ordered[middle]) / 2
+    )
+    p95 = ordered[
+        max(0, min(-(-95 * len(ordered) // 100) - 1, len(ordered) - 1))
+    ]
+    return {
+        "n": len(ordered),
+        "median": host_metrics.decimal_text(median),
+        "p95": host_metrics.decimal_text(p95),
+        "min": host_metrics.decimal_text(ordered[0]),
+        "max": host_metrics.decimal_text(ordered[-1]),
+    }
+
+
+def _p1_float_median(values: list[float]) -> float:
+    """Return the arithmetic median of a non-empty float list."""
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2.0
+
+
+def _p1_bootstrap_difference(
+    baseline: list[float],
+    treatment: list[float],
+    *,
+    seed: int,
+) -> dict[str, Any]:
+    """Bootstrap the run-level median difference; zero inside noise is unknown."""
+    if not baseline or not treatment:
+        return {
+            "n_baseline": len(baseline),
+            "n_treatment": len(treatment),
+            "median_difference": None,
+            "ci95_low": None,
+            "ci95_high": None,
+            "distinguishable": False,
+            "note": "not distinguishable: no complete samples",
+        }
+    rng = random.Random(seed)
+    differences = []
+    for _ in range(P1_07_BOOTSTRAP_ITERATIONS):
+        left = [
+            baseline[rng.randrange(len(baseline))] for _ in range(len(baseline))
+        ]
+        right = [
+            treatment[rng.randrange(len(treatment))]
+            for _ in range(len(treatment))
+        ]
+        differences.append(
+            _p1_float_median(right) - _p1_float_median(left)
+        )
+    ordered = sorted(differences)
+    low = ordered[int(0.025 * len(ordered))]
+    high = ordered[max(0, int(0.975 * len(ordered)) - 1)]
+    distinguishable = low > 0.0 or high < 0.0
+    if not distinguishable:
+        note = (
+            "not distinguishable inside run-to-run noise "
+            "(95% bootstrap CI includes 0)"
+        )
+    elif low > 0.0:
+        note = (
+            "distinguishable higher treatment median on this VM sample; "
+            "not a hard real-time guarantee"
+        )
+    else:
+        note = (
+            "distinguishable lower treatment median on this VM sample; "
+            "not a hard real-time guarantee"
+        )
+    return {
+        "n_baseline": len(baseline),
+        "n_treatment": len(treatment),
+        "median_difference": round(_p1_float_median(treatment) - _p1_float_median(baseline), 6),
+        "ci95_low": round(low, 6),
+        "ci95_high": round(high, 6),
+        "distinguishable": distinguishable,
+        "note": note,
+    }
+
+
+class _P1SSEConsumer(threading.Thread):
+    """One real dashboard SSE subscription with bounded counters."""
+
+    def __init__(self, url: str, index: int) -> None:
+        super().__init__(daemon=True, name=f"p1-07-sse-{index}")
+        self.url = url
+        self.index = index
+        self.status: int | None = None
+        self.events = 0
+        self.end_seen = False
+        self.error: str | None = None
+        self.attached_ms: int | None = None
+        self.finished_ms: int | None = None
+
+    def run(self) -> None:
+        import httpx
+
+        started = time.monotonic()
+        try:
+            with httpx.Client(timeout=None) as client:
+                with client.stream("GET", self.url) as response:
+                    self.status = response.status_code
+                    if response.status_code != 200:
+                        self.error = f"HTTP_{response.status_code}"
+                        return
+                    self.attached_ms = round(
+                        (time.monotonic() - started) * 1000
+                    )
+                    for line in response.iter_lines():
+                        if line.startswith("event: run_event"):
+                            self.events += 1
+                        elif line.startswith("event: end"):
+                            self.end_seen = True
+                            break
+        except Exception as exc:  # noqa: BLE001 - consumer keeps its own record
+            self.error = type(exc).__name__
+        finally:
+            self.finished_ms = round((time.monotonic() - started) * 1000)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the bounded per-client view without the URL."""
+        return {
+            "index": self.index,
+            "status": self.status,
+            "events": self.events,
+            "end_seen": self.end_seen,
+            "error": self.error,
+            "attached_ms": self.attached_ms,
+            "finished_ms": self.finished_ms,
+        }
+
+
+def _p1_record_base(round_index: int, position: int, config: str) -> dict[str, Any]:
+    """Return one empty run record that runners fill incrementally."""
+    return {
+        "round": round_index + 1,
+        "position": position + 1,
+        "config": config,
+        "run_id": None,
+        "utc": _utc(),
+        "wall_s": None,
+        "metrics": None,
+        "event": None,
+        "telemetry": None,
+        "verification": None,
+        "stream": None,
+        "api": None,
+        "cross_check": None,
+        "result": "FAIL",
+        "problems": [],
+    }
+
+
+def _p1_run_local_off(
+    evidence: Evidence,
+    spec: LiveTargetSpec,
+    record: dict[str, Any],
+) -> dict[str, Any]:
+    """Run the fixed T02 baseline preset: the compiled telemetry-off path."""
+    run_id = str(uuid4())
+    record["run_id"] = run_id
+    command = (
+        f"cd {_sh_quote(spec.release)} && exec ./rl-supervisor "
+        f"--preset baseline --run-id {_sh_quote(run_id)}"
+    )
+    started = time.monotonic()
+    run = _run_remote(
+        evidence,
+        spec.target,
+        command,
+        stage="P1-07",
+        label=f"p1-07-off-r{record['round']}",
+        release=spec.release,
+        timeout=P1_07_TIMEOUT_S,
+    )
+    record["wall_s"] = round(time.monotonic() - started, 3)
+    _require_remote_run(run, "P1-07 telemetry-off run")
+    parsed = parse_t02_evidence(run.stdout, run_id)
+    metrics = _p1_stdout_metrics(run.stdout, run_id)
+    record["metrics"] = metrics
+    record["telemetry"] = {
+        "active": False,
+        "path": "preset baseline (T02 mode 0; telemetry and notices unused)",
+        "event_stream": False,
+    }
+    record["verification"] = {
+        "kind": "T02 stdout marker and per-cycle rows",
+        "marker": parsed["marker"],
+        "cycle_counts": parsed["cycles"]["counts"],
+        "timing": parsed["cycles"]["timing"],
+    }
+    record["result"] = "PASS"
+    return record
+
+
+def _p1_run_local_events(
+    evidence: Evidence,
+    spec: LiveTargetSpec,
+    experiment: Any,
+    record: dict[str, Any],
+) -> dict[str, Any]:
+    """Run baseline-events directly over SSH with no stream consumer."""
+    run_id = str(uuid4())
+    record["run_id"] = run_id
+    started = time.monotonic()
+    run = _run_remote(
+        evidence,
+        spec.target,
+        _t04_command(spec.release, "baseline-events", "protected", run_id),
+        stage="P1-07",
+        label=f"p1-07-on-r{record['round']}",
+        release=spec.release,
+        timeout=P1_07_TIMEOUT_S,
+    )
+    record["wall_s"] = round(time.monotonic() - started, 3)
+    _require_remote_run(run, "P1-07 telemetry-on run")
+    marker = _check_t04_marker(run.stdout, run_id, "protected")
+    destination = _download_t04_events(
+        evidence,
+        spec.target,
+        spec.release,
+        run_id,
+        spec.scp_mode,
+        label=f"p1-07-on-download-r{record['round']}",
+    )
+    raw = destination.read_bytes()
+    if (
+        len(raw) != marker["bytes"]
+        or raw.count(b"\n") != marker["events"]
+        or _sha256_file(destination) != marker["sha256"]
+    ):
+        raise _Failed("P1-07 downloaded events do not match the terminal marker")
+    verification = verify_t04_evidence(raw, experiment, "protected")
+    if verification.verdict is not host_contracts.Verdict.PASS:
+        codes = ",".join(reason.code for reason in verification.reasons)
+        raise _Failed(f"P1-07 independent verdict is {verification.verdict.value} ({codes})")
+    metrics, _computed = _p1_event_metrics(raw, experiment)
+    stdout_metrics = _p1_stdout_metrics(run.stdout, run_id)
+    differences = _p1_cross_check(stdout_metrics, metrics)
+    if differences:
+        raise _Failed("P1-07 stdout and event metrics disagree")
+    record["metrics"] = metrics
+    record["event"] = {
+        "path": destination.relative_to(evidence.root).as_posix(),
+        "count": marker["events"],
+        "bytes": marker["bytes"],
+        "sha256": marker["sha256"],
+        "required_dropped": metrics["telemetry.required_dropped"],
+    }
+    record["telemetry"] = {
+        "active": True,
+        "path": "preset baseline-events (v1 collector and workload telemetry)",
+        "event_stream": True,
+    }
+    record["verification"] = {
+        "kind": "independent verifier on downloaded guest NDJSON",
+        "verdict": verification.verdict.value,
+        "cycles": {
+            "completed": verification.completed_cycles,
+            "skipped": verification.skipped_cycles,
+            "expected": verification.expected_cycles,
+        },
+        "assertions": [item.__dict__ for item in verification.assertions],
+    }
+    record["cross_check"] = {
+        "stdout_vs_events": "identical",
+        "differences": [],
+        "stdout_metrics": stdout_metrics,
+    }
+    record["config_hash"] = host_contracts.config_hash(experiment)
+    record["result"] = "PASS"
+    return record
+
+
+def _p1_run_gateway(
+    evidence: Evidence,
+    spec: LiveTargetSpec,
+    experiment: Any,
+    record: dict[str, Any],
+) -> dict[str, Any]:
+    """Run through rl-gateway while a real stream consumer polls every event."""
+    run_id = str(uuid4())
+    record["run_id"] = run_id
+    token = secrets.token_hex(32)
+    session = open_live_gateway(evidence, spec, token, stage="P1-07")
+    terminal = False
+    started = time.monotonic()
+    try:
+        hello = session.client.hello
+        ack = session.client.start_run(run_id, experiment)
+        if ack.status in host_contracts.TERMINAL_STATES:
+            raise _Failed("P1-07 gateway ended the run during START_RUN")
+        stream = host_gateway.GatewayEventStream(
+            session.client, run_id, limit=200
+        )
+        stream.poll_until_terminal(timeout_s=P1_07_TIMEOUT_S)
+        terminal = True
+        record["wall_s"] = round(time.monotonic() - started, 3)
+        record["stream"] = {
+            "transport": "ssh-tcp-forward",
+            "gateway_session_id": hello.session_id if hello is not None else None,
+            "batches": stream.batches,
+            "events_consumed": stream.events_seen,
+            "duplicates": stream.duplicates,
+            "invalid": stream.invalid,
+            "invalid_reason": stream.invalid_reason,
+            "cursor_bytes": stream.cursor,
+        }
+        if stream.status is not host_contracts.RunState.COMPLETED:
+            raise _Failed(
+                f"P1-07 gateway run ended {getattr(stream.status, 'value', stream.status)}"
+            )
+        if stream.invalid:
+            raise _Failed("P1-07 gateway stream reported a sequence gap")
+    finally:
+        if not terminal:
+            try:
+                session.client.stop_run(run_id, retry=False)
+            except host_gateway.GatewayError:
+                pass
+        session.close()
+    destination = download_live_events(
+        evidence,
+        spec,
+        run_id,
+        evidence.root / T04_RUNS / run_id / "events.ndjson",
+        stage="P1-07",
+    )
+    raw = destination.read_bytes()
+    verification = verify_t04_evidence(raw, experiment, "protected")
+    if verification.verdict is not host_contracts.Verdict.PASS:
+        codes = ",".join(reason.code for reason in verification.reasons)
+        raise _Failed(f"P1-07 independent verdict is {verification.verdict.value} ({codes})")
+    metrics, _computed = _p1_event_metrics(raw, experiment)
+    log_destination = evidence.root / T04_RUNS / run_id / "supervisor.log"
+    _fix008_download_supervisor(
+        evidence, spec, run_id, log_destination, stage="P1-07"
+    )
+    stdout_metrics = _p1_stdout_metrics(
+        log_destination.read_text(encoding="utf-8", errors="replace"), run_id
+    )
+    differences = _p1_cross_check(stdout_metrics, metrics)
+    if differences:
+        raise _Failed("P1-07 supervisor-log and event metrics disagree")
+    record["metrics"] = metrics
+    record["event"] = {
+        "path": destination.relative_to(evidence.root).as_posix(),
+        "count": verification.event_count,
+        "bytes": verification.bytes_read,
+        "sha256": verification.events_sha256,
+        "required_dropped": metrics["telemetry.required_dropped"],
+    }
+    record["telemetry"] = {
+        "active": True,
+        "path": "gateway-mapped baseline-events preset",
+        "event_stream": True,
+    }
+    record["verification"] = {
+        "kind": "independent verifier on downloaded guest NDJSON",
+        "verdict": verification.verdict.value,
+        "cycles": {
+            "completed": verification.completed_cycles,
+            "skipped": verification.skipped_cycles,
+            "expected": verification.expected_cycles,
+        },
+        "assertions": [item.__dict__ for item in verification.assertions],
+    }
+    record["cross_check"] = {
+        "stdout_vs_events": "identical",
+        "differences": [],
+        "supervisor_log": log_destination.relative_to(evidence.root).as_posix(),
+    }
+    record["config_hash"] = host_contracts.config_hash(experiment)
+    record["result"] = "PASS"
+    return record
+
+
+def _p1_run_api(
+    evidence: Evidence,
+    spec: LiveTargetSpec,
+    experiment: Any,
+    record: dict[str, Any],
+    client: Any,
+    manager: Any,
+    *,
+    sse_clients: int,
+) -> dict[str, Any]:
+    """Run the frozen baseline scenario through the Host API and real SSE."""
+    started = time.monotonic()
+    created = client.post(
+        "/api/v1/runs",
+        json={"scenario_id": "baseline", "mode": "protected"},
+    )
+    if created.status_code != 202:
+        raise _Failed(f"P1-07 POST /runs returned {created.status_code}")
+    run_id = created.json()["run_id"]
+    record["run_id"] = run_id
+    prefix = f"/api/v1/runs/{run_id}"
+    consumers = [
+        _P1SSEConsumer(f"http://127.0.0.1:{client.base_url.port}{prefix}/stream", index)
+        for index in range(sse_clients)
+    ]
+    for consumer in consumers:
+        consumer.start()
+    terminal = False
+    try:
+        deadline = time.monotonic() + P1_07_TIMEOUT_S
+        view: dict[str, Any] = {}
+        while True:
+            view = client.get(prefix).json()
+            if view.get("state") in {"COMPLETED", "ABORTED", "ERROR"}:
+                terminal = True
+                break
+            if time.monotonic() >= deadline:
+                raise _Failed("P1-07 API run did not reach a terminal state")
+            time.sleep(P1_07_API_POLL_S)
+        record["wall_s"] = round(time.monotonic() - started, 3)
+        for consumer in consumers:
+            consumer.join(timeout=30.0)
+        sse = [consumer.to_dict() for consumer in consumers]
+        record["api"] = {
+            "post_status": created.status_code,
+            "state": view.get("state"),
+            "verdict": view.get("verdict"),
+            "reasons": list(view.get("reasons") or []),
+            "sse_clients": sse_clients,
+            "sse": sse,
+        }
+        for consumer in consumers:
+            if (
+                consumer.status != 200
+                or consumer.error is not None
+                or consumer.events < 1
+                or not consumer.end_seen
+            ):
+                raise _Failed("P1-07 SSE client did not consume the run")
+        if view.get("state") != "COMPLETED" or view.get("verdict") != "PASS":
+            raise _Failed(
+                f"P1-07 API run ended {view.get('state')}/{view.get('verdict')}"
+            )
+    finally:
+        if not terminal:
+            try:
+                manager.request_stop(run_id)
+            except Exception:  # noqa: BLE001 - best-effort cancellation
+                pass
+    active_deadline = time.monotonic() + 5.0
+    while manager._active is not None and time.monotonic() < active_deadline:
+        time.sleep(0.02)
+    if manager._active is not None:
+        raise _Failed("P1-07 API manager kept an active run after terminal")
+
+    run_dir = evidence.root / T04_RUNS / run_id
+    try:
+        metadata = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise _Failed("P1-07 API run metadata is unavailable") from exc
+    reasons = list(metadata.get("reasons") or [])
+    if reasons:
+        raise _Failed("P1-07 API run recorded reasons")
+    if (
+        metadata.get("state") != "COMPLETED"
+        or metadata.get("verdict") != "PASS"
+        or metadata.get("config_hash") != P1_07_BASELINE_HASH
+    ):
+        raise _Failed("P1-07 API metadata is not the completed frozen config")
+    raw_path = run_dir / "events.raw.ndjson"
+    if not raw_path.is_file():
+        raise _Failed("P1-07 API run has no downloaded guest raw evidence")
+    raw = raw_path.read_bytes()
+    stream_path = run_dir / "events.ndjson"
+    if not stream_path.is_file():
+        raise _Failed("P1-07 API run has no final event stream")
+    expected_sha = (metadata.get("events") or {}).get("sha256")
+    if expected_sha != _sha256_file(stream_path):
+        raise _Failed("P1-07 API final event stream hash does not match metadata")
+    verification = verify_t04_evidence(raw, experiment, "protected")
+    if verification.verdict is not host_contracts.Verdict.PASS:
+        codes = ",".join(reason.code for reason in verification.reasons)
+        raise _Failed(f"P1-07 independent verdict is {verification.verdict.value} ({codes})")
+    metrics, _computed = _p1_event_metrics(raw, experiment)
+    record["metrics"] = metrics
+    record["event"] = {
+        "path": raw_path.relative_to(evidence.root).as_posix(),
+        "count": verification.event_count,
+        "bytes": verification.bytes_read,
+        "sha256": verification.events_sha256,
+        "required_dropped": metrics["telemetry.required_dropped"],
+    }
+    record["telemetry"] = {
+        "active": True,
+        "path": "Host API -> gateway -> baseline-events preset",
+        "event_stream": True,
+    }
+    record["verification"] = {
+        "kind": "independent verifier on downloaded guest NDJSON",
+        "verdict": verification.verdict.value,
+        "cycles": {
+            "completed": verification.completed_cycles,
+            "skipped": verification.skipped_cycles,
+            "expected": verification.expected_cycles,
+        },
+        "assertions": [item.__dict__ for item in verification.assertions],
+    }
+    record["config_hash"] = metadata.get("config_hash")
+    record["result"] = "PASS"
+    return record
+
+
+def _p1_metric_float(value: Any) -> float | None:
+    """Return a metric as float for resampling, or ``None``."""
+    decimal = _p1_decimal(value)
+    return float(decimal) if decimal is not None else None
+
+
+def _p1_environment(evidence: Evidence, spec: LiveTargetSpec) -> dict[str, Any]:
+    """Record the real guest identity plus the documented VM context."""
+    environment: dict[str, Any] = {
+        "guest_vm_context": (
+            "VMware QNX 8.0.0 x86_64 guest, two CPUs and 2047 MB guest RAM "
+            "(docs/environment.md E02); project-owned isolated VM"
+        ),
+        "host_platform": platform.platform(),
+        "host_python": platform.python_version(),
+        "host_cpu_count": os.cpu_count(),
+        "build_id": spec.build_id,
+        "source_revision": spec.source_revision,
+        "guest_uname": None,
+    }
+    run = _run_remote(
+        evidence,
+        spec.target,
+        "uname -a",
+        stage="P1-07",
+        label="p1-07-uname",
+        release=spec.release,
+        timeout=15,
+    )
+    if run.code == 0:
+        lines = [line.strip() for line in run.stdout.splitlines() if line.strip()]
+        environment["guest_uname"] = lines[0][:240] if lines else None
+    return environment
+
+
+def _p1_expected_guest_entries(runs: list[dict[str, Any]]) -> set[str]:
+    """Return the guest run-directory entries the planned runs must create."""
+    expected: set[str] = set()
+    for run in runs:
+        run_id = run.get("run_id")
+        config = run.get("config")
+        if not run_id or config == P1_07_CONFIG_OFF:
+            continue
+        expected.add(run_id)
+        if config in {
+            P1_07_CONFIG_GATEWAY,
+            P1_07_CONFIG_API_0,
+            P1_07_CONFIG_API_3,
+        }:
+            expected.add(f"{run_id}.supervisor.log")
+    return expected
+
+
+def _p1_aggregates(runs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate per-run metrics and wall time for every configuration."""
+    aggregates: dict[str, Any] = {}
+    for config in P1_07_CONFIGS:
+        selected = [run for run in runs if run.get("config") == config]
+        metric_values: dict[str, dict[str, Any]] = {}
+        for name in _P1_07_AGGREGATE_METRICS:
+            values = [
+                (run.get("metrics") or {}).get(name)
+                for run in selected
+                if run.get("metrics")
+            ]
+            metric_values[name] = _p1_stats(values)
+        aggregates[config] = {
+            "runs_recorded": len(selected),
+            "runs_passed": sum(run.get("result") == "PASS" for run in selected),
+            "wall_s": _p1_stats([run.get("wall_s") for run in selected]),
+            "metrics": metric_values,
+        }
+    return aggregates
+
+
+def _p1_comparisons(runs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return deterministic bootstrap comparisons for the three toggles."""
+    comparisons: dict[str, Any] = {}
+    for index, (label, baseline_config, treatment_config) in enumerate(
+        P1_07_COMPARISONS
+    ):
+        baseline = [
+            run
+            for run in runs
+            if run.get("config") == baseline_config
+            and run.get("result") == "PASS"
+            and run.get("metrics")
+        ]
+        treatment = [
+            run
+            for run in runs
+            if run.get("config") == treatment_config
+            and run.get("result") == "PASS"
+            and run.get("metrics")
+        ]
+        metrics: dict[str, Any] = {}
+        for name in P1_07_COMPARISON_METRICS:
+            left = [
+                value
+                for run in baseline
+                if (
+                    value := _p1_metric_float(
+                        (run.get("metrics") or {}).get(name)
+                    )
+                )
+                is not None
+            ]
+            right = [
+                value
+                for run in treatment
+                if (
+                    value := _p1_metric_float(
+                        (run.get("metrics") or {}).get(name)
+                    )
+                )
+                is not None
+            ]
+            metrics[name] = _p1_bootstrap_difference(
+                left, right, seed=P1_07_BOOTSTRAP_SEED + index
+            )
+        comparisons[label] = {
+            "baseline_config": baseline_config,
+            "treatment_config": treatment_config,
+            "baseline_runs": len(baseline),
+            "treatment_runs": len(treatment),
+            "metrics": metrics,
+        }
+    return comparisons
+
+
+def _p1_checks(
+    runs: list[dict[str, Any]],
+    rounds: int,
+    *,
+    delta: set[str],
+    expected_delta: set[str],
+    idle_ok: bool,
+    space_after_ok: bool,
+) -> dict[str, bool]:
+    """Return every hard acceptance condition for the benchmark receipt."""
+    event_runs = [
+        run for run in runs if run.get("config") in P1_07_EVENT_CONFIGS
+    ]
+    api_runs = [
+        run
+        for run in runs
+        if run.get("config") in {P1_07_CONFIG_API_0, P1_07_CONFIG_API_3}
+    ]
+    off_ids = {
+        run.get("run_id")
+        for run in runs
+        if run.get("config") == P1_07_CONFIG_OFF
+    }
+    counts = {
+        config: sum(run.get("config") == config for run in runs)
+        for config in P1_07_CONFIGS
+    }
+    return {
+        "planned_runs_recorded": len(runs) == rounds * len(P1_07_CONFIGS),
+        "sample_count_per_config": all(
+            count == rounds for count in counts.values()
+        ),
+        "all_runs_passed": all(run.get("result") == "PASS" for run in runs),
+        "all_event_verifications_pass": all(
+            (run.get("verification") or {}).get("verdict") == "PASS"
+            for run in event_runs
+        ),
+        "all_stdout_event_cross_checks_identical": all(
+            (run.get("cross_check") or {}).get("stdout_vs_events")
+            == "identical"
+            for run in event_runs
+            if run.get("config") != P1_07_CONFIG_API_0
+            and run.get("config") != P1_07_CONFIG_API_3
+        ),
+        "all_event_config_hashes_match": all(
+            run.get("config_hash") == P1_07_BASELINE_HASH
+            for run in event_runs
+        ),
+        "all_api_runs_completed": all(
+            (run.get("api") or {}).get("state") == "COMPLETED"
+            and (run.get("api") or {}).get("verdict") == "PASS"
+            and not (run.get("api") or {}).get("reasons")
+            for run in api_runs
+        ),
+        "telemetry_off_left_no_guest_run_directory": not (delta & off_ids),
+        "guest_run_delta_exact": delta == expected_delta,
+        "no_guest_evidence_removed": True,
+        "guest_idle_after": idle_ok,
+        "space_after_ok": space_after_ok,
+    }
+
+
+def _run_p1_overhead(
+    evidence: Evidence,
+    config: dict[str, str],
+    manifest: dict[str, Any],
+    summary: dict[str, Any],
+    *,
+    rounds: int = P1_07_ROUNDS,
+    receipt_path: Path = P1_07_RECEIPT,
+) -> None:
+    """Run the serial, interleaved P1-07 observability overhead benchmark."""
+    import httpx
+    import uvicorn
+
+    from resiliencelab import api as host_api
+    from resiliencelab import orchestrator as host_orchestrator
+    from resiliencelab.live import LiveBackend
+
+    started_utc = _utc()
+    build_id, files, build_path = _checked_build(evidence, manifest)
+    summary.update(
+        build_id=build_id,
+        source_revision=manifest["source_revision"],
+        build_manifest=(build_path / "manifest.json").relative_to(evidence.root).as_posix(),
+        files=files,
+    )
+    experiment_path = evidence.root / P1_07_BASELINE_EXPERIMENT
+    try:
+        experiment = host_contracts.load_experiment_yaml(
+            experiment_path.read_bytes()
+        )
+    except (OSError, host_contracts.ContractError):
+        raise _Failed("P1-07 frozen baseline experiment is unavailable") from None
+    if (
+        experiment.name != "baseline"
+        or host_contracts.config_hash(experiment) != P1_07_BASELINE_HASH
+    ):
+        raise _Failed("P1-07 baseline experiment is not the frozen config")
+    spec = prepare_live_target(evidence, config, manifest)
+    summary.update(
+        deployment_receipt=spec.receipt,
+        deployment_receipt_sha256=spec.receipt_sha256,
+        remote_verify=spec.remote_verify,
+        scp_mode=spec.scp_mode,
+    )
+    summary["space_before"] = require_live_space(
+        evidence,
+        spec.target,
+        spec.release,
+        stage="P1-07",
+        required_kb=P1_07_REQUIRED_KB,
+    )
+    before_state = _fix008_remote_state(
+        evidence, spec, label="p1-07-state-before", stage="P1-07"
+    )
+    if not (before_state["idle"] and not before_state["busy"]):
+        try:
+            before_state = _fix008_wait_idle(
+                evidence,
+                spec,
+                prefix="p1-07-before",
+                timeout=30.0,
+                stage="P1-07",
+            )
+        except _Failed as exc:
+            raise _Blocked(str(exc)) from None
+    environment = _p1_environment(evidence, spec)
+
+    plan = [
+        (
+            list(P1_07_CONFIGS)
+            if index % 2 == 0
+            else list(reversed(P1_07_CONFIGS))
+        )
+        for index in range(rounds)
+    ]
+    runs: list[dict[str, Any]] = []
+    api_health: dict[str, Any] = {}
+    manager: Any = None
+    server: Any = None
+    thread: threading.Thread | None = None
+    client: Any = None
+    try:
+        backend = LiveBackend(spec, evidence, sys.modules[__name__])
+        manager = host_orchestrator.RunManager(evidence.root, backend)
+        port = _t06_free_port()
+        app = host_api.create_app(manager=manager)
+        server = uvicorn.Server(
+            uvicorn.Config(
+                app,
+                host="127.0.0.1",
+                port=port,
+                log_level="warning",
+                access_log=False,
+            )
+        )
+        thread = threading.Thread(
+            target=server.run, name="p1-07-api", daemon=True
+        )
+        thread.start()
+        _t08_wait_api(port)
+        client = httpx.Client(
+            base_url=f"http://127.0.0.1:{port}", timeout=90.0
+        )
+        api_health = client.get("/api/v1/health").json()
+        if api_health.get("data_mode") != "live":
+            raise _Failed("P1-07 host API did not report data_mode=live")
+        for round_index, order in enumerate(plan):
+            for position, config_name in enumerate(order):
+                record = _p1_record_base(round_index, position, config_name)
+                try:
+                    if config_name == P1_07_CONFIG_OFF:
+                        _p1_run_local_off(evidence, spec, record)
+                    elif config_name == P1_07_CONFIG_ON:
+                        _p1_run_local_events(
+                            evidence, spec, experiment, record
+                        )
+                    elif config_name == P1_07_CONFIG_GATEWAY:
+                        _p1_run_gateway(
+                            evidence, spec, experiment, record
+                        )
+                    elif config_name == P1_07_CONFIG_API_0:
+                        _p1_run_api(
+                            evidence,
+                            spec,
+                            experiment,
+                            record,
+                            client,
+                            manager,
+                            sse_clients=0,
+                        )
+                    elif config_name == P1_07_CONFIG_API_3:
+                        _p1_run_api(
+                            evidence,
+                            spec,
+                            experiment,
+                            record,
+                            client,
+                            manager,
+                            sse_clients=P1_07_SSE_CLIENTS,
+                        )
+                    else:
+                        raise _Failed("P1-07 unknown configuration")
+                except Exception as exc:  # noqa: BLE001 - retain the failed run
+                    record["result"] = "FAIL"
+                    record["problems"].append(
+                        f"{type(exc).__name__}: {exc}"[:300]
+                    )
+                record["utc_finished"] = _utc()
+                runs.append(record)
+                print(
+                    f"P1-07 {config_name} round {round_index + 1}/{rounds}: "
+                    f"{record['result']}"
+                    + (
+                        f" p50={record['metrics']['control.latency_p50_us']}us"
+                        if record.get("metrics")
+                        else ""
+                    ),
+                    flush=True,
+                )
+    finally:
+        if client is not None:
+            client.close()
+        if server is not None:
+            server.should_exit = True
+        if thread is not None:
+            thread.join(timeout=10)
+        if manager is not None:
+            manager.close()
+
+    idle_error = None
+    try:
+        after_state = _fix008_wait_idle(
+            evidence,
+            spec,
+            prefix="p1-07-after",
+            timeout=30.0,
+            stage="P1-07",
+        )
+    except _Failed as exc:
+        after_state = None
+        idle_error = str(exc)
+    before_runs = set(before_state.get("runs") or [])
+    after_runs = set(after_state.get("runs") or []) if after_state else set()
+    delta = after_runs - before_runs
+    removed = before_runs - after_runs
+    expected_delta = _p1_expected_guest_entries(runs)
+    try:
+        space_after = _read_data_space(
+            evidence,
+            spec.target,
+            spec.release,
+            stage="P1-07",
+            required_kb=T08_MIN_FREE_KB,
+        ).to_dict()
+    except LiveTargetError as exc:
+        space_after = {"ok": False, "reason": str(exc)}
+    checks = _p1_checks(
+        runs,
+        rounds,
+        delta=delta,
+        expected_delta=expected_delta,
+        idle_ok=bool(after_state and after_state["idle"] and not after_state["busy"]),
+        space_after_ok=bool(space_after.get("ok")),
+    )
+    checks["no_guest_evidence_removed"] = not removed
+    result = "PASS" if all(checks.values()) else "FAIL"
+    aggregates = _p1_aggregates(runs)
+    comparisons = _p1_comparisons(runs)
+    receipt = {
+        "schema_version": 1,
+        "task": "P1-07",
+        "case": P1_07_CASE,
+        "classification": "LIVE_QNX",
+        "session": evidence.session,
+        "started_utc": started_utc,
+        "finished_utc": _utc(),
+        "build_id": build_id,
+        "source_revision": manifest["source_revision"],
+        "deployment": {
+            "receipt": spec.receipt,
+            "receipt_sha256": spec.receipt_sha256,
+            "remote_verify": spec.remote_verify,
+            "scp_mode": spec.scp_mode,
+        },
+        "environment": environment,
+        "protocol": {
+            "rounds": rounds,
+            "configs": list(P1_07_CONFIGS),
+            "plan": plan,
+            "interleaving": (
+                "one run per configuration per round; forward order on even "
+                "rounds and reverse order on odd rounds"
+            ),
+            "workload": {
+                "experiment": P1_07_BASELINE_EXPERIMENT.as_posix(),
+                "config_hash": P1_07_BASELINE_HASH,
+                "duration_ms": 12000,
+                "warmup_ms": 2000,
+                "period_us": 10000,
+                "deadline_us": 10000,
+                "seed": 42,
+                "mode": "protected for event paths; preset baseline (mode 0) "
+                "for the compiled telemetry-off path",
+            },
+            "telemetry_toggle": {
+                "off": "rl-supervisor --preset baseline (T02 mode 0; telemetry "
+                "and supervisor notices unused)",
+                "on": "RL_EXPERIMENT_MODE=1 rl-supervisor --preset "
+                "baseline-events --mode protected",
+                "confound": (
+                    "The shipped baseline preset also leaves the protected-mode "
+                    "heartbeat/notice plumbing inactive; the telemetry comparison "
+                    "therefore measures the combined observability-enabled path, "
+                    "not collector cost alone."
+                ),
+            },
+            "metric_definitions": {
+                "control.latency_*_us": "control cycle finish_us - release_us",
+                "control.jitter_abs_*_us": "abs(control cycle start_us - release_us)",
+                "control.deadline_miss_rate": "late finishes + skipped + missing "
+                "window cycles / 1000 expected window cycles",
+                "control.valid_output_rate": "completed normal/degraded window "
+                "cycles / 1000 expected window cycles",
+                "window": "2000 ms warmup removed; 1000 control cycles at 10 ms",
+            },
+            "statistics": {
+                "per_run": "nearest-rank p50/p95/p99 over 1000 control cycles",
+                "across_runs": "n, arithmetic median, nearest-rank p95 "
+                "(equals max at n=8), min and max",
+                "comparison": (
+                    f"{P1_07_BOOTSTRAP_ITERATIONS}-iteration bootstrap over "
+                    "run-level medians, 95% percentile CI, seed "
+                    f"{P1_07_BOOTSTRAP_SEED}; not distinguishable when the CI "
+                    "includes zero"
+                ),
+            },
+            "api_server_running_during_all_configurations": True,
+            "kernel_trace": "NOT_RUN",
+        },
+        "api_health": api_health,
+        "guest_state": {
+            "before_runs": len(before_runs),
+            "before_idle": bool(before_state.get("idle")),
+            "after_runs": len(after_runs) if after_state else None,
+            "after_idle": bool(after_state and after_state["idle"]),
+            "idle_error": idle_error,
+            "delta": sorted(delta),
+            "expected_delta": sorted(expected_delta),
+            "missing_delta": sorted(expected_delta - delta),
+            "unexpected_delta": sorted(delta - expected_delta),
+            "removed": sorted(removed),
+        },
+        "space": {
+            "before": summary["space_before"],
+            "after": space_after,
+        },
+        "runs": runs,
+        "aggregates": aggregates,
+        "comparisons": comparisons,
+        "checks": checks,
+        "limitations": [
+            "VM wall-clock and scheduler timing is not a hard real-time guarantee; "
+            "differences inside run-to-run noise are reported as not distinguishable.",
+            "The compiled telemetry-off path is the T02 baseline preset, which also "
+            "leaves protected-mode heartbeat/notice plumbing inactive; the telemetry "
+            "delta is not a collector-only measurement.",
+            "N=8 runs per configuration; the across-run nearest-rank p95 equals the "
+            "observed maximum at this sample size.",
+            "Dashboard SSE consumers run on the same host as the runner and gateway; "
+            "the measured metrics are guest control-loop metrics only.",
+            "Kernel tracing was not available for this case and is NOT_RUN.",
+        ],
+        "result": result,
+    }
+    try:
+        write_json(evidence.root / receipt_path, receipt)
+    except OSError as exc:
+        raise _Blocked("P1-07 receipt could not be written") from exc
+    failed = sorted(name for name, value in checks.items() if not value)
+    summary.update(
+        result=result,
+        exit_code=0 if result == "PASS" else 2,
+        utc=_utc(),
+        receipt=receipt_path.as_posix(),
+        rounds=rounds,
+        configs=list(P1_07_CONFIGS),
+        aggregates={
+            config_name: aggregate["metrics"]
+            for config_name, aggregate in aggregates.items()
+        },
+        checks=checks,
+    )
+    write_json(evidence.log_dir / f"integration-{P1_07_CASE}.json", summary)
+    code = 0 if result == "PASS" else 2
+    evidence.record(
+        "P1-07",
+        "integration-result",
+        ["rl.py", "integration", "--case", P1_07_CASE],
+        code,
+        f"result={result}\nbuild_id={build_id}\nrounds={rounds}\n"
+        f"runs={len(runs)}\nreceipt={receipt_path.as_posix()}\n"
+        f"failed_checks={','.join(failed) if failed else 'none'}",
+    )
+    if result != "PASS":
+        raise _Failed(
+            "P1-07 benchmark checks failed: "
+            + ", ".join(failed)
+        )
+
+
 def _run_t06(
     evidence: Evidence,
     config: dict[str, str],
@@ -6018,7 +7336,7 @@ def integration(
             ``t12-cpu-load-unprotected``, ``t12-sensor-fault-protected``,
             ``t12-sensor-fault-unprotected``, ``t06-gateway``,
             ``fix003-watchdog-hostloss``, ``fix008-gateway-kill``,
-            ``fix004-live-overflow``, or ``t08-e2e``.
+            ``fix004-live-overflow``, ``t08-e2e``, or ``p1-07-overhead``.
 
     Returns:
         ``0`` on success, ``2`` on a verification failure, ``3`` when blocked,
@@ -6113,6 +7431,7 @@ def integration(
         FIX003_CASE: _run_fix003,
         FIX008_CASE: _run_fix008,
         FIX004_CASE: _run_fix004,
+        P1_07_CASE: _run_p1_overhead,
     }
     runner = runners.get(case)
     if runner is None:
@@ -6197,6 +7516,17 @@ def integration(
             f"integration {case}: PASS (build {summary['build_id']}, "
             f"run={summary['run_id']} events={summary['events_count']} "
             f"dropped={summary['dropped_total']} verdict=INVALID)"
+        )
+        return 0
+    if case == P1_07_CASE:
+        aggregate = summary["aggregates"]
+        telemetry = aggregate[P1_07_CONFIG_OFF]["control.latency_p50_us"]
+        print(
+            f"integration {case}: PASS (build {summary['build_id']}, "
+            f"rounds={summary['rounds']}, runs={summary['rounds'] * len(P1_07_CONFIGS)}, "
+            f"off_p50_median={telemetry['median']}us, "
+            f"on_p50_median={aggregate[P1_07_CONFIG_ON]['control.latency_p50_us']['median']}us, "
+            f"receipt={summary['receipt']})"
         )
         return 0
     if case == WATCHDOG_CASE:

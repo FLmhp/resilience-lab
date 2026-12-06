@@ -19,6 +19,7 @@ from rl_target import (
     FIX003_CASE,
     FIX004_CASE,
     FIX008_CASE,
+    P1_07_CASE,
     T02_CASE,
     T03_CASE,
     T04_CASES,
@@ -49,6 +50,7 @@ INTEGRATION_CASES = (
     FIX003_CASE,
     FIX008_CASE,
     FIX004_CASE,
+    P1_07_CASE,
 )
 
 
