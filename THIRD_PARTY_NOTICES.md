@@ -110,7 +110,7 @@ MIT" would be false.
 ## Project licence state
 
 ResilienceLab is licensed under the **Apache License, Version 2.0**, copyright
-2026 Hanpeng Ma (`LICENSE`, `NOTICE`). The licence covers this repository only,
+2026 FLmhp (`LICENSE`, `NOTICE`). The licence covers this repository only,
 not the third-party components above or the QNX SDP, guest images, VMware or
 QEMU.
 

@@ -356,7 +356,7 @@ Obtain them under their own licences. Nothing here grants a licence to them.
 ## Licence
 
 ResilienceLab is licensed under the **Apache License, Version 2.0**; see
-[LICENSE](LICENSE) and [NOTICE](NOTICE). Copyright 2026 Hanpeng Ma.
+[LICENSE](LICENSE) and [NOTICE](NOTICE). Copyright 2026 FLmhp.
 
 The licence covers this repository only. It does not cover the QNX Software
 Development Platform, QNX headers or libraries, guest images, VMware or QEMU,

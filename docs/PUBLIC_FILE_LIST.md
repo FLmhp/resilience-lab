@@ -67,7 +67,7 @@ password assignments. Results and edits:
   such as `D:\vm-images\...`. None contains a username or a user profile path.
 - No private keys, host keys, tokens or passwords are present. Host tests use
   obviously synthetic token strings and are labelled as tests.
-- `LICENSE` (Apache-2.0, verbatim from apache.org) and `NOTICE` (copyright 2026 Hanpeng Ma) were added on the owner's instruction of 2026-12-06.
+- `LICENSE` (Apache-2.0, verbatim from apache.org) and `NOTICE` (copyright 2026 FLmhp) were added on the owner's instruction of 2026-12-06.
 - `.gitignore` adds `_tmp_*` so one-off local scripts cannot slip into the
   public set.
 

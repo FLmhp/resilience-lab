@@ -35,7 +35,7 @@ Verification labels used below:
 
 ### Added
 
-- `LICENSE` (Apache License 2.0) and `NOTICE` (copyright 2026 Hanpeng Ma), on the owner's instruction. `rl.py release-check` now requires them instead of a pending-licence statement.
+- `LICENSE` (Apache License 2.0) and `NOTICE` (copyright 2026 FLmhp), on the owner's instruction. `rl.py release-check` now requires them instead of a pending-licence statement.
 
 Changes after `baseline-p0-g3` (`a7c1aad`), grouped by kind.
 
