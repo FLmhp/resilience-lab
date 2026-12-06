@@ -127,6 +127,17 @@ FIX008_RECEIPT = Path("artifacts/baseline/p0-g3/fix008-gateway-kill.json")
 FIX004_CASE = "fix004-live-overflow"
 FIX004_TEST_DROP = 5
 FIX004_RECEIPT = Path("artifacts/baseline/p0-g3/fix004-live-overflow.json")
+# FIX-003: the default 60 s Supervisor watchdog combined with Host/Gateway loss.
+# Trial A starts a real run through the Host API/gateway and kills that gateway;
+# the Supervisor must finish locally.  Trial B runs the fixed default-watchdog
+# diagnostic while a fresh authenticated gateway control connection is killed
+# inside its 60 s barrier; the real 60 s watchdog must still fire and reap.
+FIX003_CASE = "fix003-watchdog-hostloss"
+FIX003_RECEIPT = Path("artifacts/baseline/p0-g3/fix003-watchdog-hostloss.json")
+FIX003_RUN_TIMEOUT_S = 60.0
+FIX003_KILL_AFTER_EVENTS = 50
+FIX003_WATCHDOG_KILL_AFTER_S = 8.0
+FIX003_IDLE_TIMEOUT_S = 75.0
 DEPLOY_SAFETY_RESERVE_KB = T08_MIN_FREE_KB
 SPACE_PROBE_PREFIX = "RL_SPACE_PATH="
 
@@ -4824,6 +4835,584 @@ def _run_fix008(
         )
 
 
+def _fix003_gateway_loss_trial(
+    evidence: Evidence,
+    spec: LiveTargetSpec,
+    client: Any,
+    manager: Any,
+    known_runs: set[str],
+    experiment: Any,
+) -> tuple[dict[str, Any], list[str]]:
+    """Start one real run through the gateway, kill it, prove local completion.
+
+    The run is created through the Host API and served by a real ``rl-gateway``
+    over the pinned SSH forward.  Killing that control connection must end the
+    host run as ``ERROR``/``INVALID``/``TARGET_UNAVAILABLE`` while the guest
+    Supervisor finishes locally, reaps its children and leaves a consistent run
+    directory whose raw NDJSON the independent verifier re-checks.
+    """
+    trial: dict[str, Any] = {
+        "trial": "A",
+        "started_utc": _utc(),
+        "scenario": "fusion-delay",
+        "mode": "protected",
+        "description": (
+            "A run is started through the Host API and the guest rl-gateway; the "
+            "Gateway/host control connection is killed mid-run, so the Supervisor "
+            "must finish locally."
+        ),
+    }
+    problems: list[str] = []
+    run_id: str | None = None
+    killed = False
+
+    def check(condition: bool, detail: str) -> None:
+        if not condition:
+            problems.append(detail)
+
+    try:
+        before = _fix008_remote_state(
+            evidence, spec, label="fix003-trial-a-before", stage="FIX003"
+        )
+        check(
+            before["idle"] and not before["busy"],
+            "guest rl-* processes were not idle before the trial",
+        )
+        trial["guest_runs_before"] = len(before["runs"])
+        known_runs = set(known_runs) | set(before["runs"])
+        if problems:
+            trial["trial_result"] = "FAIL"
+            trial["problems"] = problems
+            trial["finished_utc"] = _utc()
+            return trial, problems
+        created = client.post(
+            "/api/v1/runs",
+            json={"scenario_id": "fusion-delay", "mode": "protected"},
+        )
+        if created.status_code != 202:
+            problems.append(f"POST /runs returned {created.status_code}")
+            trial["trial_result"] = "FAIL"
+            trial["problems"] = problems
+            trial["finished_utc"] = _utc()
+            return trial, problems
+        body = created.json()
+        run_id = body["run_id"]
+        trial["run_id"] = run_id
+        trial["created_state"] = body.get("state")
+        prefix = f"/api/v1/runs/{run_id}"
+        deadline = time.monotonic() + FIX003_RUN_TIMEOUT_S
+        view: dict[str, Any] = {}
+        while True:
+            view = client.get(prefix).json()
+            session = manager._sessions.get(run_id)
+            if (
+                not killed
+                and session is not None
+                and len(session.events) > FIX003_KILL_AFTER_EVENTS
+            ):
+                connection = session._connection
+                if connection is None:
+                    problems.append("the active run had no live connection to kill")
+                    trial["trial_result"] = "FAIL"
+                    trial["problems"] = problems
+                    trial["finished_utc"] = _utc()
+                    return trial, problems
+                inner = getattr(connection, "_session", None)
+                gateway_server = getattr(inner, "server", None)
+                tunnel = getattr(inner, "tunnel", None)
+                trial["kill"] = {
+                    "utc": _utc(),
+                    "events_at_kill": len(session.events),
+                }
+                connection.kill_gateway()
+                killed = True
+                trial["kill"].update(
+                    local_gateway_exit=(
+                        gateway_server.returncode
+                        if gateway_server is not None
+                        else None
+                    ),
+                    local_tunnel_exit=(
+                        tunnel.returncode if tunnel is not None else None
+                    ),
+                )
+            if view.get("state") in {"COMPLETED", "ABORTED", "ERROR"}:
+                break
+            if time.monotonic() >= deadline:
+                problems.append("the host did not reach a terminal state")
+                break
+            time.sleep(0.1)
+        trial["state"] = view.get("state")
+        trial["verdict"] = view.get("verdict")
+        trial["reasons"] = list(view.get("reasons") or [])
+        if not killed:
+            problems.append("the gateway kill was never exercised")
+    except Exception as exc:  # noqa: BLE001 - one trial must not lose its record
+        problems.append(f"trial aborted: {type(exc).__name__}: {exc}")
+
+    if run_id is None or not killed:
+        trial["trial_result"] = "FAIL"
+        trial["problems"] = problems
+        trial["finished_utc"] = _utc()
+        return trial, problems
+
+    try:
+        idle = _fix008_wait_idle(
+            evidence,
+            spec,
+            prefix="fix003-trial-a",
+            timeout=FIX003_IDLE_TIMEOUT_S,
+            stage="FIX003",
+        )
+    except _Failed as exc:
+        problems.append(str(exc))
+        trial["trial_result"] = "FAIL"
+        trial["problems"] = problems
+        trial["finished_utc"] = _utc()
+        return trial, problems
+
+    expected_new = {run_id, run_id + ".supervisor.log"}
+    expected_runs = set(known_runs) | expected_new
+    actual_runs = set(idle["runs"])
+    runs_consistent = (
+        actual_runs == expected_runs and len(idle["runs"]) == len(expected_runs)
+    )
+    trial["cleanup"] = {
+        "guest_idle": idle["idle"] and not idle["busy"],
+        "idle_waited_ms": idle["waited_ms"],
+        "guest_runs_after": len(idle["runs"]),
+        "runs_consistent": runs_consistent,
+        "runs_expected_new": sorted(expected_new),
+    }
+    check(runs_consistent, "the guest runs directory did not change as expected")
+    check(trial["cleanup"]["guest_idle"], "guest rl-* processes remained after the trial")
+
+    run_dir = evidence.root / T04_RUNS / run_id
+    try:
+        metadata = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        metadata = {}
+        problems.append("host run metadata is unavailable")
+    trial["host_metadata"] = {
+        "state": metadata.get("state"),
+        "verdict": metadata.get("verdict"),
+        "error_code": metadata.get("error_code"),
+        "finished_at": metadata.get("finished_at"),
+    }
+    check(metadata.get("state") in {"ERROR", "ABORTED"}, "host state is not ERROR/ABORTED")
+    check(metadata.get("verdict") == "INVALID", "host verdict is not INVALID")
+    check(
+        metadata.get("error_code") == "TARGET_UNAVAILABLE",
+        "host error code is not TARGET_UNAVAILABLE",
+    )
+    check(bool(trial["reasons"]), "the host run has no reason")
+    check(
+        not (run_dir / "events.ndjson").exists()
+        and not (run_dir / "report.json").exists(),
+        "an interrupted host run kept final evidence",
+    )
+
+    raw_destination = run_dir / "events.guest.ndjson"
+    raw_bytes = b""
+    try:
+        download_live_events(evidence, spec, run_id, raw_destination, stage="FIX003")
+        raw_bytes = raw_destination.read_bytes()
+    except (LiveTargetError, OSError) as exc:
+        problems.append(f"guest raw evidence is unavailable: {type(exc).__name__}")
+
+    if raw_bytes:
+        try:
+            raw_events = [
+                host_contracts.parse_event(line)
+                for line in raw_bytes.splitlines()
+                if line
+            ]
+        except (host_contracts.ContractError, ValueError):
+            raw_events = []
+            problems.append("guest raw evidence could not be parsed")
+        if raw_events:
+            kinds = [event.kind for event in raw_events]
+            end = raw_events[-1]
+            gap = _fix008_sequence_gap(raw_events)
+            trial["guest_events"] = {
+                "path": raw_destination.relative_to(evidence.root).as_posix(),
+                "sha256": _sha256_file(raw_destination),
+                "bytes": len(raw_bytes),
+                "count": len(raw_events),
+                "run_start": kinds.count("RUN_START"),
+                "run_end": kinds.count("RUN_END"),
+                "fault_applied": kinds.count("FAULT_APPLIED"),
+                "unique_ids": len({event.event_id for event in raw_events})
+                == len(raw_events),
+                "sequence_ok": gap is None,
+                "sequence_gap": gap,
+                "last_kind": end.kind,
+                "last_status": (
+                    getattr(end.data, "status", None).value
+                    if end.kind == "RUN_END"
+                    else None
+                ),
+                "cleanup_ok": (
+                    bool(getattr(end.data, "cleanup_ok", False))
+                    if end.kind == "RUN_END"
+                    else False
+                ),
+            }
+            check(
+                kinds.count("RUN_START") == 1,
+                "guest raw log does not have exactly one RUN_START",
+            )
+            check(
+                kinds.count("RUN_END") == 1,
+                "guest raw log does not have exactly one RUN_END",
+            )
+            check(
+                kinds.count("FAULT_APPLIED") == 1,
+                "guest raw log does not have exactly one FAULT_APPLIED",
+            )
+            check(
+                trial["guest_events"]["unique_ids"],
+                "guest raw log repeats an event id",
+            )
+            check(gap is None, f"guest raw log has a sequence gap: {gap}")
+            check(
+                end.kind == "RUN_END"
+                and getattr(end.data, "cleanup_ok", False)
+                and getattr(end.data, "status", None)
+                is host_contracts.RunState.COMPLETED,
+                "the guest supervisor did not complete locally with cleanup",
+            )
+        verification = verify_t04_evidence(raw_bytes, experiment, "protected")
+        trial["verification"] = verification.to_dict()
+        trial["verdict_independent"] = verification.verdict.value
+        check(
+            verification.verdict is host_contracts.Verdict.PASS,
+            f"independent verdict is {verification.verdict.value}",
+        )
+
+        try:
+            log_destination = run_dir / "supervisor.guest.log"
+            _fix008_download_supervisor(
+                evidence, spec, run_id, log_destination, stage="FIX003"
+            )
+            log_text = log_destination.read_text(
+                encoding="utf-8", errors="replace"
+            )
+            completed = "T04 run result=COMPLETED" in log_text
+            trial["supervisor"] = {
+                "path": log_destination.relative_to(evidence.root).as_posix(),
+                "completed": completed,
+            }
+            check(completed, "the guest supervisor log does not report COMPLETED")
+        except (_Failed, OSError) as exc:
+            problems.append(f"supervisor log check failed: {exc}")
+
+    try:
+        after_space = _read_data_space(
+            evidence,
+            spec.target,
+            spec.release,
+            stage="FIX003",
+            required_kb=T08_MIN_FREE_KB,
+        )
+        trial["space_after_kb"] = after_space.available_kb
+    except LiveTargetError as exc:
+        problems.append(f"post-trial space probe failed: {exc}")
+
+    trial["trial_result"] = "PASS" if not problems else "FAIL"
+    trial["problems"] = problems
+    trial["finished_utc"] = _utc()
+    return trial, problems
+
+
+def _fix003_watchdog_loss_trial(
+    evidence: Evidence,
+    spec: LiveTargetSpec,
+    backend: Any,
+    known_runs: set[str],
+) -> tuple[dict[str, Any], list[str]]:
+    """Fire the fixed 60 s watchdog while a real gateway control link is killed."""
+    trial: dict[str, Any] = {
+        "trial": "B",
+        "started_utc": _utc(),
+        "description": (
+            "The fixed default-watchdog diagnostic runs while a fresh authenticated "
+            "rl-gateway control connection is killed inside the 60 s barrier; the "
+            "unchanged default watchdog must still fire and reap all three children."
+        ),
+    }
+    problems: list[str] = []
+    kill_state: dict[str, Any] = {}
+
+    def check(condition: bool, detail: str) -> None:
+        if not condition:
+            problems.append(detail)
+
+    control = None
+    try:
+        control = backend.open(str(uuid4()))
+        trial["control_connection"] = {
+            "opened": True,
+            "transport": "ssh-tcp-forward",
+        }
+    except Exception as exc:  # noqa: BLE001
+        problems.append(
+            f"the gateway control connection could not be opened: {type(exc).__name__}"
+        )
+        trial["trial_result"] = "FAIL"
+        trial["problems"] = problems
+        trial["finished_utc"] = _utc()
+        return trial, problems
+
+    def kill_control() -> None:
+        kill_state["mono"] = time.monotonic()
+        try:
+            control.kill_gateway()
+            kill_state["ok"] = True
+        except Exception as exc:  # noqa: BLE001
+            kill_state["ok"] = False
+            kill_state["error"] = type(exc).__name__
+
+    watchdog_run_id = str(uuid4())
+    trial["watchdog_run_id"] = watchdog_run_id
+    started = time.monotonic()
+    timer = threading.Timer(FIX003_WATCHDOG_KILL_AFTER_S, kill_control)
+    run = None
+    try:
+        timer.start()
+        run = _supervisor_run(
+            evidence,
+            spec.target,
+            spec.release,
+            "watchdog-check",
+            watchdog_run_id,
+            WATCHDOG_TIMEOUT_S,
+        )
+    finally:
+        timer.cancel()
+        try:
+            control.close()
+        except Exception:  # noqa: BLE001 - cleanup must not mask the record
+            pass
+    wall_s = time.monotonic() - started
+    if run is None:
+        problems.append("the watchdog diagnostic did not run")
+        trial["trial_result"] = "FAIL"
+        trial["problems"] = problems
+        trial["finished_utc"] = _utc()
+        return trial, problems
+
+    trial["run"] = _run_record(evidence, run, watchdog_run_id)
+    trial["wall_s"] = round(wall_s, 3)
+    trial["gateway_kill"] = {
+        "after_s": FIX003_WATCHDOG_KILL_AFTER_S,
+        "occurred": "mono" in kill_state,
+        "ok": bool(kill_state.get("ok")),
+        "error": kill_state.get("error"),
+        "elapsed_before_fire_s": (
+            round(kill_state["mono"] - started, 3)
+            if "mono" in kill_state
+            else None
+        ),
+    }
+    check(bool(kill_state.get("ok")), "the gateway control connection was not killed")
+    if "mono" in kill_state:
+        check(
+            kill_state["mono"] - started < WATCHDOG_MIN_WALL_S,
+            "the gateway was killed after the watchdog deadline",
+        )
+    if run.timed_out:
+        problems.append("the watchdog diagnostic exceeded the bounded host timeout")
+    elif run.code is None:
+        problems.append("the watchdog diagnostic did not report an exit status")
+    elif run.code == 255:
+        problems.append("SSH transport failed during the watchdog diagnostic")
+    elif run.code == 3:
+        problems.append("the watchdog diagnostic reported a permission blocker")
+    elif run.code != 2:
+        problems.append(f"the watchdog diagnostic exited with status {run.code}")
+    else:
+        check(
+            wall_s >= WATCHDOG_MIN_WALL_S,
+            "the watchdog fired before the 60 s deadline",
+        )
+        try:
+            trial["marker"] = _check_watchdog_evidence(
+                run.stdout, run.stderr, watchdog_run_id
+            )
+        except _Failed as exc:
+            problems.append(str(exc))
+
+    try:
+        _require_no_project_workload(
+            evidence,
+            spec.target,
+            spec.release,
+            label="fix003-watchdog-idle-after",
+            before=False,
+        )
+        trial["no_leftover_processes"] = True
+    except (_Failed, _Blocked) as exc:
+        trial["no_leftover_processes"] = False
+        problems.append(str(exc))
+
+    try:
+        after = _fix008_remote_state(
+            evidence, spec, label="fix003-trial-b-after", stage="FIX003"
+        )
+        trial["runs_unchanged"] = set(after["runs"]) == known_runs
+        trial["guest_runs_after"] = len(after["runs"])
+        check(
+            trial["runs_unchanged"],
+            "the watchdog diagnostic changed the guest runs directory",
+        )
+    except _Failed as exc:
+        problems.append(str(exc))
+
+    trial["trial_result"] = "PASS" if not problems else "FAIL"
+    trial["problems"] = problems
+    trial["finished_utc"] = _utc()
+    return trial, problems
+
+
+def _run_fix003(
+    evidence: Evidence,
+    config: dict[str, str],
+    manifest: dict[str, Any],
+    summary: dict[str, Any],
+) -> None:
+    """Combine a real gateway kill with the unchanged default 60 s watchdog."""
+    import httpx
+    import uvicorn
+
+    from resiliencelab import api as host_api
+    from resiliencelab import orchestrator as host_orchestrator
+    from resiliencelab.live import LiveBackend
+
+    build_id, files, build_path = _checked_build(evidence, manifest)
+    summary.update(
+        build_id=build_id,
+        source_revision=manifest["source_revision"],
+        build_manifest=(build_path / "manifest.json")
+        .relative_to(evidence.root)
+        .as_posix(),
+        files=files,
+    )
+    experiment = host_contracts.load_experiment_yaml(
+        (evidence.root / T04_DELAY_EXPERIMENT).read_bytes()
+    )
+    if (
+        experiment.name != "fusion-delay"
+        or host_contracts.config_hash(experiment) != T04_DELAY_PROTECTED_HASH
+    ):
+        raise _Failed("fusion-delay experiment is not the frozen preset")
+    spec = prepare_live_target(evidence, config, manifest)
+    try:
+        space_before = require_live_space(
+            evidence,
+            spec.target,
+            spec.release,
+            stage="FIX003",
+            required_kb=T08_E2E_REQUIRED_KB,
+        )
+    except LiveTargetError as exc:
+        raise _Blocked(str(exc)) from None
+    backend = LiveBackend(spec, evidence, sys.modules[__name__])
+    manager = host_orchestrator.RunManager(evidence.root, backend)
+    port = _t06_free_port()
+    app = host_api.create_app(manager=manager)
+    server = uvicorn.Server(
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=port,
+            log_level="warning",
+            access_log=False,
+        )
+    )
+    server_thread = threading.Thread(
+        target=server.run, name="fix003-api", daemon=True
+    )
+    started_utc = _utc()
+    trial_a: dict[str, Any] = {}
+    trial_b: dict[str, Any] = {}
+    problems: list[str] = []
+    try:
+        server_thread.start()
+        _t08_wait_api(port)
+        _fix008_wait_idle(
+            evidence, spec, prefix="fix003-startup-settle", timeout=30.0,
+            stage="FIX003",
+        )
+        with httpx.Client(
+            base_url=f"http://127.0.0.1:{port}", timeout=60.0
+        ) as client:
+            health = client.get("/api/v1/health").json()
+            if health.get("data_mode") != "live":
+                raise _Failed("API health did not report data_mode=live")
+            settled = _fix008_wait_idle(
+                evidence, spec, prefix="fix003-health-settle", timeout=30.0,
+                stage="FIX003",
+            )
+            known_runs = set(settled["runs"])
+            trial_a, problems_a = _fix003_gateway_loss_trial(
+                evidence, spec, client, manager, known_runs, experiment
+            )
+            problems.extend(problems_a)
+            after_a = _fix008_wait_idle(
+                evidence,
+                spec,
+                prefix="fix003-between-trials",
+                timeout=FIX003_IDLE_TIMEOUT_S,
+                stage="FIX003",
+            )
+            trial_b, problems_b = _fix003_watchdog_loss_trial(
+                evidence, spec, backend, set(after_a["runs"])
+            )
+            problems.extend(problems_b)
+    finally:
+        server.should_exit = True
+        server_thread.join(timeout=10)
+        manager.close()
+
+    result = "PASS" if not problems else "FAIL"
+    receipt = {
+        "case": FIX003_CASE,
+        "session": evidence.session,
+        "build_id": build_id,
+        "source_revision": manifest["source_revision"],
+        "started_utc": started_utc,
+        "finished_utc": _utc(),
+        "space_before": space_before,
+        "trial_a_gateway_loss": trial_a,
+        "trial_b_watchdog_under_gateway_loss": trial_b,
+        "problems": problems,
+        "result": result,
+    }
+    write_json(evidence.root / FIX003_RECEIPT, receipt)
+    summary.update(
+        result=result, trial_a=trial_a, trial_b=trial_b, problems=problems
+    )
+    write_json(evidence.log_dir / f"integration-{FIX003_CASE}.json", summary)
+    evidence.record(
+        "FIX003",
+        "integration-result",
+        ["rl.py", "integration", "--case", FIX003_CASE],
+        0 if result == "PASS" else 2,
+        f"result={result}\n"
+        f"run_id={trial_a.get('run_id')}\n"
+        f"host_state={trial_a.get('state')}\n"
+        f"host_verdict={trial_a.get('verdict')}\n"
+        f"independent_verdict={trial_a.get('verdict_independent')}\n"
+        f"watchdog_elapsed_ns={(trial_b.get('marker') or {}).get('elapsed_ns')}\n"
+        f"problems={len(problems)}",
+    )
+    if result != "PASS":
+        raise _Failed(
+            f"host/gateway-loss watchdog case was not clean: {problems[0]}"
+        )
+
+
 def _run_fix004(
     evidence: Evidence,
     config: dict[str, str],
@@ -5427,7 +6016,9 @@ def integration(
             ``t04-crash-unprotected``, ``t04-delay-protected``,
             ``t04-delay-unprotected``, ``t12-cpu-load-protected``,
             ``t12-cpu-load-unprotected``, ``t12-sensor-fault-protected``,
-            ``t12-sensor-fault-unprotected``, or ``t06-gateway``.
+            ``t12-sensor-fault-unprotected``, ``t06-gateway``,
+            ``fix003-watchdog-hostloss``, ``fix008-gateway-kill``,
+            ``fix004-live-overflow``, or ``t08-e2e``.
 
     Returns:
         ``0`` on success, ``2`` on a verification failure, ``3`` when blocked,
@@ -5519,6 +6110,7 @@ def integration(
         ),
         T06_CASE: _run_t06,
         T08_E2E_CASE: _run_t08_e2e,
+        FIX003_CASE: _run_fix003,
         FIX008_CASE: _run_fix008,
         FIX004_CASE: _run_fix004,
     }
@@ -5586,6 +6178,18 @@ def integration(
             f"trials={aggregate['trials_recorded']} "
             f"PASS={aggregate['PASS']} FAIL={aggregate['FAIL']} "
             f"INVALID={aggregate['INVALID']} timeout={aggregate['timeout']})"
+        )
+        return 0
+    if case == FIX003_CASE:
+        trial_a = summary["trial_a"]
+        trial_b = summary["trial_b"]
+        marker = trial_b.get("marker") or {}
+        print(
+            f"integration {case}: PASS (build {summary['build_id']}, "
+            f"run={trial_a.get('run_id')}, "
+            f"host={trial_a.get('state')}/{trial_a.get('verdict')}, "
+            f"independent={trial_a.get('verdict_independent')}, "
+            f"watchdog_elapsed_ns={marker.get('elapsed_ns')}, reaped=3)"
         )
         return 0
     if case == FIX004_CASE:
@@ -5784,6 +6388,7 @@ __all__ = [
     "T04_PROTECTED_CASE",
     "T04_UNPROTECTED_CASE",
     "WATCHDOG_CASE",
+    "FIX003_CASE",
     "deploy",
     "integration",
     "parse_t02_evidence",

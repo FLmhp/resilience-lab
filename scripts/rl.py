@@ -16,6 +16,7 @@ from rl_host import doctor_host
 from rl_sdk import SdkCheck, inspect_sdk
 from rl_storage import BUILD_ID_RE, RUN_ID_RE
 from rl_target import (
+    FIX003_CASE,
     FIX004_CASE,
     FIX008_CASE,
     T02_CASE,
@@ -45,6 +46,7 @@ INTEGRATION_CASES = (
     *T12_CASES,
     T06_CASE,
     T08_E2E_CASE,
+    FIX003_CASE,
     FIX008_CASE,
     FIX004_CASE,
 )
