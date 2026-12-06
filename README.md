@@ -7,12 +7,16 @@ fault, and verifies the raw event chain on the host. The protected policy keeps 
 valid, degraded output by falling back locally and restarting the failed service;
 the unprotected comparison does neither.
 
-**Historical status: G0–G3 passed** on a project-owned VMware QNX 8.0.0 x86_64
-guest, build `20261205T163017Z-994fa6c8`, formal matrix `20261205T170231Z-b4ac436f`.
-That matrix retains its original `UNBORN` source revision. The local
-`baseline-p0-g3` tag records the later, committed P0 source snapshot and
-baseline recheck. See [current status](docs/STATUS.md). **G4 submission is
-`BLOCKED_HUMAN_REQUIRED`.** Nothing has been published.
+**Status: the P0–P2 scope is closed with the PASS/BLOCKED results below; G4
+submission is `BLOCKED_HUMAN_REQUIRED`.** The final verified tree is formal matrix
+`20261206T160300Z-a3b00233` (build `20261206T095529Z-f60ac6a6`, source revision
+`050f6e3fb257d434736b09ed5fdef642c40db9b6`, clean committed tree): all 24
+entries PASS, 22 of them live QNX runs. G0–G3 passed earlier on the same
+project-owned VMware QNX 8.0.0 x86_64 guest, and the local `baseline-p0-g3`
+tag records the committed P0 snapshot. See [current status](docs/STATUS.md), the
+[P1](docs/P1_ACCEPTANCE_REPORT.md) and [P2](docs/P2_ACCEPTANCE_REPORT.md)
+acceptance reports, and [known limitations](#known-limitations). Nothing has
+been published.
 
 ## Problem
 
@@ -26,7 +30,35 @@ generation, and keep the output defined throughout.
 This repository implements that path end to end and records enough raw evidence
 to tell a real recovery from a plausible-looking story.
 
-## What it demonstrates on QNX
+## Features and status
+
+Status words are used exactly as in the acceptance reports: **PASS** means
+accepted with real evidence at the stated level, **HOST_VERIFIED** means host
+tests and stored real logs only, and **BLOCKED/DEFERRED** means the environment
+cannot support it or it was not implemented. Timings are VM measurements, not
+hardware real-time results.
+
+| Feature | Status | Evidence and scope |
+| --- | --- | --- |
+| Crash/delay recovery core (P0) | **PASS, LIVE_QNX** | Final matrix `20261206T160300Z-a3b00233`; protected crash and delay cases recover locally. |
+| Bounded CPU load (P1-01) | **PASS, LIVE_QNX** | Protected run: 0 deadline misses, latency p95 1,243 us, jitter p99 1,506 us, recovery 19.7 ms. The 50% duty-cycled `SCHED_OTHER` load did not separate protected from unprotected behaviour; no separation is claimed. |
+| Sensor fault injection (P1-02) | **PASS, LIVE_QNX** | Protected run: 0 misses, degraded rate 0.158, recovery 30.2 ms, 0 required drops; Control reports `stale_timestamp`. |
+| Fault causality graph (P1-05) | **PASS, HOST_VERIFIED** | Rule-assisted graph over stored v1 events and reports; every node and edge cites event IDs. No separate live-QNX run of the graph exists. |
+| Batch regression (P1-06) | **PASS, HOST_VERIFIED** | Serial batches, thresholds and aggregation are host-tested. A batch driven against the live guest is `NOT_RUN`. |
+| Observability overhead (P1-07) | **PASS, LIVE_QNX** | 40 runs, 8 per configuration; all 40 had 0 misses and 100% valid output, and every 95% bootstrap interval includes zero. No overhead or improvement is claimed. |
+| Dashboard (P1-08) | **PASS** | Host UI against the real REST/SSE API and real stored data. Screenshots used an offline target; no live run was driven through the UI in that check. |
+| QNX codelab (P1-09) | **PASS, LIVE_QNX** | `ping` 5/5, `bench` 200 cycles with 0 misses, `stall` timed out and recovered, `kill` returned `EBADF` then `ENOENT`. A fresh-checkout run by a different person is `NOT_RUN`. |
+| Rule-based diagnostics (P2-01) | **PASS, HOST_VERIFIED** | Deterministic rule-based output citing raw evidence. **No LLM is integrated, no model credential was used and nothing is sent to an external service.** |
+| Multi-target architecture (P2-03) | **PASS, HOST_VERIFIED** | Registry and per-target state; single node only. A second QNX VM and multi-node results are `NOT_RUN`. |
+| Hardware portability (P2-04) | **PASS, preparation only** | Abstracted transport/sensor seams and recorded prerequisites. No physical hardware was tested. |
+| Kernel tracing (P1-03) | **BLOCKED** | `tracelogger` start is `Operation not permitted` for the unprivileged runner. No kernel trace was captured or is claimed. |
+| HAM integration (P1-04) | **BLOCKED/DEFERRED** | The installed SDP has HAM documentation but no `ham`, `hamctrl`, `libham` or header. The supervisor remains the only recovery backend. |
+| Native resource manager (P2-02) | **BLOCKED** | The optional binary cross-compiles but exits 20 with `RESMGR_UNAVAILABLE reason=pathspace_denied errno=1`; the account cannot register `/dev/resiliencelab`. Read, query and fault expiry are `NOT_RUN`. |
+| QEMU target (QA-06) | **Image build, boot and sshd transport PASS; authenticated SSH BLOCKED; deploy/smoke/C02 NOT_RUN** | Blocked on the owner's first host-key approval. No QEMU result is part of the matrix. See [docs/QEMU_TARGET.md](docs/QEMU_TARGET.md). |
+
+### What the core implements
+
+The following mechanisms are exercised by the live P0 path above.
 
 - **Native message passing with timeouts.** `target/common/ipc.hpp` arms
   `TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY, ...)`
@@ -99,6 +131,23 @@ The gateway, supervisor and workloads are native QNX processes. The host only
 orchestrates over the pinned SSH/SFTP path and verifies downloaded evidence; it
 is never in the control loop, so a host or dashboard failure cannot change the
 local recovery.
+
+## Build for QNX 8.0
+
+The verified target is QNX 8.0.0 x86_64 (`gcc_ntox86_64`), cross-built with the
+QNX Software Development Platform 8.0 toolchain. The recorded builds used SDK
+GCC 12.2.0, and SDK acceptance linked both C and C++17 programs successfully.
+`.\scripts\rl.ps1 target-build` writes the fixed binary set and build manifest
+under `artifacts/build/<build-id>/`; `target-deploy` rechecks the manifest and
+remote SHA-256 values over the pinned SFTP path and refuses an unverified build.
+
+The live evidence in this README comes from the project-owned VMware
+Workstation QNX 8.0.0 x86_64 guest (2 vCPU, 2048 MiB). The separate QEMU target
+reached image build PASS, boot PASS and sshd transport PASS, but authenticated
+SSH is BLOCKED on the owner's first host-key approval and deploy/smoke/C02 are
+NOT_RUN; no QEMU result is part of the matrix. See
+[docs/QEMU_TARGET.md](docs/QEMU_TARGET.md). The QNX SDP, guest images, VMware
+products and local QEMU artifacts are not redistributed.
 
 ## Quickstart (Windows)
 
@@ -232,8 +281,19 @@ IDs, commands and the parent gate reviews.
 - Packaging is allowlisted: fixed build inputs, fixed deploy file set, no
   global installs, no host security changes, no administrator execution.
 
-## Limitations and unverified behavior
+## Known limitations
 
+- **Not working and not claimed:** kernel tracing is `BLOCKED`,
+  HAM is `BLOCKED/DEFERRED`, and the native resource manager is `BLOCKED`
+  (`pathspace_denied`). The dashboard shows these as Unsupported or Disabled
+  with their real reasons and no timeline.
+- **QEMU:** image build, boot and sshd transport passed, but authenticated SSH
+  is blocked on the owner's first host-key approval; deployment, smoke and C02
+  on QEMU are `NOT_RUN`. No QEMU result is in the evidence.
+- **Targets:** the multi-target architecture is single-node only; a second QNX
+  VM and multi-node runs are `NOT_RUN`. No physical hardware was tested.
+- **Diagnostics:** deterministic and rule-based only. No LLM is integrated, no
+  model credential was used and nothing is sent to an external service.
 - VMware/QNX virtual timing is not a hardware real-time guarantee. Percentiles
   are never averaged; the tables use median and range.
 - Unverified or partially verified, as recorded in `docs/STATUS.md`:
@@ -316,6 +376,14 @@ vitest, @vitejs/plugin-react (MIT); yaml (ISC); typescript (Apache-2.0);
 
 - [docs/TUTORIAL.md](docs/TUTORIAL.md) - build the QNX IPC, supervisor and
   generation-handoff path step by step.
+- [docs/CODELAB.md](docs/CODELAB.md) - the self-contained native-IPC codelab
+  (`ping`, `bench`, `stall`, `kill`) that was run live on the guest.
+- [docs/P1_OVERHEAD_BENCHMARK.md](docs/P1_OVERHEAD_BENCHMARK.md) - the P1-07
+  observability overhead benchmark, protocol and bootstrap comparison.
+- [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) - the QA-05 source and
+  configuration security review and its accepted residual risks.
+- [Known limitations](#known-limitations) - what is blocked, VM-only or not yet
+  verified.
 - [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) - a three-minute demo storyboard
   with exact commands and live/replay labels (nothing is recorded here).
 - [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md) - Devpost and

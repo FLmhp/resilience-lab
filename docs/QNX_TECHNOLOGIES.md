@@ -348,6 +348,10 @@ From `docs/STATUS.md` and the T10 matrix:
   faults.
 - **HOST_ONLY:** host API/UI tests, synthetic fixtures and the mock dashboard
   server. They are not QNX evidence.
-- **BLOCKED / NOT_RUN:** kernel tracing, HAM, a fresh controlled telemetry
-  overflow, a physical board and QEMU. See [REPRODUCIBILITY.md](REPRODUCIBILITY.md)
-  and `docs/HARDWARE_PORTABILITY.md` for the exact non-claims.
+- **BLOCKED / NOT_RUN:** kernel tracing, HAM, the native resource manager, a
+  fresh controlled telemetry overflow and a physical board. The separate QEMU
+  target reached image build, boot and sshd transport only; authenticated SSH
+  is blocked on the owner's first host-key approval, so deployment and C02 are
+  `NOT_RUN`. See [REPRODUCIBILITY.md](REPRODUCIBILITY.md),
+  [QEMU_TARGET.md](QEMU_TARGET.md) and `docs/HARDWARE_PORTABILITY.md` for the
+  exact non-claims.

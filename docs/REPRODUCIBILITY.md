@@ -380,9 +380,10 @@ repository grants a licence to them.
 ## 10. What is NOT_RUN or not claimed
 
 - **VMware only.** The live evidence is a VMware QNX 8.0.0 x86_64 guest.
-- **QEMU: NOT_RUN.** `qemu_qnx` is a descriptor value in
-  `host/resiliencelab/targets.py`; no QEMU target was executed or validated.
-  No QEMU claim is made.
+- **QEMU: PARTIAL, not evidence.** Image build, boot and sshd transport passed
+  on the separate QEMU target. Authenticated SSH is `BLOCKED` on the owner's
+  first host-key approval; deployment, smoke and C02 are `NOT_RUN`. No QEMU run
+  is used as live evidence. See [`docs/QEMU_TARGET.md`](QEMU_TARGET.md).
 - **Physical hardware: NOT_RUN.** No board was purchased, booted, deployed to
   or measured. See [`docs/HARDWARE_PORTABILITY.md`](HARDWARE_PORTABILITY.md).
 - **Kernel tracing: BLOCKED.** `tracelogger -s 1` was not permitted for the

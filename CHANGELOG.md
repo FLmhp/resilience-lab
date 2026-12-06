@@ -18,6 +18,23 @@ Changes after `baseline-p0-g3` (`a7c1aad`), grouped by kind.
 
 ### Added
 
+- Public acceptance records: `docs/P1_ACCEPTANCE_REPORT.md` and
+  `docs/P2_ACCEPTANCE_REPORT.md`, with PASS/HOST_VERIFIED/BLOCKED status per
+  feature. Kernel tracing, HAM and the native resource manager are recorded as
+  blocked; multi-target is single-node only; diagnostics are rule-based with no
+  LLM.
+- An optional QEMU QNX target bring-up behind a host-key approval gate
+  (`docs/QEMU_TARGET.md`). Image build, boot and sshd transport passed.
+  Authenticated SSH is blocked on the owner's first host-key approval and
+  deployment, smoke and C02 on QEMU are `NOT_RUN`. No QEMU result is used as
+  live evidence.
+- A clean-room dry run (`docs/CLEANROOM_REPORT.md`) and a source/configuration
+  security review (`docs/SECURITY_REVIEW.md`). The clean tree used a fresh
+  Python environment, ran the host and scripts suites, cross-built with SDK GCC
+  12.2.0, and re-ran the release check. Its release check exited `2` on the
+  README results, matrix manifest and ignored-local-docs checks because the
+  local matrix bundle and the two local-only setup documents are absent in a
+  public-only checkout; no result was fabricated.
 - Evidence-cited fault causality graph over stored v1 events and reports
   (`host/resiliencelab/causality.py`), with `GET /api/v1/runs/{id}/causality`.
   Every node and edge cites real event ids. Verified with HOST_ONLY tests and
@@ -35,7 +52,8 @@ Changes after `baseline-p0-g3` (`a7c1aad`), grouped by kind.
 - Optional host target registry and portability notes
   (`host/resiliencelab/targets.py`, `docs/MULTI_TARGET.md`,
   `docs/HARDWARE_PORTABILITY.md`). This is a descriptor/validation boundary
-  only. No second VM, QEMU target or physical board was executed.
+  only. No second QNX VM, multi-node deployment or physical board was executed;
+  the separate QEMU bring-up is recorded below.
 - Bounded CPU-load and sensor-fault target scenarios
   (`experiments/cpu-load.yaml`, `experiments/sensor-fault.yaml`,
   `target/workloads/cpuload.cpp`, the extended fault program in
@@ -68,6 +86,14 @@ Changes after `baseline-p0-g3` (`a7c1aad`), grouped by kind.
 
 ### Changed
 
+- Final live verification now cites the clean-tree matrix
+  `20261206T160300Z-a3b00233` (build `20261206T095529Z-f60ac6a6`, source
+  `050f6e3fb257d434736b09ed5fdef642c40db9b6`): 24/24 entries PASS, 22 live QNX
+  runs, C02 recovery median 190.063 ms and D01 deadline-miss rate 0.101. The
+  historical matrix `20261205T170231Z-b4ac436f` (source `UNBORN`) is unchanged.
+- `README.md` now has an explicit status paragraph, a feature/status table with
+  live, host-verified and blocked items, a QNX 8.0 build section, QEMU and
+  VMware scope, and a `Known limitations` section.
 - The host report/analysis surface now labels provenance consistently:
   `data_mode` is `live` or `replay`; only `live` may be `LIVE_QNX`. Report
   export bundles carry report, integrity, causality and diagnosis sections.
@@ -100,6 +126,11 @@ Changes after `baseline-p0-g3` (`a7c1aad`), grouped by kind.
 
 ### Tests and evidence
 
+- `release-check` passes 11/11 automated checks in the developer tree, including
+  the public file list, private-string and secret scans, the README results
+  against the final matrix manifest, both dependency locks and the status gates.
+  The 12 human-required submission items are listed separately and are not
+  counted as PASS.
 - P1 live failures and their verbatim fixture lines were retained; regressions
   were added without relaxing an assertion.
 - The preserved native telemetry-overflow run was independently reverified
@@ -120,9 +151,16 @@ Changes after `baseline-p0-g3` (`a7c1aad`), grouped by kind.
   privilege is a guest-administrator action and was not attempted.
 - HAM is `BLOCKED/unsupported`: no HAM binaries or libraries exist in the SDK
   target tree or guest `/system/bin`.
-- QEMU is `NOT_RUN`; physical hardware is `NOT_RUN`. The live evidence is a
-  VMware QNX 8.0.0 x86_64 guest (2 vCPU / 2048 MiB) and is not a hardware
-  real-time guarantee.
+- The native resource manager (P2-02) is `BLOCKED`: the optional binary
+  cross-compiles, but the unprivileged guest account cannot register
+  `/dev/resiliencelab` (`pathspace_denied`). No plain-file fallback exists.
+- QEMU is partially brought up: image build, boot and sshd transport passed,
+  but authenticated SSH awaits the owner's first host-key approval and
+  deployment, smoke and C02 are `NOT_RUN`. Physical hardware is `NOT_RUN`. The
+  live evidence is a VMware QNX 8.0.0 x86_64 guest (2 vCPU / 2048 MiB) and is
+  not a hardware real-time guarantee.
+- Multi-target execution is single-node only; a second QNX VM and multi-node
+  results are `NOT_RUN`.
 - A fresh controlled telemetry overflow, API restart recovery, multi-client
   SSE, a real (non-simulated) unreachable-target 503, live comparisons with
   more than one round or two freshly executed sides, and a second live delay

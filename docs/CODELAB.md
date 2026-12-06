@@ -792,7 +792,10 @@ that failure was caught by this live run.
 - Guest execution: **PASS** on the VMware guest for `ping`, `bench`, `stall`
   and `kill` as recorded above (exit `0` each). The guest directory used was
   removed afterwards and no project processes remained.
-- Not run: the QEMU target and physical hardware.
+- Not run on QEMU or physical hardware. The separate QEMU target reached image
+  build, boot and sshd transport, but authenticated SSH was blocked on the
+  owner's first host-key approval, so this exercise was not deployed there
+  (`docs/QEMU_TARGET.md`). Physical hardware was not tested.
 
 ## 11. Reproducible product experiment
 
