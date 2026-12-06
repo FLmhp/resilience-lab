@@ -53,4 +53,6 @@ Not claimed: kernel tracing, HAM, a working native resource manager, multi-node 
 
 ## Freeze statement
 
-The QNX target code (`target/`) and the dashboard (`ui/`) are frozen at the tested commit. The host and script additions listed above came after the matrix and are covered by tests, not by the matrix. Any later change to `target/`, `ui/` or the host verifier requires a new build, deploy, smoke and matrix run.
+The QNX target code (`target/`) is frozen at the tested commit; `git diff 050f6e3 HEAD -- target` is empty. The host and script additions listed above came after the matrix and are covered by tests, not by the matrix. Any later change to `target/` or the host verifier requires a new build, deploy, smoke and matrix run.
+
+One dashboard change came after the tested commit: commit `c4cca69` fixes Target Timeline markers that extended past the left edge of the timeline (CSS and marker placement in `ui/src/components/Timeline.tsx` and `ui/src/styles.css`). It does not touch the event model, verdicts or any value shown. It was checked in a browser against the 9 stored runs that render a timeline (no element outside the timeline box), with `tsc`, 26 UI tests and the build passing. It is not covered by the matrix, which exercises the target and host, not the UI layout.
