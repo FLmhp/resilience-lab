@@ -185,9 +185,9 @@ npm:
   packages, and the same command on `ui/package-lock.json` found 209 npm
   packages, both with empty vulnerability results.
 
-Project licence state remains "licence pending"; no `LICENSE` file is present
-and `release-check` enforces the wording. This review does not grant a licence
-or claim redistribution rights for the SDK, VM images or OpenSSL.
+The project licence is Apache-2.0 (`LICENSE`, `NOTICE`), added after this review
+on the owner's instruction; `release-check` now enforces both files. This review
+does not claim redistribution rights for the SDK, VM images or OpenSSL.
 
 ## Commands and observed results
 

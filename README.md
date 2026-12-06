@@ -347,9 +347,13 @@ Obtain them under their own licences. Nothing here grants a licence to them.
 
 ## Licence
 
-**Licence pending: to be chosen by the repository owner.** No `LICENSE` file is
-included, and nothing in this repository should be treated as a grant of rights
-until that decision is made and recorded.
+ResilienceLab is licensed under the **Apache License, Version 2.0**; see
+[LICENSE](LICENSE) and [NOTICE](NOTICE). Copyright 2026 Hanpeng Ma.
+
+The licence covers this repository only. It does not cover the QNX Software
+Development Platform, QNX headers or libraries, guest images, VMware or QEMU,
+which you must obtain under their own terms. Third-party components keep their
+own licences; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Third-party components
 

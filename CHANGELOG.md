@@ -1,7 +1,7 @@
 # Changelog
 
 All notable changes to this repository are recorded here. The format follows
-Keep a Changelog. There is no released version number: the only tag is the
+Keep a Changelog. There is no released version number yet: the only tag is the
 local `baseline-p0-g3` snapshot, and the submission gate remains
 `BLOCKED_HUMAN_REQUIRED`.
 
@@ -13,6 +13,10 @@ Verification labels used below:
 - `NOT_RUN` / `BLOCKED`: not executed or not permitted.
 
 ## [Unreleased]
+
+### Added
+
+- `LICENSE` (Apache License 2.0) and `NOTICE` (copyright 2026 Hanpeng Ma), on the owner's instruction. `rl.py release-check` now requires them instead of a pending-licence statement.
 
 Changes after `baseline-p0-g3` (`a7c1aad`), grouped by kind.
 

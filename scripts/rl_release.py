@@ -323,14 +323,23 @@ def check_npm_lock() -> list[str]:
 
 def check_license_claim(files: list[str]) -> list[str]:
     problems: list[str] = []
-    for name in ("LICENSE", "LICENSE.md", "LICENSE.txt"):
-        if (ROOT / name).exists() or name in files:
-            problems.append(f"{name} exists; licensing is a human decision")
-    readme = (ROOT / "README.md").read_text(encoding="utf-8").lower()
-    if "licence pending" not in readme:
-        problems.append("README.md does not state 'licence pending'")
-    if "license pending" in readme:
-        problems.append("README.md uses 'license pending'; use 'licence pending'")
+    license_file = ROOT / "LICENSE"
+    if not license_file.is_file():
+        problems.append("LICENSE is missing")
+    else:
+        text = license_file.read_text(encoding="utf-8")
+        if "Apache License" not in text or "Version 2.0, January 2004" not in text:
+            problems.append("LICENSE is not the Apache License, Version 2.0 text")
+    if not (ROOT / "NOTICE").is_file():
+        problems.append("NOTICE is missing")
+    for name in ("LICENSE", "NOTICE"):
+        if name not in files:
+            problems.append(f"{name} is not in the public file list")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    if "Apache License, Version 2.0" not in readme:
+        problems.append("README.md does not state the Apache License, Version 2.0")
+    if re.search(r"licen[cs]e pending", readme, re.IGNORECASE):
+        problems.append("README.md still says the licence is pending")
     return problems
 
 
@@ -425,7 +434,7 @@ def release_check(evidence_root: Path | None = None, session: str | None = None)
     add("matrix-manifest", check_manifest(), f"hashes verified in {MATRIX_ID}")
     add("requirements-lock", check_requirements_lock(), "all requirements hash-pinned")
     add("npm-lock", check_npm_lock(), "ui/package-lock.json present")
-    add("license-claim", check_license_claim(files), "no LICENSE file; pending stated")
+    add("license-claim", check_license_claim(files), "Apache-2.0 LICENSE and NOTICE present and stated in README")
     add("status-gates", check_status_gates(), "G0-G3 PASS and G4 blocker recorded")
     add("ignored-local-docs", check_ignored_local_docs(files), "local plan/prompt stay ignored")
 

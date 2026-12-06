@@ -12,7 +12,7 @@ this list must not be published.
 
 | Area | Files | Why it is public |
 | --- | --- | --- |
-| Root docs and metadata | `README.md`, `AGENTS.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `.env.example`, `.gitignore`, `.gitattributes` | Build/run instructions, agent rules, security and third-party disclosures, contribution notes, configuration template and ignore policy. No values. |
+| Root docs and metadata | `README.md`, `LICENSE`, `NOTICE`, `AGENTS.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `.env.example`, `.gitignore`, `.gitattributes` | Build/run instructions, agent rules, security and third-party disclosures, contribution notes, configuration template and ignore policy. No values. |
 | Status and setup | `docs/STATUS.md`, `docs/environment.md`, `docs/quickstart.md`, `docs/T10_PERFORMANCE_PARAMETERS.md`, `docs/API_REFERENCE.md`, `docs/ARCHITECTURE.md`, `docs/EXPERIMENT_DSL.md`, `docs/QNX_TECHNOLOGIES.md`, `docs/REPRODUCIBILITY.md`, `docs/RESOURCE_MANAGER.md`, `docs/openapi.json` | Honest gate status, environment facts, repeatable commands, frozen measurement plan, design references and the generated API contract. |
 | Release docs | `docs/PUBLIC_FILE_LIST.md`, `docs/RELEASE_PACKAGE.md`, `docs/TUTORIAL.md`, `docs/DEMO_SCRIPT.md`, `docs/DEMO_PRODUCTION.md`, `docs/SUBMISSION_CHECKLIST.md`, `docs/P1_HAM_ASSESSMENT.md`, `docs/P1_KERNEL_TRACE_ASSESSMENT.md`, `docs/P1_OVERHEAD_BENCHMARK.md`, `docs/P1_ACCEPTANCE_REPORT.md`, `docs/P2_ACCEPTANCE_REPORT.md`, `docs/QEMU_TARGET.md` | Publication boundary, release packaging and offline verification, tutorial, demo storyboard, human submission checklist, explicit P1 capability assessments with non-claims and the QEMU target bring-up/validation record. |
 | Review records | `docs/SECURITY_REVIEW.md`, `docs/CLEANROOM_REPORT.md` | QA-05 security/compliance findings and the QA-04 public-tree dry-run results, including honest NOT_RUN markers. |
@@ -67,8 +67,7 @@ password assignments. Results and edits:
   such as `D:\vm-images\...`. None contains a username or a user profile path.
 - No private keys, host keys, tokens or passwords are present. Host tests use
   obviously synthetic token strings and are labelled as tests.
-- No `LICENSE` file was added: licensing is a decision for the repository owner.
-  `README.md` states "licence pending" and grants nothing.
+- `LICENSE` (Apache-2.0, verbatim from apache.org) and `NOTICE` (copyright 2026 Hanpeng Ma) were added on the owner's instruction of 2026-12-06.
 - `.gitignore` adds `_tmp_*` so one-off local scripts cannot slip into the
   public set.
 
@@ -85,6 +84,8 @@ AGENTS.md
 CHANGELOG.md
 CONTRIBUTING.md
 README.md
+LICENSE
+NOTICE
 SECURITY.md
 THIRD_PARTY_NOTICES.md
 codelab/.gitignore

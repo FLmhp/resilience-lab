@@ -1,8 +1,8 @@
 # Third-party notices
 
 This file records third-party components used by ResilienceLab and the licence
-metadata observed for them. It does not change the project's licence state:
-there is no `LICENSE` file and nothing here grants rights to the project.
+metadata observed for them. ResilienceLab itself is licensed under the Apache
+License, Version 2.0 (`LICENSE`, `NOTICE`); this file does not change that.
 
 Versions below are taken from `host/requirements.lock`, `ui/package.json` and
 `ui/package-lock.json`. Licence identifiers were read from the installed
@@ -109,8 +109,10 @@ MIT" would be false.
 
 ## Project licence state
 
-**Licence pending: to be chosen by the repository owner.** No `LICENSE` file is
-included. This notice does not grant a licence to ResilienceLab itself.
+ResilienceLab is licensed under the **Apache License, Version 2.0**, copyright
+2026 Hanpeng Ma (`LICENSE`, `NOTICE`). The licence covers this repository only,
+not the third-party components above or the QNX SDP, guest images, VMware or
+QEMU.
 
 ## Unknowns
 

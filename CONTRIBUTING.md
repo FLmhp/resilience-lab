@@ -5,9 +5,9 @@ welcome when they keep the evidence honest and the frozen contracts stable.
 
 ## Licensing and publication
 
-- There is no `LICENSE` file. Licensing is the repository owner's decision.
-  Do not add a licence file, choose a licence, or add licence headers to
-  source files.
+- The project is licensed under the Apache License, Version 2.0 (`LICENSE`,
+  `NOTICE`). By contributing you agree your contribution is under the same
+  licence. Do not add licence headers to source files or change the licence.
 - Do not commit `.env.local`, `artifacts/`, SDK files, VM images, credentials,
   raw logs, receipts or private paths.
 - Do not publish evidence, screenshots or logs without review. `artifacts/`

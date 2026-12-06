@@ -1,0 +1,8 @@
+ResilienceLab
+Copyright 2026 Hanpeng Ma
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes third-party software under its own licences; see THIRD_PARTY_NOTICES.md.
+It does not include or redistribute the QNX SDP, QNX headers or libraries, QNX or
+Windows guest images, VMware products or QEMU binaries.

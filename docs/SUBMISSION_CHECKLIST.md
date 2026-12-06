@@ -19,7 +19,7 @@ and never counts them as a PASS.
 | --- | --- | --- |
 | Project is new or substantially upgraded during the contest, with a traceable history | HUMAN_REQUIRED | Local baseline `baseline-p0-g3` exists; the owner must confirm the contest history and approve the exact public version. |
 | Public GitHub/GitLab/Bitbucket repository, anonymously reachable | HUMAN_REQUIRED | No remote exists. Publishing requires the owner's approval. |
-| Recognizable open-source licence in the repository | HUMAN_REQUIRED | Licence pending by owner decision; no `LICENSE` file is added here. |
+| Recognizable open-source licence in the repository | DONE (local) | Apache-2.0 `LICENSE` and `NOTICE` (copyright 2026 Hanpeng Ma) are in the tree; GitHub detection is checked after publication. |
 | Repo contains source, legally distributable assets and reproducible build/run instructions | DONE | `README.md`, `docs/TUTORIAL.md`, `docs/quickstart.md`, `scripts/rl.ps1`, `host/requirements.lock`, `ui/package-lock.json`. Clean-copy host/UI checks are recorded in `docs/STATUS.md` (T11). |
 | QNX version, target and toolchain are stated | DONE | QNX 8.0.0 x86_64, `gcc_ntox86_64`, GCC 12.2.0; `docs/environment.md`, `docs/quickstart.md`, `target/sdv.mk`. |
 | Real QNX association with source paths, functions and build/run evidence | DONE | `target/common/ipc.hpp`, `target/supervisor/main.cpp`, `target/workloads/control.cpp`; build/run IDs and the formal matrix are recorded in `docs/STATUS.md`. Raw logs stay local. |
