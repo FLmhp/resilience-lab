@@ -73,7 +73,7 @@ Recovery claims need generation-aware evidence. A time-ordered log is not a caus
 
 ## What's next
 
-Grant the guest the privileges needed for kernel tracing and a native resource manager, validate on QEMU and physical hardware, and add HAM if the SDK provides it.
+Grant the guest the privileges needed for kernel tracing and a native resource manager, repeat the full matrix on QEMU and validate on physical hardware, and add HAM if the SDK provides it.
 
 ## Built with
 
@@ -88,7 +88,7 @@ QNX SDP 8.0, C++17, Python 3.12, FastAPI, React, TypeScript, ECharts, Vite, VMwa
 - Multi-target: architecture only; no second QNX node was run.
 - No LLM is integrated; diagnostics are rule-based.
 - No physical hardware was tested; no safety certification is claimed.
-- QEMU: see `docs/QEMU_TARGET.md` for the actual state. Do not claim QEMU validation unless that file records a passing run.
+- QEMU: build instructions target QNX 8.0 x86_64 on VMware and QEMU. On QEMU (TCG) the protected Fusion-crash case passed once at 3 vCPU with 229.992 ms recovery; at 2 vCPU it failed twice. The full matrix was not run on QEMU, and QEMU timings are not hardware results.
 
 ## AI-use disclosure (owner must confirm the wording)
 

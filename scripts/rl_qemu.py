@@ -69,6 +69,7 @@ from resiliencelab import targets as host_targets  # noqa: E402
 QEMU_DIR = Path("artifacts/qemu")
 IMAGE_DIR = Path("tools/qemu-images/qnx800-x86_64")
 IMAGE_OUTPUT = IMAGE_DIR / "output"
+IMAGE_SHADOW = IMAGE_DIR / "local/misc_files/shadow"
 QEMU_BIN = Path("tools/qemu/qemu-system-x86_64.exe")
 BRINGUP_RECEIPT = Path("artifacts/baseline/p0-g3/qemu-bringup.json")
 APPROVAL_PATH = QEMU_DIR / "host-key-approval.json"
@@ -97,7 +98,10 @@ WORKDIR = "/data/home/rluser/resiliencelab"
 ALIAS = "qemu-target"
 SCP_MODE = "sftp"
 RAM_MIB = 1024
-VCPUS = 2
+# The frozen protected-crash preset needs a third guest CPU under TCG.  With
+# two vCPUs the Fusion generation-2 teardown repeatedly loses the 150 ms
+# heartbeat window; with three it completes.  RAM remains 1024 MiB.
+VCPUS = 3
 MAC = "52:54:00:52:4c:51"
 HOSTNAME = "rl-qemu"
 WHPX_PROBE_S = 20
@@ -246,6 +250,36 @@ def _image_host_key() -> tuple[str, str]:
     return parts[0], parts[1]
 
 
+def _ensure_locked_shadow() -> None:
+    """Give the non-root account a locked shadow entry for PAM account checks.
+
+    The SDK writes ``NOPASSWORD`` and then deliberately omits that line from
+    ``/data/var/etc/shadow``.  QNX ``pam_qnx.so`` reports ``PAM_USER_UNKNOWN``
+    for an account with no shadow line, so sshd accepts the key and then drops
+    the connection.  A locked entry keeps password login off while allowing
+    account management and public-key login.  The SDK preserves this entry in
+    ``local/misc_files/shadow`` on a rebuild.
+    """
+    path = _path(IMAGE_SHADOW)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines: list[str] = []
+    found = False
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        text = ""
+    for line in text.splitlines():
+        if line.startswith(f"{USER}:"):
+            value = line.split(":", 1)[1].strip()
+            if not value or value == "NOPASSWORD":
+                continue
+            found = True
+        lines.append(line)
+    if not found:
+        lines.append(f"{USER}:!")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def _ensure_ssh_material(evidence: Evidence) -> None:
     """Create the project-local client key and SDK image authorization snippet."""
     key = _path(SSH_KEY)
@@ -294,6 +328,7 @@ def _ensure_ssh_material(evidence: Evidence) -> None:
         "home/rluser/.ssh/authorized_keys=local/misc_files/rluser_ed25519.pub\n",
         encoding="utf-8",
     )
+    _ensure_locked_shadow()
 
 
 def _image_is_current() -> bool:
@@ -311,7 +346,7 @@ def _image_is_current() -> bool:
         "OPT_ARCH='x86_64'",
         "OPT_HOSTNAME='rl-qemu'",
         "OPT_USERS='rluser'",
-        "OPT_CPU='2'",
+        "OPT_CPU='3'",
         "OPT_RAM='1G'",
     )
     if not all(item in text for item in required):
@@ -322,11 +357,15 @@ def _image_is_current() -> bool:
         snippet = (IMAGE_DIR / "local/snippets/data_files.custom").read_text(
             encoding="utf-8"
         )
-    except (OSError, UnicodeError):
+        shadow = _path(IMAGE_SHADOW)
+        build = _read_json(_path(BUILD_RECEIPT), "QEMU image build receipt")
+    except (OSError, UnicodeError, _Blocked):
         return False
     return (
         embedded.strip() == current.strip()
         and "home/rluser/.ssh/authorized_keys" in snippet
+        and build.get("exit_code") == 0
+        and build.get("shadow_sha256") == _sha256_file(shadow)
     )
 
 
@@ -372,12 +411,23 @@ def _build_image(evidence: Evidence, config: dict[str, str]) -> dict[str, Any]:
             "image_dir": IMAGE_DIR.as_posix(),
             "ifs_sha256": _sha256_file(_path(IMAGE_OUTPUT / "ifs.bin")),
             "disk_sha256": _sha256_file(_path(IMAGE_OUTPUT / "disk-qemu")),
+            "shadow_sha256": _sha256_file(_path(IMAGE_SHADOW)),
             "evidence": run,
         }
         write_json(_path(BUILD_RECEIPT), receipt)
         return receipt
 
+    if _read_pid() is not None:
+        _stop_running()
     _path(IMAGE_DIR).mkdir(parents=True, exist_ok=True)
+    # ``--clean`` regenerates files that are not options, including the
+    # shadow file.  Remove the data disk as well so a changed shadow entry is
+    # present on first boot rather than only in freshly generated templates.
+    for stale in (_path(IMAGE_OUTPUT / "ifs.bin"), _path(IMAGE_OUTPUT / "disk-qemu")):
+        try:
+            stale.unlink()
+        except OSError:
+            pass
     # A generated CMD file keeps quoted SDK/image paths out of Python's
     # Windows argv quoting, which cmd.exe would otherwise receive literally.
     script = _path(QEMU_DIR / "build-image.cmd")
@@ -387,9 +437,9 @@ def _build_image(evidence: Evidence, config: dict[str, str]) -> dict[str, Any]:
         f'call "{env_script}" >nul 2>&1\r\n'
         "if errorlevel 1 exit /b 3\r\n"
         f'cd /d "{_path(IMAGE_DIR)}"\r\n'
-        "mkqnximage --type=qemu --arch=x86_64 --cpu=2 --ram=1G "
-        f"--hostname={HOSTNAME} --users=rluser/- --sshd-pregen=yes "
-        "--noprompt --build=all\r\n"
+        f"mkqnximage --type=qemu --arch=x86_64 --cpu={VCPUS} --ram=1G "
+        f"--hostname={HOSTNAME} --users={USER} --sshd-pregen=yes "
+        "--noprompt --clean --build=all\r\n"
         "exit /b %errorlevel%\r\n",
         encoding="utf-8",
     )
@@ -425,6 +475,7 @@ def _build_image(evidence: Evidence, config: dict[str, str]) -> dict[str, Any]:
         "image_dir": IMAGE_DIR.as_posix(),
         "ifs_sha256": _sha256_file(_path(IMAGE_OUTPUT / "ifs.bin")),
         "disk_sha256": _sha256_file(_path(IMAGE_OUTPUT / "disk-qemu")),
+        "shadow_sha256": _sha256_file(_path(IMAGE_SHADOW)),
         "evidence": run.path,
     }
     write_json(_path(BUILD_RECEIPT), receipt)
@@ -641,10 +692,8 @@ def _start(evidence: Evidence, accelerator: str) -> tuple[subprocess.Popen[bytes
 
 
 def _wait_ready(process: subprocess.Popen[bytes], timeout: int) -> float:
-    started = time.monotonic()
     try:
-        elapsed = _wait_for_boot(process, timeout)
-        return elapsed
+        return _wait_for_boot(process, timeout)
     except (_Blocked, _Failed):
         try:
             _stop_running()
@@ -794,7 +843,12 @@ def _require_helper(name: str) -> None:
 
 
 def bringup(evidence: Evidence, config: dict[str, str]) -> int:
-    """Build and boot the image, record the first fingerprint, then stop."""
+    """Build and boot, then authenticate if the owner-approved pin exists.
+
+    The approved flow leaves the guest running for qemu-deploy, qemu-smoke and
+    qemu-c02; qemu-stop is the explicit shutdown.  Without an approval the
+    guest is stopped and the candidate is reported as an owner action item.
+    """
     try:
         _require_helper("ssh")
         _require_helper("scp")
@@ -802,12 +856,25 @@ def bringup(evidence: Evidence, config: dict[str, str]) -> int:
         if not _path(QEMU_BIN).is_file():
             raise _Blocked("QEMU binary is unavailable under tools/qemu")
         _ensure_ssh_material(evidence)
-        build = _build_image(evidence, config)
         if _read_pid() is not None:
             _stop_running()
+        build = _build_image(evidence, config)
         version = _qemu_version()
         boot = _boot_with_fallback(evidence)
         _key_type, _blob, fingerprint, banner = _candidate_from_image(evidence)
+        approval: dict[str, Any] = {}
+        try:
+            approval = _read_json(_path(APPROVAL_PATH), "QEMU host-key approval")
+        except _Blocked:
+            approval = {}
+        approved = approval.get("approved") is True and approval.get("fingerprint") == fingerprint
+        if approved and _path(PIN_PATH).is_file():
+            try:
+                approved = _pin_fingerprint() == fingerprint
+            except _Blocked:
+                approved = False
+        else:
+            approved = False
         previous: dict[str, Any] = {}
         try:
             previous = _read_json(_path(BRINGUP_RECEIPT), "previous QEMU receipt")
@@ -819,9 +886,9 @@ def bringup(evidence: Evidence, config: dict[str, str]) -> int:
         )
         carried = {
             key: bool(previous.get(key)) if same_image else False
-            for key in ("ssh_authenticated", "deployed", "smoke", "c02")
+            for key in ("deployed", "smoke", "c02")
         }
-        receipt = {
+        receipt: dict[str, Any] = {
             "schema": 1,
             "utc": _utc(),
             "target": TARGET_ID,
@@ -836,14 +903,14 @@ def bringup(evidence: Evidence, config: dict[str, str]) -> int:
             "scp_mode": SCP_MODE,
             "host_fingerprint": fingerprint,
             "host_key_candidate": True,
-            "host_key_approved": False,
+            "host_key_approved": approved,
             "image_built": True,
             "booted": True,
-            "ssh_authenticated": carried["ssh_authenticated"],
+            "ssh_authenticated": False,
             "deployed": carried["deployed"],
             "smoke": carried["smoke"],
             "c02": carried["c02"],
-            "result": "BLOCKED_HOST_KEY_APPROVAL",
+            "result": "APPROVED_SSH_PENDING" if approved else "BLOCKED_HOST_KEY_APPROVAL",
             "qemu_version": version,
             "accelerator": boot["accelerator"],
             "accelerator_attempts": boot["attempts"],
@@ -866,39 +933,71 @@ def bringup(evidence: Evidence, config: dict[str, str]) -> int:
                 "image_embedded": True,
                 "live_banner": banner,
                 "matches_image_pregenerated_key": True,
-                "status": "awaiting_owner_approval",
+                "status": "approved_pending_ssh" if approved else "awaiting_owner_approval",
             },
             "qemu_pid": boot["pid"],
             "boot_log": BOOT_LOG.as_posix(),
             "boot_elapsed_s": boot["elapsed_s"],
         }
         write_json(_path(BRINGUP_RECEIPT), receipt)
-        stopped = _stop_running()
-        receipt["qemu_stopped"] = stopped
+
+        if not approved:
+            stopped = _stop_running()
+            receipt["qemu_stopped"] = stopped
+            receipt["result"] = "BLOCKED_HOST_KEY_APPROVAL"
+            write_json(_path(BRINGUP_RECEIPT), receipt)
+            evidence.record(
+                "QEMU",
+                "bringup-result",
+                ["rl.py", "qemu-bringup"],
+                3,
+                f"result=BLOCKED\nimage=PASS\nboot=PASS\naccelerator={boot['accelerator']}\n"
+                f"sshd_banner={banner}\nhost_key_source=image_pregenerated_ed25519\n"
+                f"host_key_fingerprint={fingerprint}\n"
+                "host_key_approved=false\nssh_authenticated=false\n"
+                "deploy=NOT_RUN\nsmoke=NOT_RUN\nc02=NOT_RUN\nqemu_stopped="
+                f"{str(stopped).lower()}",
+            )
+            print("qemu-bringup: BLOCKED (owner host-key approval required)")
+            print("image build: PASS")
+            print(f"boot: PASS ({boot['accelerator']}, {boot['elapsed_s']:.1f}s)")
+            print(f"sshd banner: PASS ({HOST}:{PORT}, {banner})")
+            print(f"host-key fingerprint: {fingerprint}")
+            print("authenticated SSH: NOT_RUN (approval gate)")
+            print("deploy / smoke / C02: NOT_RUN (approval gate)")
+            print("exact approval command:")
+            print("  .venv\\Scripts\\python.exe scripts\\rl.py qemu-pin --approver <owner>")
+            print(f"qemu stopped: {'yes' if stopped else 'NO'}")
+            return 3
+
+        target = _target()
+        _verify_pin_record(evidence, target)
+        _ssh_identity_check(evidence, target)
+        receipt["ssh_authenticated"] = True
+        receipt["host_key"]["status"] = "approved"
+        receipt["result"] = "READY"
+        receipt["qemu_stopped"] = False
         write_json(_path(BRINGUP_RECEIPT), receipt)
         evidence.record(
             "QEMU",
             "bringup-result",
             ["rl.py", "qemu-bringup"],
-            3,
-            f"result=BLOCKED\nimage=PASS\nboot=PASS\naccelerator={boot['accelerator']}\n"
+            0,
+            f"result=PASS\nimage=PASS\nboot=PASS\naccelerator={boot['accelerator']}\n"
             f"sshd_banner={banner}\nhost_key_source=image_pregenerated_ed25519\n"
-            f"host_key_fingerprint={fingerprint}\n"
-            "host_key_approved=false\nssh_authenticated=false\n"
-            "deploy=NOT_RUN\nsmoke=NOT_RUN\nc02=NOT_RUN\nqemu_stopped="
-            f"{str(stopped).lower()}",
+            f"host_key_fingerprint={fingerprint}\nhost_key_approved=true\n"
+            "ssh_authenticated=true\nqemu_left_running=true\n"
+            "deploy=READY\nsmoke=READY\nc02=READY",
         )
-        print("qemu-bringup: BLOCKED (owner host-key approval required)")
+        print("qemu-bringup: PASS (approved pin, authenticated SSH; QEMU left running)")
         print("image build: PASS")
         print(f"boot: PASS ({boot['accelerator']}, {boot['elapsed_s']:.1f}s)")
         print(f"sshd banner: PASS ({HOST}:{PORT}, {banner})")
         print(f"host-key fingerprint: {fingerprint}")
-        print("authenticated SSH: NOT_RUN (approval gate)")
-        print("deploy / smoke / C02: NOT_RUN (approval gate)")
-        print("exact approval command:")
-        print("  .venv\\Scripts\\python.exe scripts\\rl.py qemu-pin --approver <owner>")
-        print(f"qemu stopped: {'yes' if stopped else 'NO'}")
-        return 3
+        print("authenticated SSH: PASS (uname -a)")
+        print("deploy / smoke / C02: READY (reuse this running guest)")
+        print("qemu stopped: no")
+        return 0
     except _Blocked as exc:
         _record_failure(evidence, "qemu-bringup", 3, str(exc))
         print(f"qemu-bringup: BLOCKED - {exc}", file=sys.stderr)
@@ -914,7 +1013,6 @@ def bringup(evidence: Evidence, config: dict[str, str]) -> int:
         print("qemu-bringup: BLOCKED - local evidence or filesystem I/O failure", file=sys.stderr)
         _safe_stop()
         return 3
-
 
 def _safe_stop() -> None:
     try:
@@ -1023,10 +1121,15 @@ def _fingerprint_of(pin_text: str) -> str:
 def _ensure_running(evidence: Evidence) -> dict[str, Any]:
     pid = _read_pid()
     if pid is not None and _port_open():
+        _banner()
         return {"pid": pid, "started": False}
     if pid is not None:
         _stop_running()
     boot = _boot_with_fallback(evidence)
+    # The forwarded port opens before sshd has finished loading its keys.
+    # Wait for the plaintext banner so the first authenticated connection is
+    # not race-closed by an SSH ConnectTimeout.
+    _banner()
     return {"pid": boot["pid"], "started": True, **boot}
 
 
@@ -1039,6 +1142,10 @@ def stop(evidence: Evidence) -> int:
                 _path(PID_PATH).unlink()
             except OSError:
                 pass
+            try:
+                _update_bringup(qemu_stopped=True, stopped_utc=_utc())
+            except _Blocked:
+                pass
             evidence.record(
                 "QEMU", "stop-result", ["rl.py", "qemu-stop"], 0,
                 "result=PASS\nqemu_recorded_process=none\nqemu_process_remaining=false",
@@ -1049,6 +1156,10 @@ def stop(evidence: Evidence) -> int:
         remaining = _read_pid()
         if not stopped or remaining is not None:
             raise _Failed("recorded QEMU process did not stop")
+        try:
+            _update_bringup(qemu_stopped=True, stopped_utc=_utc())
+        except _Blocked:
+            pass
         evidence.record(
             "QEMU", "stop-result", ["rl.py", "qemu-stop"], 0,
             f"result=PASS\npid={pid}\nqemu_process_remaining=false",

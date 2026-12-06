@@ -54,7 +54,7 @@ hardware real-time results.
 | Kernel tracing (P1-03) | **BLOCKED** | `tracelogger` start is `Operation not permitted` for the unprivileged runner. No kernel trace was captured or is claimed. |
 | HAM integration (P1-04) | **BLOCKED/DEFERRED** | The installed SDP has HAM documentation but no `ham`, `hamctrl`, `libham` or header. The supervisor remains the only recovery backend. |
 | Native resource manager (P2-02) | **BLOCKED** | The optional binary cross-compiles but exits 20 with `RESMGR_UNAVAILABLE reason=pathspace_denied errno=1`; the account cannot register `/dev/resiliencelab`. Read, query and fault expiry are `NOT_RUN`. |
-| QEMU target (QA-06) | **Image build, boot and sshd transport PASS; authenticated SSH BLOCKED; deploy/smoke/C02 NOT_RUN** | Blocked on the owner's first host-key approval. No QEMU result is part of the matrix. See [docs/QEMU_TARGET.md](docs/QEMU_TARGET.md). |
+| QEMU target (QA-06) | **PASS at 3 vCPU (QEMU TCG); the 2-vCPU C02 run FAILS** | Image build, boot, pinned authenticated SSH, deploy, smoke and one protected C02 crash passed on a 3-vCPU, 1 GiB QEMU guest (run `6b68d45d-358d-4a4e-b463-adce6a8f85ab`, recovery 229.992 ms against the 500 ms limit). At 2 vCPU the same C02 aborted twice under TCG. Only one C02 run was made; QEMU timings are not part of the matrix and are not hardware results. See [docs/QEMU_TARGET.md](docs/QEMU_TARGET.md). |
 
 ### What the core implements
 
@@ -142,11 +142,10 @@ under `artifacts/build/<build-id>/`; `target-deploy` rechecks the manifest and
 remote SHA-256 values over the pinned SFTP path and refuses an unverified build.
 
 The live evidence in this README comes from the project-owned VMware
-Workstation QNX 8.0.0 x86_64 guest (2 vCPU, 2048 MiB). The separate QEMU target
-reached image build PASS, boot PASS and sshd transport PASS, but authenticated
-SSH is BLOCKED on the owner's first host-key approval and deploy/smoke/C02 are
-NOT_RUN; no QEMU result is part of the matrix. See
-[docs/QEMU_TARGET.md](docs/QEMU_TARGET.md). The QNX SDP, guest images, VMware
+Workstation QNX 8.0.0 x86_64 guest (2 vCPU, 2048 MiB). A separate QEMU (TCG) target
+ran deploy, smoke and one protected C02 crash at 3 vCPU / 1 GiB; at 2 vCPU that
+C02 failed. QEMU results are cross-validation only and are not part of the
+matrix. See [docs/QEMU_TARGET.md](docs/QEMU_TARGET.md). The QNX SDP, guest images, VMware
 products and local QEMU artifacts are not redistributed.
 
 ## Quickstart (Windows)
@@ -287,9 +286,11 @@ IDs, commands and the parent gate reviews.
   HAM is `BLOCKED/DEFERRED`, and the native resource manager is `BLOCKED`
   (`pathspace_denied`). The dashboard shows these as Unsupported or Disabled
   with their real reasons and no timeline.
-- **QEMU:** image build, boot and sshd transport passed, but authenticated SSH
-  is blocked on the owner's first host-key approval; deployment, smoke and C02
-  on QEMU are `NOT_RUN`. No QEMU result is in the evidence.
+- **QEMU:** one protected C02 run passed on a 3-vCPU TCG guest. The same C02
+  failed twice at 2 vCPU because the restarted service missed its teardown
+  window under software emulation, so no QEMU result is claimed for the
+  2-vCPU configuration. Only one QEMU C02 run exists; the full matrix was not
+  repeated on QEMU.
 - **Targets:** the multi-target architecture is single-node only; a second QNX
   VM and multi-node runs are `NOT_RUN`. No physical hardware was tested.
 - **Diagnostics:** deterministic and rule-based only. No LLM is integrated, no

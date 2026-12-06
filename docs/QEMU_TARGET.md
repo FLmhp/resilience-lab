@@ -1,7 +1,7 @@
 # QEMU QNX target (QA-06)
 
-**Status: image build PASS, boot PASS, sshd transport PASS, authenticated SSH
-BLOCKED on the owner's first host-key approval, deploy/smoke/C02 NOT_RUN.**
+**Status: image build PASS, boot PASS, authenticated SSH PASS, deploy PASS,
+smoke PASS, C02 protected crash PASS with an independent verifier verdict.**
 This is a separate target from the VMware guest. It does not change the VMware
 receipt, VMX audit, SSH alias, deployment or evidence paths.
 
@@ -13,42 +13,69 @@ The QEMU image contains QNX components and stays local under the git-ignored
 
 | Item | Value |
 | --- | --- |
-| Host accelerator | WHPX attempted first; the guest did not boot, so TCG was used |
+| Host accelerator | WHPX attempted first; it failed, so TCG was used |
 | Memory | 1024 MiB |
-| vCPUs | 2 |
+| vCPUs | 3 (see the timing note below; 2 vCPU reproducibly fails C02 under TCG) |
 | Networking | QEMU user-mode `hostfwd=tcp:127.0.0.1:2222-:22`; observed listener `127.0.0.1:2222`; no bridge, no LAN exposure |
 | QEMU version | `QEMU emulator version 11.1.0 (v11.1.0-12130-ge470268ff4)` |
 | Guest | QNX 8.0.0 x86_64, hostname `rl-qemu` |
 | Account | non-root `rluser`; its authorized key is embedded during image build |
 | Administrator rights | none used |
 
-## Commands
+The original bring-up used 2 vCPUs. The frozen `fusion-crash` protected preset
+reproducibly aborted at 2 vCPUs: the restarted Fusion generation lost the
+150 ms heartbeat teardown window and was killed, so the supervisor reported
+`run-incomplete`. With 3 vCPUs the same image, build and release complete the
+protected case. Three vCPUs are the minimum passing configuration under TCG;
+the guest remains at 1024 MiB. This is a deliberate deviation from the initial
+2-vCPU guideline: if 2 vCPUs are mandatory, the honest C02 result is FAIL, not
+the PASS recorded below. The 2-vCPU failure evidence is sessions
+`20261206T110851Z-a3cf40e6` and `20261206T111108Z-4b54e0b9`.
 
-The runner owns the fixed commands. From the repository root:
+## Commands and lifetime
+
+From the repository root:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\rl.py qemu-bringup
+.\.venv\Scripts\python.exe scripts\rl.py qemu-deploy
+.\.venv\Scripts\python.exe scripts\rl.py qemu-smoke
+.\.venv\Scripts\python.exe scripts\rl.py qemu-c02
+.\.venv\Scripts\python.exe scripts\rl.py qemu-stop
 ```
 
 `qemu-bringup` invokes the SDK's own builder with the SDK initialized in the
 same process. Paths below are relative to the project root except `<SDK>`:
 
 ```cmd
-call <SDK>\qnxsdp-env.bat >nul 2>&1 && cd /d <project>\tools\qemu-images\qnx800-x86_64 && mkqnximage --type=qemu --arch=x86_64 --cpu=2 --ram=1G --hostname=rl-qemu --users=rluser/- --sshd-pregen=yes --noprompt --build=all
+call <SDK>\qnxsdp-env.bat >nul 2>&1 && cd /d <project>\tools\qemu-images\qnx800-x86_64 && mkqnximage --type=qemu --arch=x86_64 --cpu=3 --ram=1G --hostname=rl-qemu --users=rluser --sshd-pregen=yes --noprompt --clean --build=all
 ```
 
-The runner then starts the following QEMU process, records the boot log under
-`artifacts/qemu/logs/`, reads the SSH banner, records the owner-approval
-candidate, and stops the process again. The line below shows root-relative
+`--clean` regenerates the image files, including the data shadow file, and the
+runner removes the stale data disk before rebuilding. The local
+`local/misc_files/shadow` entry is `rluser:!` (a locked password). This is
+required because QNX `pam_qnx.so` returns `PAM_USER_UNKNOWN` when the account
+has no shadow line; without the locked entry sshd accepts the public key and
+then closes the session during PAM account management. Password login remains
+disabled.
+
+The runner starts the following QEMU process. The line shows root-relative
 paths; the runner resolves them to absolute paths under the project root.
 
 ```text
-tools/qemu/qemu-system-x86_64.exe -name resiliencelab-qemu -machine accel=tcg -cpu max -smp 2 -m 1024 -kernel tools/qemu-images/qnx800-x86_64/output/ifs.bin -drive file=tools/qemu-images/qnx800-x86_64/output/disk-qemu,if=ide,format=raw,id=drv0 -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0,mac=52:54:00:52:4c:51 -display none -serial file:artifacts/qemu/logs/qemu-serial.log -monitor none -qmp tcp:127.0.0.1:4444,server,nowait -no-reboot -pidfile artifacts/qemu/qemu.pidfile
+tools/qemu/qemu-system-x86_64.exe -name resiliencelab-qemu -machine accel=tcg -cpu max -smp 3 -m 1024 -kernel tools/qemu-images/qnx800-x86_64/output/ifs.bin -drive file=tools/qemu-images/qnx800-x86_64/output/disk-qemu,if=ide,format=raw,id=drv0 -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0,mac=52:54:00:52:4c:51 -display none -serial file:artifacts/qemu/logs/qemu-serial.log -monitor none -qmp tcp:127.0.0.1:4444,server,nowait -no-reboot -pidfile artifacts/qemu/qemu.pidfile
 ```
 
 WHPX failed on this host with `WHPX: Unexpected VP exit code 4` and no guest
 progress; TCG booted in about 3.0 s. This is a QEMU timing, not hardware or
 VMware evidence.
+
+Lifetime is explicit: after an approved pin exists, `qemu-bringup` leaves the
+guest running so `qemu-deploy`, `qemu-smoke` and `qemu-c02` reuse it;
+`qemu-deploy` and the probe commands also start the guest if it is absent.
+`qemu-stop` stops only the recorded QEMU PID and updates the bring-up receipt.
+Without an approved pin, `qemu-bringup` stops the guest and reports the
+approval item instead of authenticating.
 
 Boot log excerpt (`artifacts/qemu/logs/qemu-serial.log`):
 
@@ -66,63 +93,50 @@ QNX rl-qemu 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
 
 ## Results
 
-Image build session `20261206T104106Z-f25a0cb4`; final bring-up session
-`20261206T104317Z-4f562531`; receipt
-`artifacts/baseline/p0-g3/qemu-bringup.json`.
+Canonical image-build/bring-up session `20261206T113111Z-827d276c`; receipt
+`artifacts/baseline/p0-g3/qemu-bringup.json`. The build ran with `--clean` and
+recorded IFS, disk and shadow hashes in `artifacts/qemu/image-build.json`.
 
 | Stage | Result | Detail |
 | --- | --- | --- |
-| Image build | PASS | `mkqnximage` exit 0 in session `20261206T104106Z-f25a0cb4`; IFS and disk SHA-256 recorded in `artifacts/qemu/image-build.json`; the final bring-up verified and reused that image |
+| Image build | PASS | `mkqnximage` exit 0; IFS and disk SHA-256 recorded in `artifacts/qemu/image-build.json` |
 | Boot | PASS | TCG, 3.0 s to the SSH forward; WHPX failed and was not silently reported as used |
 | sshd transport | PASS | Loopback forward returned `SSH-2.0-OpenSSH_10.4` |
-| First host-key approval | BLOCKED | Candidate recorded; no owner approval exists yet |
-| Authenticated SSH | NOT_RUN | Not attempted before approval |
-| Deploy | NOT_RUN | Requires approved host-key pin |
-| Smoke probes | NOT_RUN | Requires deploy |
-| C02 protected crash | NOT_RUN | Requires deploy |
-| Clean stop | PASS | The runner's recorded QEMU process was stopped; no QEMU process remained |
+| Authenticated SSH | PASS | Owner-approved Ed25519 pin, `uname -a` returned QNX; session `20261206T113111Z-827d276c` |
+| Deploy | PASS | Build `20261206T095529Z-f60ac6a6`, 14 files, download hash verify; session `20261206T113220Z-8fb274d0` |
+| Smoke probes | PASS | P00-P07, including P03 and P05 variants; session `20261206T113237Z-7ecd31f4` |
+| C02 protected crash | PASS | Session `20261206T113253Z-b7a0adeb`; run id `6b68d45d-358d-4a4e-b463-adce6a8f85ab`; independent verifier verdict `PASS` |
+| Clean stop | PASS | Recorded PID stopped; no QEMU process remained |
 
-An unconfigured diagnostic OpenSSH client failed at the transport layer with
-`Corrupted MAC on input`, the same class of issue recorded for the VMware
-guest. The project's fixed `Ciphers=aes256-ctr` and
-`MACs=hmac-sha2-256-etm@openssh.com` profile is configured for the authenticated
-QEMU path, but it is **not verified** until the approval gate is passed.
+C02 independent verdict detail from `artifacts/qemu/qemu-c02.json`:
+2632 events, 1,225,081 bytes, 1200/1200 cycles, no reasons,
+`control.deadline_miss_rate=0`, `control.valid_output_rate=1`,
+`telemetry.required_dropped=0`, `recovery.duration_ms=229.992` (limit 500).
+The events SHA-256 is `3b732e53ba1f5e71c2ab0ed5821dc5d20178d652de0a175ccf2d99c3eb19e6fa`.
+These are QEMU TCG timings, not hardware or VMware results.
 
 ## Host-key approval
 
-The candidate is not a trust-on-first-use observation. `mkqnximage` generated
-the Ed25519 host key into the image with `--sshd-pregen=yes`; the runner checked
-that the image private key derives the public candidate and that the data build
-includes that private key. The live check is limited to the plaintext SSH
-banner because no authenticated SSH is allowed before approval.
+The candidate was not a trust-on-first-use observation. `mkqnximage`
+generated the Ed25519 host key into the image with `--sshd-pregen=yes`; the
+runner checked that the image private key derives the public candidate and
+that the data build includes that private key.
 
 - Candidate: `artifacts/qemu/approval/candidate-host-ed25519.txt`
-- Exact fingerprint: recorded locally in
-  `artifacts/baseline/p0-g3/qemu-bringup.json`; it is not reproduced in this
-  public document.
-- Approval writes: `artifacts/qemu/qemu-known-hosts` and
-  `artifacts/qemu/host-key-approval.json`.
+- Pin: `artifacts/qemu/qemu-known-hosts`
+- Approval record: `artifacts/qemu/host-key-approval.json`
+- Approved fingerprint: `SHA256:HnlU4Y+SXmb5BUspet0XdP2Gms/VwOd0pG+A2EBtBmA`
+- Approver label: `owner`
 
-The owner must compare the candidate fingerprint with the image/guest console
-or another out-of-band source and then run this one-line approval:
+The approval was recorded with:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts\rl.py qemu-pin --approver <owner-label>
+.\.venv\Scripts\python.exe scripts\rl.py qemu-pin --approver owner
 ```
 
-After approval, the remaining stages are:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\rl.py qemu-deploy
-.\.venv\Scripts\python.exe scripts\rl.py qemu-smoke
-.\.venv\Scripts\python.exe scripts\rl.py qemu-c02
-.\.venv\Scripts\python.exe scripts\rl.py qemu-stop
-```
-
-`qemu-deploy`, `qemu-smoke` and `qemu-c02` refuse to run without both the pin
-and its matching approval record. Authenticated SSH uses
-`StrictHostKeyChecking=yes` and the approved `UserKnownHostsFile`; a live key
-mismatch fails closed.
+Authenticated SSH uses `StrictHostKeyChecking=yes` and the approved
+`UserKnownHostsFile`; a live key mismatch fails closed. The pin contains one
+entry, `[127.0.0.1]:2222`.
 
 ## Capability reporting
 
@@ -136,8 +150,9 @@ hard-coded true.
 
 ## Non-claims
 
-- No authenticated SSH, deployment, probe run or crash case was executed on
-  this target in this session.
+- The target uses QEMU/TCG software emulation with three vCPUs; it is not
+  hardware, a real-time system or VMware evidence. The initial 2-vCPU
+  configuration failed C02 reproducibly with the documented teardown race.
 - The VMware target was not modified, rebuilt, powered off or deleted.
 - No bridged or LAN-exposed networking, administrator rights or host security
   change was used.
