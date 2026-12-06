@@ -102,6 +102,7 @@ class FakeRunner:
         token: str,
         *,
         stage: str = "T08",
+        launch_env: dict[str, str] | None = None,
     ) -> FakeSession:
         self.open_calls += 1
         if not self._sessions:

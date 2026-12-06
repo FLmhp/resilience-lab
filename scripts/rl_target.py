@@ -117,6 +117,16 @@ T08_E2E_CASE = "t08-e2e"
 T08_E2E_LIVE_RUNS = 4
 T08_E2E_REQUIRED_KB = T08_E2E_LIVE_RUNS * T08_ESTIMATED_RUN_KB + T08_MIN_FREE_KB
 T08_E2E_API_PORT_FALLBACK = 8000
+# FIX-008: ten serial real gateway-kill trials through the Host API.
+FIX008_CASE = "fix008-gateway-kill"
+FIX008_TRIALS = 10
+FIX008_RUN_TIMEOUT_S = 30.0
+FIX008_IDLE_TIMEOUT_S = 75.0
+FIX008_RECEIPT = Path("artifacts/baseline/p0-g3/fix008-gateway-kill.json")
+# FIX-004: bounded, off-by-default native telemetry-loss knob on Sensor.
+FIX004_CASE = "fix004-live-overflow"
+FIX004_TEST_DROP = 5
+FIX004_RECEIPT = Path("artifacts/baseline/p0-g3/fix004-live-overflow.json")
 DEPLOY_SAFETY_RESERVE_KB = T08_MIN_FREE_KB
 SPACE_PROBE_PREFIX = "RL_SPACE_PATH="
 
@@ -2662,12 +2672,33 @@ def _t06_tunnel_argv(target: _Target, local_port: int) -> list[str]:
     return argv
 
 
-def _t06_gateway_command(release: str, *, stdio: bool) -> str:
-    """Return the one authorized gateway remote command."""
+def _t06_launch_prefix(launch_env: dict[str, str] | None) -> str:
+    """Validate and export fixed test-only environment values for one launch."""
+    if not launch_env:
+        return ""
+    exported = []
+    for key, value in sorted(launch_env.items()):
+        if re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", key) is None:
+            raise _Blocked("an invalid gateway launch environment name was requested")
+        if not isinstance(value, str) or re.fullmatch(r"[0-9]{1,4}", value) is None:
+            raise _Blocked("an invalid gateway launch environment value was requested")
+        exported.append(f"export {key}={_sh_quote(value)}; ")
+    return "".join(exported)
+
+
+def _t06_gateway_command(
+    release: str, *, stdio: bool, launch_env: dict[str, str] | None = None
+) -> str:
+    """Return the one authorized gateway remote command.
+
+    ``launch_env`` is used only by the bounded FIX-004 telemetry-loss probe;
+    every other path passes ``None`` and the command is byte-identical to the
+    previously verified gateway launch.
+    """
     mode = "--stdio" if stdio else f"--listen 127.0.0.1:{T06_GATEWAY_PORT}"
     return (
-        f"cd {_sh_quote(release)} && RL_EXPERIMENT_MODE=1 "
-        f"exec ./{T06_GATEWAY} {mode}"
+        f"cd {_sh_quote(release)} && {_t06_launch_prefix(launch_env)}"
+        f"RL_EXPERIMENT_MODE=1 exec ./{T06_GATEWAY} {mode}"
     )
 
 
@@ -2807,6 +2838,7 @@ def _t06_open_tcp(
     stage: str = "T06",
     prefix: str = "t06",
     with_unauthorized: bool = True,
+    launch_env: dict[str, str] | None = None,
 ) -> _T06Session:
     """Start the SSH forward and gateway, then authenticate over loopback."""
     local_port = _t06_free_port()
@@ -2874,7 +2906,10 @@ def _t06_open_tcp(
         raise _T06Fallback("port-in-use")
 
     server = _TailProcess(
-        _ssh_argv(target, _t06_gateway_command(release, stdio=False)),
+        _ssh_argv(
+            target,
+            _t06_gateway_command(release, stdio=False, launch_env=launch_env),
+        ),
         label="gateway-server",
         stdin_pipe=True,
     )
@@ -3405,6 +3440,7 @@ def open_live_gateway(
     token: str,
     *,
     stage: str = "T08",
+    launch_env: dict[str, str] | None = None,
 ) -> _T06Session:
     """Open one TCP-forward gateway session for host orchestration.
 
@@ -3423,6 +3459,7 @@ def open_live_gateway(
                 stage=stage,
                 prefix=stage.lower(),
                 with_unauthorized=False,
+                launch_env=launch_env,
             )
         except _T06Fallback as exc:
             last = exc
@@ -4161,6 +4198,924 @@ def _run_t08_e2e(
         manager.close()
 
 
+# ---------------------------------------------------------------------------
+# FIX-008: repeated real gateway-kill trials through the Host API
+
+
+def _fix008_remote_state(
+    evidence: Evidence,
+    spec: LiveTargetSpec,
+    *,
+    label: str,
+    stage: str = "FIX008",
+) -> dict[str, Any]:
+    """Read-only guest project state: rl-* processes and the runs listing."""
+    command = (
+        f"cd {_sh_quote(spec.release)} || exit 69; "
+        "processes=$(pidin 2>/dev/null) || exit 69; "
+        "if printf '%s\\n' \"$processes\" | grep -E "
+        "'rl-(sensor|fusion|control|supervisor|gateway)' >/dev/null 2>&1; then "
+        "echo RL_BUSY; else echo RL_IDLE; fi; "
+        "if [ -d runs ]; then echo RL_RUNS; ls runs; fi"
+    )
+    run = _run_remote(
+        evidence,
+        spec.target,
+        command,
+        stage=stage,
+        label=label,
+        release=spec.release,
+        timeout=60,
+    )
+    if run.timed_out or run.code != 0:
+        raise _Failed("the guest project-state probe did not complete")
+    lines = [line.strip() for line in run.stdout.splitlines() if line.strip()]
+    if "RL_BUSY" in lines:
+        busy, idle = True, False
+    elif "RL_IDLE" in lines:
+        busy, idle = False, True
+    else:
+        raise _Failed("the guest project-state probe returned no idle/busy marker")
+    runs: list[str] = []
+    if "RL_RUNS" in lines:
+        runs = lines[lines.index("RL_RUNS") + 1 :]
+    return {
+        "busy": busy,
+        "idle": idle,
+        "runs": runs,
+        "exit_code": run.code,
+        "evidence": run.path,
+    }
+
+
+def _fix008_wait_idle(
+    evidence: Evidence,
+    spec: LiveTargetSpec,
+    *,
+    prefix: str,
+    timeout: float = FIX008_IDLE_TIMEOUT_S,
+    stage: str = "FIX008",
+) -> dict[str, Any]:
+    """Wait until no rl-* process remains; return the final guest state."""
+    started = time.monotonic()
+    attempt = 0
+    while True:
+        attempt += 1
+        state = _fix008_remote_state(
+            evidence, spec, label=f"{prefix}-idle-{attempt}", stage=stage
+        )
+        if state["idle"] and not state["busy"]:
+            state["waited_ms"] = round((time.monotonic() - started) * 1000)
+            return state
+        if time.monotonic() - started >= timeout:
+            raise _Failed(
+                "guest rl-* processes did not exit within the bounded deadline"
+            )
+        time.sleep(1.0)
+
+
+def _fix008_download_supervisor(
+    evidence: Evidence,
+    spec: LiveTargetSpec,
+    run_id: str,
+    destination: Path,
+    *,
+    stage: str = "FIX008",
+) -> Path:
+    """Download one run's supervisor log without deleting anything remotely."""
+    if destination.exists() or _is_link(destination):
+        raise _Failed("supervisor log destination already exists")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    run, _ = _scp_transfer(
+        evidence,
+        spec.target,
+        f"{spec.target.alias}:{spec.release}/runs/{run_id}.supervisor.log",
+        str(destination),
+        label=f"{stage.lower()}-download-supervisor",
+        legacy=spec.scp_mode == "legacy",
+        release=spec.release,
+    )
+    if run.timed_out or run.code != 0:
+        raise _Failed("supervisor log download failed")
+    _assert_regular(destination, "downloaded supervisor log")
+    return destination
+
+
+def _fix008_all_runs(client: Any) -> list[dict[str, Any]]:
+    """Read the complete stored-run list, paging past the default limit."""
+    rows: list[dict[str, Any]] = []
+    offset = 0
+    while True:
+        page = client.get(
+            "/api/v1/runs", params={"limit": 100, "offset": offset}
+        ).json()["runs"]
+        rows.extend(page)
+        if len(page) < 100:
+            return rows
+        offset += len(page)
+
+
+def _fix008_sequence_gap(events: list[Any]) -> str | None:
+    """Return the first per-source sequence gap, if any."""
+    expected: dict[tuple[str, int], int] = {}
+    for event in events:
+        key = (event.source_id.value, event.generation)
+        wanted = expected.get(key, 1)
+        if event.seq != wanted:
+            return f"{key[0]}/{key[1]} expected {wanted}, got {event.seq}"
+        expected[key] = wanted + 1
+    return None
+
+
+def _fix008_trial(
+    evidence: Evidence,
+    spec: LiveTargetSpec,
+    client: Any,
+    manager: Any,
+    index: int,
+    known_runs: set[str],
+) -> tuple[dict[str, Any], bool]:
+    """Run one gateway-kill trial and return ``(record, fatal)``."""
+    trial: dict[str, Any] = {
+        "trial": index,
+        "started_utc": _utc(),
+        "scenario": "fusion-delay",
+        "mode": "protected",
+    }
+    problems: list[str] = []
+    fatal = False
+    run_id: str | None = None
+    killed = False
+    kill_mono: float | None = None
+    terminal_seen = False
+    view: dict[str, Any] = {}
+    before: dict[str, Any] | None = None
+
+    def check(condition: bool, detail: str) -> None:
+        if not condition:
+            problems.append(detail)
+
+    try:
+        space = _read_data_space(
+            evidence,
+            spec.target,
+            spec.release,
+            stage="FIX008",
+            required_kb=T08_E2E_REQUIRED_KB,
+        )
+        trial["space_before_kb"] = space.available_kb
+        if not space.ok:
+            problems.append(space.reason or "guest free space is below the trial budget")
+            return trial, True
+        before = _fix008_remote_state(
+            evidence, spec, label=f"trial-{index}-before"
+        )
+        check(
+            before["idle"] and not before["busy"],
+            "guest rl-* processes were not idle before the trial",
+        )
+        trial["guest_runs_before"] = len(before["runs"])
+        if problems:
+            return trial, True
+        created = client.post(
+            "/api/v1/runs",
+            json={"scenario_id": "fusion-delay", "mode": "protected"},
+        )
+        if created.status_code != 202:
+            problems.append(f"POST /runs returned {created.status_code}")
+            return trial, True
+        created_body = created.json()
+        run_id = created_body["run_id"]
+        trial["run_id"] = run_id
+        trial["created_state"] = created_body.get("state")
+        prefix = f"/api/v1/runs/{run_id}"
+        deadline = time.monotonic() + FIX008_RUN_TIMEOUT_S
+        while True:
+            response = client.get(prefix)
+            view = response.json()
+            session = manager._sessions.get(run_id)
+            if not killed and session is not None and len(session.events) > 50:
+                connection = session._connection
+                if connection is None:
+                    problems.append("the active run had no live connection to kill")
+                    return trial, True
+                inner = getattr(connection, "_session", None)
+                server = getattr(inner, "server", None)
+                tunnel = getattr(inner, "tunnel", None)
+                kill_mono = time.monotonic()
+                trial["events_at_kill"] = len(session.events)
+                trial["kill"] = {
+                    "utc": _utc(),
+                    "events_at_kill": len(session.events),
+                }
+                connection.kill_gateway()
+                killed = True
+                trial["kill"].update(
+                    local_gateway_exit=(
+                        server.returncode if server is not None else None
+                    ),
+                    local_tunnel_exit=(
+                        tunnel.returncode if tunnel is not None else None
+                    ),
+                )
+            if view.get("state") in {"COMPLETED", "ABORTED", "ERROR"}:
+                terminal_seen = True
+                break
+            if time.monotonic() >= deadline:
+                trial["trial_result"] = "timeout"
+                problems.append("the host did not reach a terminal state")
+                break
+            time.sleep(0.1)
+        if not killed:
+            problems.append("the gateway kill was never exercised")
+            fatal = True
+        if terminal_seen and kill_mono is not None:
+            trial["latency"] = {
+                "host_terminal_ms": round((time.monotonic() - kill_mono) * 1000, 1)
+            }
+    except Exception as exc:  # noqa: BLE001 - one trial must not lose its record
+        problems.append(f"trial aborted: {type(exc).__name__}: {exc}")
+        fatal = True
+
+    trial["state"] = view.get("state")
+    trial["verdict"] = view.get("verdict")
+    trial["reasons"] = list(view.get("reasons") or [])
+
+    if run_id is not None and killed:
+        try:
+            idle = _fix008_wait_idle(
+                evidence, spec, prefix=f"fix008-trial-{index}"
+            )
+        except _Failed as exc:
+            problems.append(str(exc))
+            trial["trial_result"] = "FAIL"
+            trial["problems"] = problems
+            return trial, True
+        latency = trial.setdefault("latency", {})
+        if kill_mono is not None:
+            latency["guest_idle_ms"] = round(
+                (time.monotonic() - kill_mono) * 1000, 1
+            )
+        expected_runs = set(known_runs) | {
+            run_id,
+            run_id + ".supervisor.log",
+        }
+        actual_runs = set(idle["runs"])
+        runs_consistent = (
+            actual_runs == expected_runs
+            and len(idle["runs"]) == len(expected_runs)
+        )
+        trial["cleanup"] = {
+            "guest_idle": idle["idle"] and not idle["busy"],
+            "idle_waited_ms": idle["waited_ms"],
+            "guest_runs_after": len(idle["runs"]),
+            "runs_consistent": runs_consistent,
+            "runs_expected_entries": sorted(expected_runs - set(known_runs)),
+        }
+        check(runs_consistent, "the guest runs directory did not change as expected")
+        try:
+            after_space = _read_data_space(
+                evidence,
+                spec.target,
+                spec.release,
+                stage="FIX008",
+                required_kb=T08_MIN_FREE_KB,
+            )
+            trial["space_after_kb"] = after_space.available_kb
+        except LiveTargetError as exc:
+            problems.append(f"post-trial space probe failed: {exc}")
+
+        run_dir = evidence.root / T04_RUNS / run_id
+        try:
+            metadata = json.loads(
+                (run_dir / "run.json").read_text(encoding="utf-8")
+            )
+        except (OSError, ValueError):
+            metadata = {}
+            problems.append("host run metadata is unavailable")
+        trial["host_metadata"] = {
+            "state": metadata.get("state"),
+            "verdict": metadata.get("verdict"),
+            "error_code": metadata.get("error_code"),
+            "finished_at": metadata.get("finished_at"),
+        }
+        check(metadata.get("state") in {"ERROR", "ABORTED"}, "host state is not ERROR/ABORTED")
+        check(metadata.get("verdict") == "INVALID", "host verdict is not INVALID")
+        check(
+            metadata.get("error_code") == "TARGET_UNAVAILABLE",
+            "host error code is not TARGET_UNAVAILABLE",
+        )
+        check(bool(view.get("reasons")), "the host run has no reason")
+        check(
+            not (run_dir / "events.ndjson").exists()
+            and not (run_dir / "report.json").exists(),
+            "an interrupted host run kept final evidence",
+        )
+
+        raw_destination = run_dir / "events.guest.ndjson"
+        try:
+            download_live_events(
+                evidence, spec, run_id, raw_destination, stage="FIX008"
+            )
+            raw = raw_destination.read_bytes()
+            raw_events = [
+                host_contracts.parse_event(line)
+                for line in raw.splitlines()
+                if line
+            ]
+        except (LiveTargetError, host_contracts.ContractError, ValueError) as exc:
+            raw_events = []
+            problems.append(f"guest raw evidence is unavailable: {type(exc).__name__}")
+        if raw_events:
+            run_starts = sum(1 for event in raw_events if event.kind == "RUN_START")
+            run_ends = sum(1 for event in raw_events if event.kind == "RUN_END")
+            faults = sum(1 for event in raw_events if event.kind == "FAULT_APPLIED")
+            gap = _fix008_sequence_gap(raw_events)
+            end = raw_events[-1]
+            unique_ids = len({event.event_id for event in raw_events}) == len(raw_events)
+            trial["guest_events"] = {
+                "path": raw_destination.relative_to(evidence.root).as_posix(),
+                "sha256": _sha256_file(raw_destination),
+                "bytes": len(raw),
+                "count": len(raw_events),
+                "run_start": run_starts,
+                "run_end": run_ends,
+                "fault_applied": faults,
+                "unique_ids": unique_ids,
+                "sequence_ok": gap is None,
+                "sequence_gap": gap,
+                "last_kind": end.kind,
+                "last_status": getattr(end.data, "status", None).value
+                if end.kind == "RUN_END"
+                else None,
+                "cleanup_ok": bool(getattr(end.data, "cleanup_ok", False))
+                if end.kind == "RUN_END"
+                else False,
+            }
+            check(run_starts == 1, "guest raw log does not have exactly one RUN_START")
+            check(run_ends == 1, "guest raw log does not have exactly one RUN_END")
+            check(faults == 1, "guest raw log does not have exactly one FAULT_APPLIED")
+            check(unique_ids, "guest raw log repeats an event id")
+            check(gap is None, f"guest raw log has a sequence gap: {gap}")
+            check(
+                end.kind == "RUN_END"
+                and getattr(end.data, "cleanup_ok", False)
+                and getattr(end.data, "status", None) is host_contracts.RunState.COMPLETED,
+                "the guest supervisor did not complete locally with cleanup",
+            )
+            try:
+                live_bytes = (run_dir / "events.live.ndjson").read_bytes()
+                live_events = [
+                    host_contracts.parse_event(line)
+                    for line in live_bytes.splitlines()
+                    if line
+                ]
+            except (OSError, host_contracts.ContractError, ValueError):
+                live_events = []
+            prefix_ok = len(live_events) <= len(raw_events) and all(
+                a.model_dump(mode="json", by_alias=True)
+                == b.model_dump(mode="json", by_alias=True)
+                for a, b in zip(live_events, raw_events)
+            )
+            trial["host_stream"] = {
+                "count": len(live_events),
+                "prefix_of_guest": prefix_ok,
+            }
+            check(prefix_ok, "the host live stream is not a prefix of the guest raw log")
+
+        log_destination = run_dir / "supervisor.guest.log"
+        try:
+            _fix008_download_supervisor(
+                evidence, spec, run_id, log_destination
+            )
+            log_text = log_destination.read_text(
+                encoding="utf-8", errors="replace"
+            )
+            completed = "T04 run result=COMPLETED" in log_text
+            trial["supervisor"] = {
+                "path": log_destination.relative_to(evidence.root).as_posix(),
+                "completed": completed,
+            }
+            check(completed, "the guest supervisor log does not report COMPLETED")
+        except (_Failed, OSError) as exc:
+            problems.append(f"supervisor log check failed: {exc}")
+
+    trial["trial_result"] = "PASS" if not problems else (
+        trial.get("trial_result") if trial.get("trial_result") == "timeout" else "FAIL"
+    )
+    trial["problems"] = problems
+    trial["finished_utc"] = _utc()
+    return trial, fatal
+
+
+def _run_fix008(
+    evidence: Evidence,
+    config: dict[str, str],
+    manifest: dict[str, Any],
+    summary: dict[str, Any],
+) -> None:
+    """Run ten serial real gateway kills through the Host API/orchestrator."""
+    import threading
+
+    import httpx
+    import uvicorn
+
+    from resiliencelab import api as host_api
+    from resiliencelab import orchestrator as host_orchestrator
+    from resiliencelab.live import LiveBackend
+
+    build_id, files, build_path = _checked_build(evidence, manifest)
+    summary.update(
+        build_id=build_id,
+        source_revision=manifest["source_revision"],
+        files=files,
+    )
+    experiment = host_contracts.load_experiment_yaml(
+        (evidence.root / T04_DELAY_EXPERIMENT).read_bytes()
+    )
+    if (
+        experiment.name != "fusion-delay"
+        or host_contracts.config_hash(experiment) != T04_DELAY_PROTECTED_HASH
+    ):
+        raise _Failed("fusion-delay experiment is not the frozen preset")
+    spec = prepare_live_target(evidence, config, manifest)
+    try:
+        require_live_space(
+            evidence,
+            spec.target,
+            spec.release,
+            stage="FIX008",
+            required_kb=T08_E2E_REQUIRED_KB,
+        )
+    except LiveTargetError as exc:
+        raise _Blocked(str(exc)) from None
+    backend = LiveBackend(spec, evidence, sys.modules[__name__])
+    manager = host_orchestrator.RunManager(evidence.root, backend)
+    port = _t06_free_port()
+    app = host_api.create_app(manager=manager)
+    server = uvicorn.Server(
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=port,
+            log_level="warning",
+            access_log=False,
+        )
+    )
+    server_thread = threading.Thread(
+        target=server.run, name="fix008-api", daemon=True
+    )
+    started_utc = _utc()
+    trials: list[dict[str, Any]] = []
+    baseline_runs: list[str] = []
+    baseline_history: list[dict[str, Any]] = []
+    fatal: str | None = None
+    try:
+        server_thread.start()
+        _t08_wait_api(port)
+        # Each /health probe opens and closes a short-lived gateway.  Let the
+        # readiness probe finish before starting another one.
+        _fix008_wait_idle(
+            evidence, spec, prefix="startup-settle", timeout=30.0
+        )
+        with httpx.Client(
+            base_url=f"http://127.0.0.1:{port}", timeout=60.0
+        ) as client:
+            health = client.get("/api/v1/health").json()
+            if health.get("data_mode") != "live":
+                raise _Failed("API health did not report data_mode=live")
+            initial = _fix008_wait_idle(
+                evidence, spec, prefix="health-settle", timeout=30.0
+            )
+            baseline_history = _fix008_all_runs(client)
+            baseline_ids = {item["run_id"] for item in baseline_history}
+            baseline_runs = list(initial["runs"])
+            known_runs = set(baseline_runs)
+            for index in range(1, FIX008_TRIALS + 1):
+                trial, stop = _fix008_trial(
+                    evidence,
+                    spec,
+                    client,
+                    manager,
+                    index,
+                    known_runs,
+                )
+                trials.append(trial)
+                if trial.get("run_id"):
+                    known_runs |= {
+                        trial["run_id"],
+                        trial["run_id"] + ".supervisor.log",
+                    }
+                evidence.record(
+                    "FIX008",
+                    f"trial-{index:02d}",
+                    ["fix008-gateway-kill", f"trial={index}"],
+                    0 if trial["trial_result"] == "PASS" else 2,
+                    json.dumps(trial, indent=2, sort_keys=True),
+                )
+                if stop:
+                    fatal = f"trial {index} could not complete cleanly"
+                    break
+            final = _fix008_wait_idle(evidence, spec, prefix="fix008-final")
+            final_runs = list(final["runs"])
+            summary["final_guest_runs"] = len(final_runs)
+            history_after = _fix008_all_runs(client)
+            history_ids_after = {item["run_id"] for item in history_after}
+            missing_history = sorted(baseline_ids - history_ids_after)
+            summary["history"] = {
+                "before": len(baseline_history),
+                "after": len(history_after),
+                "missing": missing_history,
+            }
+            if missing_history:
+                fatal = fatal or "stored historical runs disappeared after the trials"
+    finally:
+        server.should_exit = True
+        server_thread.join(timeout=10)
+        manager.close()
+
+    counts = {
+        "PASS": sum(1 for item in trials if item["trial_result"] == "PASS"),
+        "FAIL": sum(1 for item in trials if item["trial_result"] == "FAIL"),
+        "INVALID": sum(1 for item in trials if item.get("verdict") == "INVALID"),
+        "timeout": sum(1 for item in trials if item["trial_result"] == "timeout"),
+    }
+    aggregate = {
+        "trials_requested": FIX008_TRIALS,
+        "trials_recorded": len(trials),
+        "PASS": counts["PASS"],
+        "FAIL": counts["FAIL"],
+        "INVALID": counts["INVALID"],
+        "timeout": counts["timeout"],
+        "host_states": {
+            state: sum(1 for item in trials if item.get("state") == state)
+            for state in ("COMPLETED", "ABORTED", "ERROR")
+        },
+        "all_supervisors_completed_locally": all(
+            (item.get("supervisor") or {}).get("completed")
+            for item in trials
+        )
+        and len(trials) == FIX008_TRIALS,
+        "all_cleanups_verified": all(
+            (item.get("cleanup") or {}).get("runs_consistent")
+            and (item.get("cleanup") or {}).get("guest_idle")
+            for item in trials
+        )
+        and len(trials) == FIX008_TRIALS,
+    }
+    receipt = {
+        "case": FIX008_CASE,
+        "session": evidence.session,
+        "build_id": build_id,
+        "source_revision": manifest["source_revision"],
+        "started_utc": started_utc,
+        "finished_utc": _utc(),
+        "trials": trials,
+        "baseline_runs": baseline_runs,
+        "aggregate": aggregate,
+        "earlier_failures": [
+            {
+                "session": "20261205T171620Z-d46b10b3",
+                "reason": "gateway kill did not end ERROR/INVALID",
+                "symptom": "guest port 8765 already listened; gateway-port-occupied",
+            },
+            {
+                "session": "20261205T171928Z-ce81f4dc",
+                "reason": "gateway kill did not end ERROR/INVALID",
+                "symptom": "guest port 8765 already listened; gateway-port-occupied",
+            },
+        ],
+        "symptom_reproduced": any(
+            "port" in problem.lower()
+            for item in trials
+            for problem in item.get("problems", [])
+        ),
+        "failure": fatal,
+    }
+    receipt["result"] = (
+        "PASS"
+        if counts["PASS"] == FIX008_TRIALS
+        and counts["FAIL"] == 0
+        and counts["timeout"] == 0
+        and aggregate["all_supervisors_completed_locally"]
+        and aggregate["all_cleanups_verified"]
+        and fatal is None
+        else "FAIL"
+    )
+    write_json(evidence.root / FIX008_RECEIPT, receipt)
+    summary.update(
+        result=receipt["result"],
+        trials=len(trials),
+        aggregate=aggregate,
+        failure=fatal,
+    )
+    write_json(evidence.log_dir / f"integration-{FIX008_CASE}.json", summary)
+    evidence.record(
+        "FIX008",
+        "integration-result",
+        ["rl.py", "integration", "--case", FIX008_CASE],
+        0 if receipt["result"] == "PASS" else 2,
+        f"result={receipt['result']}\n"
+        f"aggregate={json.dumps(aggregate, sort_keys=True, default=str)}",
+    )
+    if receipt["result"] != "PASS":
+        raise _Failed(
+            f"gateway-kill repetition was not clean: {fatal or counts}"
+        )
+
+
+def _run_fix004(
+    evidence: Evidence,
+    config: dict[str, str],
+    manifest: dict[str, Any],
+    summary: dict[str, Any],
+) -> None:
+    """Controlled native telemetry loss through the real Host API path."""
+    import threading
+
+    import httpx
+    import uvicorn
+
+    from resiliencelab import api as host_api
+    from resiliencelab import orchestrator as host_orchestrator
+    from resiliencelab.live import LiveBackend
+
+    build_id, files, build_path = _checked_build(evidence, manifest)
+    summary.update(
+        build_id=build_id,
+        source_revision=manifest["source_revision"],
+        files=files,
+    )
+    experiment = host_contracts.load_experiment_yaml(
+        (evidence.root / T04_DELAY_EXPERIMENT).read_bytes()
+    )
+    if (
+        experiment.name != "fusion-delay"
+        or host_contracts.config_hash(experiment) != T04_DELAY_PROTECTED_HASH
+    ):
+        raise _Failed("fusion-delay experiment is not the frozen preset")
+    spec = prepare_live_target(evidence, config, manifest)
+    try:
+        require_live_space(
+            evidence,
+            spec.target,
+            spec.release,
+            stage="FIX004",
+            required_kb=T08_E2E_REQUIRED_KB,
+        )
+    except LiveTargetError as exc:
+        raise _Blocked(str(exc)) from None
+    backend = LiveBackend(
+        spec,
+        evidence,
+        sys.modules[__name__],
+        launch_env={"RL_TEST_TELEMETRY_DROP": str(FIX004_TEST_DROP)},
+    )
+    manager = host_orchestrator.RunManager(evidence.root, backend)
+    port = _t06_free_port()
+    app = host_api.create_app(manager=manager)
+    server = uvicorn.Server(
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=port,
+            log_level="warning",
+            access_log=False,
+        )
+    )
+    server_thread = threading.Thread(
+        target=server.run, name="fix004-api", daemon=True
+    )
+    run_id: str | None = None
+    view: dict[str, Any] = {}
+    integrity: dict[str, Any] = {}
+    try:
+        server_thread.start()
+        _t08_wait_api(port)
+        _fix008_wait_idle(
+            evidence,
+            spec,
+            prefix="fix004-startup-settle",
+            timeout=30.0,
+            stage="FIX004",
+        )
+        with httpx.Client(
+            base_url=f"http://127.0.0.1:{port}", timeout=60.0
+        ) as client:
+            health = client.get("/api/v1/health").json()
+            if health.get("data_mode") != "live":
+                raise _Failed("API health did not report data_mode=live")
+            _fix008_wait_idle(
+                evidence,
+                spec,
+                prefix="fix004-health-settle",
+                timeout=30.0,
+                stage="FIX004",
+            )
+            created = client.post(
+                "/api/v1/runs",
+                json={"scenario_id": "fusion-delay", "mode": "protected"},
+            )
+            if created.status_code != 202:
+                raise _Failed(f"POST /runs returned {created.status_code}")
+            run_id = created.json()["run_id"]
+            deadline = time.monotonic() + 90.0
+            while True:
+                view = client.get(f"/api/v1/runs/{run_id}").json()
+                if view.get("state") in {"COMPLETED", "ABORTED", "ERROR"}:
+                    break
+                if time.monotonic() >= deadline:
+                    raise _Failed("the controlled loss run did not finish")
+                time.sleep(0.15)
+            integrity = client.get(
+                f"/api/v1/runs/{run_id}/integrity"
+            ).json()
+    finally:
+        server.should_exit = True
+        server_thread.join(timeout=10)
+        manager.close()
+
+    if run_id is None:
+        raise _Failed("the controlled loss run never started")
+    run_dir = evidence.root / T04_RUNS / run_id
+    if view.get("state") != "COMPLETED":
+        raise _Failed("the controlled loss run did not complete locally")
+    if view.get("verdict") == "PASS":
+        raise _Failed("a run with dropped telemetry was reported PASS")
+    if view.get("verdict") != "INVALID":
+        raise _Failed("the controlled loss run verdict is not INVALID")
+    report = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
+    verification = json.loads(
+        (run_dir / "verification.json").read_text(encoding="utf-8")
+    )
+    if report.get("verdict") != "INVALID":
+        raise _Failed("the stored report did not keep the INVALID verdict")
+    if verification.get("verdict") != "INVALID":
+        raise _Failed("the independent verifier did not mark the run INVALID")
+    reason_codes = {
+        item.get("code") for item in verification.get("reasons", [])
+    }
+    for required in ("TELEMETRY_DROPPED", "SEQ_GAP"):
+        if required not in reason_codes:
+            raise _Failed(f"the verifier did not report {required}")
+    service_codes = {
+        code
+        for code in reason_codes
+        if code in {
+            "UNEXPECTED_PROCESS_EXIT",
+            "FUSION_GENERATION_COUNT",
+            "CLEANUP_INCOMPLETE",
+            "STATUS_NOT_COMPLETED",
+            "RECOVERY_FAILED",
+        }
+    }
+    if service_codes:
+        raise _Failed(
+            "telemetry loss was misreported as a service failure: "
+            + ",".join(sorted(service_codes))
+        )
+    raw_path = run_dir / "events.raw.ndjson"
+    raw = raw_path.read_bytes()
+    events = [
+        host_contracts.parse_event(line)
+        for line in raw.splitlines()
+        if line
+    ]
+    drops = [event for event in events if event.kind == "TELEMETRY_DROPPED"]
+    dropped_total = sum(int(event.data.count) for event in drops)
+    dropped_reasons = {event.data.reason for event in drops}
+    if dropped_total < FIX004_TEST_DROP:
+        raise _Failed(
+            f"only {dropped_total} dropped records were recorded; "
+            f"{FIX004_TEST_DROP} were requested"
+        )
+    if "ring_full" not in dropped_reasons:
+        raise _Failed("the raw log has no ring_full drop notification")
+    expected: dict[tuple[str, int], int] = {}
+    missing_total = 0
+    for event in events:
+        key = (event.source_id.value, event.generation)
+        wanted = expected.get(key, 1)
+        if event.seq > wanted:
+            missing_total += event.seq - wanted
+        expected[key] = event.seq + 1
+    if missing_total < FIX004_TEST_DROP:
+        raise _Failed("the raw log has no observable sequence gap")
+    control_summaries = [
+        event
+        for event in events
+        if event.kind == "SOURCE_SUMMARY"
+        and event.source_id.value == "control"
+    ]
+    control_dropped = int(control_summaries[-1].data.dropped) if control_summaries else 0
+    if control_dropped < FIX004_TEST_DROP:
+        raise _Failed("the Control source summary does not account for the loss")
+    end = events[-1]
+    if (
+        end.kind != "RUN_END"
+        or end.data.status is not host_contracts.RunState.COMPLETED
+        or not end.data.cleanup_ok
+    ):
+        raise _Failed("the supervisor did not complete locally with cleanup")
+    if any(
+        event.kind == "PROCESS_EXITED" and event.data.exit_status != 0
+        for event in events
+    ):
+        raise _Failed("a workload process exited abnormally during telemetry loss")
+    if any(event.kind == "RECOVERY_FAILED" for event in events):
+        raise _Failed("a recovery failure was recorded during telemetry loss")
+    guest_destination = run_dir / "events.guest.ndjson"
+    download_live_events(
+        evidence, spec, run_id, guest_destination, stage="FIX004"
+    )
+    if guest_destination.read_bytes() != raw:
+        raise _Failed("the guest raw log differs from the host raw download")
+    log_destination = run_dir / "supervisor.guest.log"
+    _fix008_download_supervisor(
+        evidence, spec, run_id, log_destination, stage="FIX004"
+    )
+    log_text = log_destination.read_text(encoding="utf-8", errors="replace")
+    if "T04 run result=COMPLETED" not in log_text:
+        raise _Failed("the guest supervisor log does not report COMPLETED")
+    if integrity.get("status") != "INCOMPLETE" or integrity.get("complete") is not False:
+        raise _Failed("the report integrity endpoint did not report INCOMPLETE")
+    if int((integrity.get("dropped_records") or {}).get("total") or 0) < FIX004_TEST_DROP:
+        raise _Failed("the integrity document does not count the dropped records")
+    if ((integrity.get("report") or {}).get("verdict")) != "INVALID":
+        raise _Failed("the integrity document did not keep the INVALID report verdict")
+    warning_codes = {
+        item.get("code") for item in integrity.get("warnings", [])
+    }
+    if "DROPPED_RECORDS" not in warning_codes:
+        raise _Failed("the integrity document has no DROPPED_RECORDS warning")
+    receipt = {
+        "case": FIX004_CASE,
+        "session": evidence.session,
+        "build_id": build_id,
+        "source_revision": manifest["source_revision"],
+        "run_id": run_id,
+        "scenario": "fusion-delay",
+        "mode": "protected",
+        "test_knob": {"name": "RL_TEST_TELEMETRY_DROP", "value": FIX004_TEST_DROP},
+        "state": view.get("state"),
+        "verdict": view.get("verdict"),
+        "reasons": list(view.get("reasons") or []),
+        "verification": {
+            "verdict": verification.get("verdict"),
+            "codes": sorted(code for code in reason_codes if code),
+            "metrics": verification.get("metrics"),
+        },
+        "report": {
+            "path": (T04_RUNS / run_id / "report.json").as_posix(),
+            "verdict": report.get("verdict"),
+        },
+        "events": {
+            "path": raw_path.relative_to(evidence.root).as_posix(),
+            "guest_path": guest_destination.relative_to(evidence.root).as_posix(),
+            "bytes": len(raw),
+            "count": len(events),
+            "sha256": _sha256_file(raw_path),
+            "dropped_total": dropped_total,
+            "drop_notifications": len(drops),
+            "drop_reasons": sorted(dropped_reasons),
+            "sequence_missing_total": missing_total,
+            "control_summary_dropped": control_dropped,
+            "run_end_status": end.data.status.value,
+            "cleanup_ok": bool(end.data.cleanup_ok),
+        },
+        "integrity": {
+            "status": integrity.get("status"),
+            "complete": integrity.get("complete"),
+            "dropped_total": (integrity.get("dropped_records") or {}).get("total"),
+            "sequence_gaps": (integrity.get("sequence") or {}).get("gap_count"),
+            "warnings": sorted(code for code in warning_codes if code),
+            "report_verdict": (integrity.get("report") or {}).get("verdict"),
+        },
+        "supervisor_log": {
+            "path": log_destination.relative_to(evidence.root).as_posix(),
+            "completed": True,
+        },
+        "result": "PASS",
+        "utc": _utc(),
+    }
+    write_json(evidence.root / FIX004_RECEIPT, receipt)
+    summary.update(
+        result="PASS",
+        run_id=run_id,
+        events_count=len(events),
+        dropped_total=dropped_total,
+    )
+    write_json(evidence.log_dir / f"integration-{FIX004_CASE}.json", summary)
+    evidence.record(
+        "FIX004",
+        "integration-result",
+        ["rl.py", "integration", "--case", FIX004_CASE],
+        0,
+        f"result=PASS\nrun_id={run_id}\ndropped={dropped_total}\n"
+        f"verdict={view.get('verdict')}\nintegrity={integrity.get('status')}",
+    )
+
+
 def _run_t06(
     evidence: Evidence,
     config: dict[str, str],
@@ -4564,6 +5519,8 @@ def integration(
         ),
         T06_CASE: _run_t06,
         T08_E2E_CASE: _run_t08_e2e,
+        FIX008_CASE: _run_fix008,
+        FIX004_CASE: _run_fix004,
     }
     runner = runners.get(case)
     if runner is None:
@@ -4620,6 +5577,22 @@ def integration(
             f"integration {case}: PASS (build {summary['build_id']}, "
             f"live_cases={sum(1 for item in summary['cases'] if item['mode'] == 'live')}, "
             f"host_only_cases={sum(1 for item in summary['cases'] if item['mode'] == 'host_only')})"
+        )
+        return 0
+    if case == FIX008_CASE:
+        aggregate = summary["aggregate"]
+        print(
+            f"integration {case}: PASS (build {summary['build_id']}, "
+            f"trials={aggregate['trials_recorded']} "
+            f"PASS={aggregate['PASS']} FAIL={aggregate['FAIL']} "
+            f"INVALID={aggregate['INVALID']} timeout={aggregate['timeout']})"
+        )
+        return 0
+    if case == FIX004_CASE:
+        print(
+            f"integration {case}: PASS (build {summary['build_id']}, "
+            f"run={summary['run_id']} events={summary['events_count']} "
+            f"dropped={summary['dropped_total']} verdict=INVALID)"
         )
         return 0
     if case == WATCHDOG_CASE:

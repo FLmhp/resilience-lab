@@ -276,6 +276,16 @@ class _Verifier:
                     f"{source.value}/{generation} sequences are not 1..N contiguous",
                 )
 
+        # Reported before any early return so a noticed drop is distinguished
+        # from a silent sequence gap even when the gap stops further checks.
+        drops = self.by_kind["TELEMETRY_DROPPED"]
+        if drops:
+            total = sum(event.data.count for event in drops)
+            self._invalid(
+                "TELEMETRY_DROPPED",
+                f"{total} records dropped in {len(drops)} notifications",
+            )
+
         starts = self.by_kind["RUN_START"]
         ends = self.by_kind["RUN_END"]
         if len(starts) != 1:
@@ -342,13 +352,6 @@ class _Verifier:
 
     def summaries(self) -> bool:
         end = self.by_kind["RUN_END"][0]
-        drops = self.by_kind["TELEMETRY_DROPPED"]
-        if drops:
-            total = sum(event.data.count for event in drops)
-            self._invalid(
-                "TELEMETRY_DROPPED",
-                f"{total} records dropped in {len(drops)} notifications",
-            )
         summaries = self.by_kind["SOURCE_SUMMARY"]
         by_pair: dict[tuple[c.SourceId, int], c.SourceSummaryEvent] = {}
         for summary in summaries:

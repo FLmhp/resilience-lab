@@ -36,6 +36,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace rl {
@@ -51,6 +52,16 @@ inline constexpr std::size_t kFrameMaxBytes = kFrameHeaderBytes + kLineMax;
 inline constexpr std::size_t kMaxCollectorStreams = 8;
 inline constexpr uint64_t kMaxRunFileBytes = 50ull * 1024ull * 1024ull;
 inline constexpr const char* kEnvironmentId = "qnx-native-vm";
+/*
+ * Test-only bounded telemetry-loss injection.  RL_TEST_TELEMETRY_DROP=<n> on
+ * the Control producer makes the drain thread fail the next n non-notice
+ * writes exactly as a permanently full collector pipe would: the sequence
+ * number is consumed, the existing dropped counter/notice/summary accounting
+ * is used unchanged, and the raw log shows a real sequence gap.  The knob is
+ * off unless set, accepts 1..kMaxTestDrop, affects only Control, and never
+ * drops TELEMETRY_DROPPED/SOURCE_SUMMARY records.
+ */
+inline constexpr uint32_t kMaxTestDrop = 64;
 
 enum class EventCode : uint16_t {
     RunStart = 1,
@@ -1124,6 +1135,29 @@ class Daemon {
         fd_ = fd;
         source_ = static_cast<uint8_t>(source);
         generation_ = generation;
+        test_drop_budget_ = 0;
+        if (source == SourceCode::Control) {
+            const char* text = std::getenv("RL_TEST_TELEMETRY_DROP");
+            if (text != nullptr && text[0] != '\0') {
+                unsigned long parsed = 0;
+                bool valid = true;
+                for (const char* cursor = text; *cursor != '\0'; ++cursor) {
+                    if (*cursor < '0' || *cursor > '9') {
+                        valid = false;
+                        break;
+                    }
+                    parsed = parsed * 10ul +
+                             static_cast<unsigned long>(*cursor - '0');
+                    if (parsed > kMaxTestDrop) {
+                        valid = false;
+                        break;
+                    }
+                }
+                if (valid && parsed > 0) {
+                    test_drop_budget_ = static_cast<uint32_t>(parsed);
+                }
+            }
+        }
         return true;
     }
 
@@ -1221,6 +1255,13 @@ class Daemon {
 
     int write_with_retry(const Record& record, uint32_t seq,
                          uint32_t produced_total, uint32_t dropped_total) {
+        if (test_drop_budget_ > 0 &&
+            record.kind != static_cast<uint16_t>(EventCode::TelemetryDropped) &&
+            record.kind != static_cast<uint16_t>(EventCode::SourceSummary)) {
+            /* Test-only: behave exactly like a pipe that stayed full. */
+            --test_drop_budget_;
+            return EAGAIN;
+        }
         for (int attempt = 0; attempt < 50; ++attempt) {
             const int rc =
                 write_encoded(record, seq, produced_total, dropped_total);
@@ -1321,6 +1362,7 @@ class Daemon {
     uint8_t source_ = 0;
     uint32_t generation_ = 0;
     uint32_t dropped_reported_ = 0;
+    uint32_t test_drop_budget_ = 0;
 };
 
 struct SourceSummaryValue {

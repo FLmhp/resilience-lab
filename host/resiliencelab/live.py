@@ -61,10 +61,18 @@ class LiveBackend:
     data_mode = "live"
     transport = "ssh-tcp-forward"
 
-    def __init__(self, spec: Any, evidence: Any, runner: Any) -> None:
+    def __init__(
+        self,
+        spec: Any,
+        evidence: Any,
+        runner: Any,
+        *,
+        launch_env: dict[str, str] | None = None,
+    ) -> None:
         self._spec = spec
         self._evidence = evidence
         self._runner = runner
+        self._launch_env = dict(launch_env) if launch_env else None
         self.build_id = getattr(spec, "build_id", None)
         self.source_revision = getattr(spec, "source_revision", None)
         self._lock = threading.Lock()
@@ -107,7 +115,11 @@ class LiveBackend:
         token = secrets.token_hex(32)
         try:
             session = self._runner.open_live_gateway(
-                self._evidence, self._spec, token, stage=stage
+                self._evidence,
+                self._spec,
+                token,
+                stage=stage,
+                launch_env=self._launch_env,
             )
         except self._runner.LiveTargetError as exc:
             self._set_state("DISCONNECTED", exc.code)
@@ -216,6 +228,7 @@ class LiveConnection:
                 self._backend._spec,
                 self._token,
                 stage="T08",
+                launch_env=self._backend._launch_env,
             )
         except Exception as exc:  # noqa: BLE001 - fresh gateway unavailable
             code = _error_code(exc)
