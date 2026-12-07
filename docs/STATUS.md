@@ -286,9 +286,10 @@ Scope: approved post-G3 engineering. Historical **G0: PASS**; earlier run sectio
 ## REL-05 - v1.0.1 and submission update (2026-12-07)
 
 - Devpost: project `1334576-resiliencelab` was submitted on 2026-12-07.
-- Release: `v1.0.1` is tagged and published at <https://github.com/FLmhp/resilience-lab/releases/tag/v1.0.1>, built from the documentation commit; `v1.0.0` remains at tag `0b3dcff`.
+- Release: `v1.0.1` is tagged (annotated) at `25531f0e78e8ee00ffb773f08a5a571252c063dd` and published as Latest at <https://github.com/FLmhp/resilience-lab/releases/tag/v1.0.1> with assets `BUILD_RECORD.json`, `REPRODUCE.md`, `SHA256SUMS`, `resilience-lab-25531f0e78e8.tar.gz` and `resilience-lab-v1.0.1-evidence.tar.gz`; `v1.0.0` remains at tag `0b3dcff`.
 - Demo: v3 is published at `https://youtu.be/kdrzzoQC0I4` (`artifacts/media/out/v3/resiliencelab-demo-v3.mp4`, 176.967 s). It differs from v2 only in the end card (`release v1.0.1`) and the conclusion card (109-case shared contract fixture, 73 v1 + 36 P1); narration audio, SRT cues and clips are unchanged.
 - YouTube housekeeping: the earlier public v2 <https://youtu.be/8C4u0ioQIxo> was set Unlisted and is superseded; v1 <https://youtu.be/5wkb4GwDWhM> was already Unlisted.
-- Package: `v1.0.1-<12-hex short commit>`; hashes: pending follow-up commit.
+- Package: `v1.0.1-25531f0e78e8`, `package --verify` exit 0 (66 files re-hashed, 22 verdicts matched). `SHA256SUMS` SHA-256 `51521323bc97fc077e84a83d4ba694eb03047f34b2305bacb21468c0cd5590d0`; source tarball SHA-256 `999a067724936d8cad377fa6f4ab11a9f69494a43c3de95566766804f330d6ca`; full table in `docs/RELEASE_PACKAGE.md`.
+- Devpost: submission and public project page updated on 2026-12-07 (description links to release v1.0.1 and demo v3, try-it-out links GitHub/release/tutorial, video `https://youtu.be/kdrzzoQC0I4`, `vite` added to Built with); status still `SUBMITTED`, 5/5 steps.
 - Capabilities `kernel_trace`, `ham` and `resource_manager` report `supported` with the operator-granted ability and default-matrix exclusion in the reason. The package ships `receipts/p1-03-trace-live.json`, `receipts/p2-02-resmgr-live.json`, `receipts/p1-04-ham-live.json`, `receipts/LLM_DIAGNOSTICS_RECEIPT.md` and `receipts/citation-check.json`.
 - **G4: PASS (submitted)**

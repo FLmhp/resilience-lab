@@ -37,8 +37,8 @@ allowlist) is superseded history.
 
 ## v1.0.1 package
 
-The `v1.0.1` package is labelled `v1.0.1-<12-hex short commit>` and is built
-from the commit that the `v1.0.1` tag points at, against matrix
+The published `v1.0.1` package is `v1.0.1-25531f0e78e8`, built from the
+`v1.0.1` tag commit `25531f0e78e8ee00ffb773f08a5a571252c063dd` against matrix
 `20261206T153820Z-20b12e7f` (build `20261206T153409Z-9498a1a7`, source
 `f41d9cf10e0e927ef2d651b019a359dc9fdf6a7b`):
 
@@ -48,7 +48,18 @@ $SHORT = git rev-parse --short=12 HEAD
 .venv\Scripts\python.exe scripts\rl.py package --verify artifacts\release\v1.0.1-$SHORT
 ```
 
-hashes: pending follow-up commit.
+| Item | Value |
+| --- | --- |
+| Source commit | `25531f0e78e8ee00ffb773f08a5a571252c063dd` (tag `v1.0.1`) |
+| Source set | 241 public files; 61 evidence files; 22 live runs |
+| `source/resilience-lab-25531f0e78e8.tar.gz` | 1,096,582 bytes, SHA-256 `999a067724936d8cad377fa6f4ab11a9f69494a43c3de95566766804f330d6ca` |
+| `SHA256SUMS` | 66 entries, SHA-256 `51521323bc97fc077e84a83d4ba694eb03047f34b2305bacb21468c0cd5590d0` |
+| `BUILD_RECORD.json` | SHA-256 `ed86326ede447a7b8450e7cdd7bed2afa4d5eb6ef34e2e4a9ffe9f55816d9b75` |
+| `REPRODUCE.md` | SHA-256 `e85b006252b47f96adae1f97d1d8746c9a5f6ae62c916421d606520b0b9a99a2` |
+| `evidence/MANIFEST.release.sha256` | SHA-256 `279ae8cf206b48773866370522e8e7891c1f39e62eaa023b17dda7deb7e56f90` |
+| `resilience-lab-v1.0.1-evidence.tar.gz` | 1,521,219 bytes, SHA-256 `6fe3f3d6f9b4c35e5db70219a79232aadf052cb65738da1f510ce3db52012d18`; 62 members `evidence/<path>` sorted, uid/gid 0, mode 0644, mtime = tag commit time, gzip mtime 0 |
+| Offline verification | `package --verify` exit 0: 66 files re-hashed, 61 evidence files, 22 runs re-verified, 22 verdicts matched, 0 sanitized |
+| Release | https://github.com/FLmhp/resilience-lab/releases/tag/v1.0.1 (Latest; 5 assets; GitHub asset digests equal the values above) |
 
 The shipped receipts now include `receipts/p1-03-trace-live.json`,
 `receipts/p2-02-resmgr-live.json` (replacing the old BLOCKED resource-manager
