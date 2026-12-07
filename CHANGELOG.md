@@ -1,9 +1,9 @@
 # Changelog
 
 All notable changes to this repository are recorded here. The format follows
-Keep a Changelog. There is no released version number yet: the only tag is the
-local `baseline-p0-g3` snapshot, and the submission gate remains
-`BLOCKED_HUMAN_REQUIRED`.
+Keep a Changelog. `v1.0.0` was released on 2026-12-06 at
+`0b3dcff273742bedc369204cbf0d101c6509bbbd`. `v1.0.1` was released on 2026-12-07
+and adds the live optional features plus documentation corrections.
 
 Verification labels used below:
 
@@ -16,6 +16,14 @@ Verification labels used below:
 
 ### Fixed
 
+- `host/tests/test_llm_diagnostics.py` is isolated from `RL_DEEPSEEK_API_KEY`
+  and `RL_LLM_DIAGNOSTICS` by an autouse fixture, so the suite no longer
+  depends on the caller's shell environment.
+- Stale blocked/unsupported statements about kernel tracing, the resource
+  manager, HAM and LLM diagnosis were corrected in `README.md`, `CHANGELOG.md`,
+  `docs/STATUS.md`, `docs/SUBMISSION_CHECKLIST.md`, `docs/API_REFERENCE.md`,
+  `docs/REPRODUCIBILITY.md`, the P1/P2 acceptance reports, the demo documents,
+  `docs/DEVPOST_SUBMISSION.md` and `docs/RELEASE_PACKAGE.md`.
 - FIX-011: Fusion kept its 50 ms heartbeat alive through teardown. The
   supervisor's 150 ms heartbeat-miss watchdog could kill a healthy Fusion exit
   under QEMU/TCG before its summary reached the supervisor, producing
@@ -69,7 +77,7 @@ Changes after `baseline-p0-g3` (`a7c1aad`), grouped by kind.
   `docs/P2_ACCEPTANCE_REPORT.md`, with PASS/HOST_VERIFIED/BLOCKED status per
   feature. Kernel tracing, HAM and the native resource manager are recorded as
   blocked; multi-target is single-node only; diagnostics are rule-based with no
-  LLM.
+  LLM. (superseded by the 2026-12-07 optional-feature entries below)
 - An optional QEMU QNX target bring-up behind a host-key approval gate
   (`docs/QEMU_TARGET.md`). Image build, boot and sshd transport passed.
   Authenticated SSH is blocked on the owner's first host-key approval and
@@ -130,6 +138,37 @@ Changes after `baseline-p0-g3` (`a7c1aad`), grouped by kind.
   (`events.raw.ndjson`, `run.json`, adoption helpers). The API process-restart
   path was implemented, but full API restart recovery remains listed as not
   fully verified in `docs/STATUS.md`.
+- Kernel tracing (P1-03), `LIVE_QNX`, optional: a bounded 75 s capture by a
+  uid-1000 child launched with only `PROCMGR_AID_TRACE` recorded 1,389,790
+  parsed events with 0 dropped and 0 unparsed lines (session
+  `20261206T172625Z-e86f15ec`). The runner account alone is still denied, and
+  kernel trace stays separate from application event logs.
+- Native resource manager (P2-02), `LIVE_QNX`, optional: real character-device
+  nodes under `/dev/resiliencelab`, and 9/9 client checks (stat, read, devctl
+  query, stale freeze, expiry, anomaly and out-of-range rejection) passed in
+  the same session; `SIGTERM` and `SIGKILL` both removed the node with no
+  survivor. It needs an operator-granted `PROCMGR_AID_PATHSPACE` launch and is
+  not in the default build.
+- HAM (P1-04), `LIVE_QNX`, optional: HAM (QNX add-on package 0.0.2) restarted
+  its own fixed probe 604 us after death in one bounded root session (session
+  `20261206T181053Z-8238f0b9`); the supervisor-owned C02 comparison restarted
+  Fusion 103,738 us after exit including the 100 ms backoff. The two measure
+  different things; no HAM-versus-supervisor benchmark is claimed.
+- Opt-in DeepSeek diagnosis (P2-01b), `LIVE_LLM`: `deepseek-flash` on three
+  real runs, 58 citations verified, 0 unknown. It is advisory, off by
+  default and has no target or fault-injection access; rule-based diagnosis
+  remains the default.
+- Capability entries `kernel_trace`, `ham` and `resource_manager` now report
+  `supported`, each with the operator-granted ability and the default-matrix
+  exclusion in its reason.
+- Demo v3 (`artifacts/media/out/v3/resiliencelab-demo-v3.mp4`, 176.967 s)
+  published at `https://youtu.be/kdrzzoQC0I4`. It differs from v2 only in the end card (adds
+  `release v1.0.1`) and the conclusion card (109-case shared contract fixture,
+  73 v1 + 36 P1); narration audio, SRT cues and clips are unchanged.
+- The release package now ships the new live receipts flat under `receipts/`:
+  `p1-03-trace-live.json`, `p2-02-resmgr-live.json` (replacing the old BLOCKED
+  receipt), `p1-04-ham-live.json`, `LLM_DIAGNOSTICS_RECEIPT.md` and
+  `citation-check.json`.
 
 ### Changed
 
@@ -146,7 +185,9 @@ Changes after `baseline-p0-g3` (`a7c1aad`), grouped by kind.
   export bundles carry report, integrity, causality and diagnosis sections.
 - The capability endpoint reports honest optional-feature status and reasons,
   including `kernel_trace` (blocked), `ham` (unsupported),
-  `resource_manager` (disabled) and `multi_target` (disabled).
+  `resource_manager` (disabled) and `multi_target` (disabled). Later superseded:
+  kernel tracing, HAM and the resource manager report `supported` as optional,
+  operator-granted features; `multi_target` remains `disabled`.
 - SSE resume now treats `Last-Event-ID` as the last delivered event and resumes
   after it, while the dashboard's `last_event_id` query remains an inclusive
   cursor. The acknowledged event is not replayed.
@@ -176,8 +217,9 @@ Changes after `baseline-p0-g3` (`a7c1aad`), grouped by kind.
 - `release-check` passes 11/11 automated checks in the developer tree, including
   the public file list, private-string and secret scans, the README results
   against the final matrix manifest, both dependency locks and the status gates.
-  The 12 human-required submission items are listed separately and are not
-  counted as PASS.
+  The single remaining human-required submission item (judging availability
+  through 2027-01-29 17:00 EST) is listed separately and is not counted as
+  PASS.
 - P1 live failures and their verbatim fixture lines were retained; regressions
   were added without relaxing an assertion.
 - The preserved native telemetry-overflow run was independently reverified
@@ -192,20 +234,27 @@ Changes after `baseline-p0-g3` (`a7c1aad`), grouped by kind.
 
 ### Known limitations and unverified work
 
-- Kernel tracing is `BLOCKED`: the guest ships `tracelogger`, but
-  `tracelogger -s 1` as the unprivileged runner failed with
+The first four bullets record the state on 2026-12-06 and are historical: the
+three optional features and the QEMU target were completed later (see the
+2026-12-07 optional-feature entries above and `docs/QEMU_TARGET.md`).
+
+- Historical (2026-12-06): kernel tracing was `BLOCKED`: the guest ships
+  `tracelogger`, but `tracelogger -s 1` as the unprivileged runner failed with
   `tracelog_start: Operation not permitted` and wrote 0 bytes. A trace
-  privilege is a guest-administrator action and was not attempted.
-- HAM is `BLOCKED/unsupported`: no HAM binaries or libraries exist in the SDK
-  target tree or guest `/system/bin`.
-- The native resource manager (P2-02) is `BLOCKED`: the optional binary
-  cross-compiles, but the unprivileged guest account cannot register
-  `/dev/resiliencelab` (`pathspace_denied`). No plain-file fallback exists.
-- QEMU is partially brought up: image build, boot and sshd transport passed,
-  but authenticated SSH awaits the owner's first host-key approval and
-  deployment, smoke and C02 are `NOT_RUN`. Physical hardware is `NOT_RUN`. The
-  live evidence is a VMware QNX 8.0.0 x86_64 guest (2 vCPU / 2048 MiB) and is
-  not a hardware real-time guarantee.
+  privilege is a guest-administrator action and was not attempted then.
+- Historical (2026-12-06): HAM was `BLOCKED/unsupported`: no HAM binaries or
+  libraries existed in the SDK target tree or guest `/system/bin` until the
+  optional add-on package was installed.
+- Historical (2026-12-06): the native resource manager (P2-02) was `BLOCKED`:
+  the optional binary cross-compiled, but the unprivileged guest account could
+  not register `/dev/resiliencelab` (`pathspace_denied`). No plain-file
+  fallback exists.
+- Historical (2026-12-06): QEMU was partially brought up: image build, boot and
+  sshd transport passed, but authenticated SSH awaited the owner's first
+  host-key approval, and deployment, smoke and C02 were `NOT_RUN`. It later
+  passed on the rebuilt image, as recorded in `docs/QEMU_TARGET.md`. Physical
+  hardware is `NOT_RUN`. The live matrix evidence is a VMware QNX 8.0.0 x86_64
+  guest (2 vCPU / 2048 MiB) and is not a hardware real-time guarantee.
 - Multi-target execution is single-node only; a second QNX VM and multi-node
   results are `NOT_RUN`.
 - A fresh controlled telemetry overflow, API restart recovery, multi-client

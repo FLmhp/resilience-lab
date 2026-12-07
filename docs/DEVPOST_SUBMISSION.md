@@ -1,6 +1,6 @@
-# Devpost submission copy (saved as a Devpost DRAFT, not submitted)
+# Devpost submission copy (submitted 2026-12-07, updated for v1.0.1)
 
-Nothing here has been entered into Devpost. URL fields stay empty until the real external actions happen. The results table and measured claims come from formal matrix `20261206T153820Z-20b12e7f` (build `20261206T153409Z-9498a1a7`) on a VMware QNX 8.0 guest. The build manifest records committed `source_revision` `f41d9cf10e0e927ef2d651b019a359dc9fdf6a7b`, and all 29 hashed sources match that tree. These are VM timings, not hardware real-time results. The separate QEMU series ran the same build on a rebuilt 512.56 MiB data image: 10/10 protected C02 plus each core row once, all with independent verifier PASS; the earlier 1-of-3 result was the FIX-011 teardown defect and is pre-fix history.
+The results table and measured claims come from formal matrix `20261206T153820Z-20b12e7f` (build `20261206T153409Z-9498a1a7`) on a VMware QNX 8.0 guest. The build manifest records committed `source_revision` `f41d9cf10e0e927ef2d651b019a359dc9fdf6a7b`, and all 29 hashed sources match that tree. These are VM timings, not hardware real-time results. The separate QEMU series ran the same build on a rebuilt 512.56 MiB data image: 10/10 protected C02 plus each core row once, all with independent verifier PASS; the earlier 1-of-3 result was the FIX-011 teardown defect and is pre-fix history.
 
 ## Project title
 
@@ -79,25 +79,25 @@ Make the trace, resource-manager and HAM launches a one-command operator step, e
 
 QNX SDP 8.0, C++17, Python 3.12, FastAPI, React, TypeScript, ECharts, Vite, VMware Workstation, QEMU.
 
-## Known limitations (state these on the page)
+## Known limitations (as submitted)
 
 - Timings come from a VMware VM and are not a hard real-time guarantee.
 - Kernel tracing, the native resource manager and HAM (an optional, deprecated QNX add-on) are optional. They work live on the guest only when an operator grants the trace or path-space ability for a bounded run, and they are not part of the default matrix. Kernel trace and application events are kept separate.
-- HAM: not in the installed SDK.
+- HAM: an optional QNX add-on package installed separately from the SDK; it needs a privileged, operator-granted launch and is not a default backend.
 - Multi-target: architecture only; no second QNX node was run.
 - LLM diagnostics are opt-in, advisory and can be wrong. On three real runs every cited event ID verified, but the conclusions are not independently checked. A sanitised summary of one run goes to the provider only when enabled.
 - No physical hardware was tested; no safety certification is claimed.
 - QEMU: build instructions target QNX 8.0 x86_64 on VMware and QEMU. On the final committed build `20261206T153409Z-9498a1a7` and a rebuilt 512.56 MiB data image, the protected Fusion-crash case passed 10/10 consecutive attempts with independent verifier verdicts (recovery median 229.441 ms, limit 500), and B01/B02/C01/D01/D02 each passed once. The three earlier attempts on build `20261206T134007Z-6ce91bd9` gave one PASS and two `run-incomplete`; that was the FIX-011 Fusion teardown-heartbeat defect, not TCG flakiness, and those runs are retained as pre-fix history. The full formal three-round matrix was not run on QEMU, and QEMU timings are not hardware results.
 
-## AI-use disclosure (owner must confirm the wording)
+## AI-use disclosure (submitted wording)
 
 AI coding agents were used under the owner's direction to write and review code, tests and documentation, and to run build, test and QNX experiments. Every result in this submission comes from commands that were actually run, and the raw logs are kept. The default diagnostics are rule-based. The opt-in diagnosis calls the DeepSeek API with a sanitised run summary and is labelled as model output. The demo video narration is a synthetic voice made locally with the open Kokoro-82M text-to-speech model (Apache-2.0); it is not a recording or clone of a real person, and the narration script was written for this project.
 
-## Links (fill only from real actions)
+## Links (entered on Devpost)
 
 | Field | Value |
 | --- | --- |
-| GitHub | https://github.com/FLmhp/resilience-lab (public, Apache-2.0); release https://github.com/FLmhp/resilience-lab/releases/tag/v1.0.0 at commit `0b3dcff273742bedc369204cbf0d101c6509bbbd` |
-| YouTube demo | https://youtu.be/8C4u0ioQIxo (public v2, 177.0 s, checked playable, manual English captions; the earlier cut https://youtu.be/5wkb4GwDWhM is Unlisted and superseded) |
+| GitHub | https://github.com/FLmhp/resilience-lab (public, Apache-2.0); release https://github.com/FLmhp/resilience-lab/releases/tag/v1.0.1, with `v1.0.0` at tag `0b3dcff273742bedc369204cbf0d101c6509bbbd` |
+| YouTube demo | `https://youtu.be/kdrzzoQC0I4` (public v3, 176.967 s, manual English captions; v2 https://youtu.be/8C4u0ioQIxo and v1 https://youtu.be/5wkb4GwDWhM are Unlisted and superseded) |
 | Tutorial | https://github.com/FLmhp/resilience-lab/blob/master/docs/CODELAB.md |
-| Devpost project | draft `1334576-resiliencelab`, 4 of 5 steps done; the final Submit has not been pressed |
+| Devpost project | project `1334576-resiliencelab`, submitted 2026-12-07 |

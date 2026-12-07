@@ -645,12 +645,12 @@ are:
 
 | `id` | Typical status | Reason source |
 | --- | --- | --- |
-| `kernel_trace` | `unsupported` | Instrumented kernel present, but `tracelogger` start is not permitted for the runner account |
-| `ham` | `unsupported` | No HAM component in the target SDK or guest image |
+| `kernel_trace` | `supported` | Optional kernel tracing works with an operator-granted `PROCMGR_AID_TRACE` launch; live-verified (1,389,790 events, 0 dropped); not part of the default matrix |
+| `ham` | `supported` | Optional HAM comparison backend, live-verified in one bounded privileged session; HAM needs an operator-granted root launch, is not part of the default matrix, and the Supervisor remains the default recovery backend |
 | `cpu_load` | `enabled` or `disabled` | Allowlisted `cpu_load` scenario file present and registered |
 | `sensor_fault` | `enabled` or `disabled` | Allowlisted `sensor_fault` scenario file present and registered |
 | `ai_llm` | `disabled` by default | Rule-based unless the opt-in DeepSeek LLM diagnosis is enabled (`RL_LLM_DIAGNOSTICS=1` plus a key) |
-| `resource_manager` | `disabled` | Optional P2-02 source and opt-in build exist, but live QNX validation is blocked by the missing pathspace ability |
+| `resource_manager` | `supported` | Optional native resource manager works with an operator-granted `PROCMGR_AID_PATHSPACE` launch; live-verified (9/9 client checks); not in the default build or matrix |
 | `multi_target` | `disabled` | The orchestrator owns one target and one experiment at a time |
 
 Optional experiment entries include `experiments` (relative paths) and
@@ -667,7 +667,7 @@ Optional experiment entries include `experiments` (relative paths) and
     "active": "supervisor",
     "backends": [
       {"id": "supervisor", "label": "Supervisor", "status": "enabled", "active": true, "reason": "<text>"},
-      {"id": "ham", "label": "HAM", "status": "unsupported", "active": false, "reason": "<text>"}
+      {"id": "ham", "label": "HAM", "status": "supported", "active": false, "reason": "optional HAM comparison backend is live-verified in a bounded privileged session; it requires an operator-granted root launch and is not part of the default matrix, so the Supervisor remains the default recovery backend"}
     ]
   },
   "diagnosis": {
@@ -682,8 +682,9 @@ Optional experiment entries include `experiments` (relative paths) and
 }
 ```
 
-The capability values describe this build. They are not a promise that an
-optional path has been exercised live.
+The capability values describe this build. `kernel_trace`, `ham` and
+`resource_manager` were also exercised live in bounded, operator-granted
+sessions; `multi_target` remains unavailable.
 
 ## GET /benchmarks/p1-07-overhead
 

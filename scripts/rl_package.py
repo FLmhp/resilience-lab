@@ -91,8 +91,14 @@ RECEIPTS = (
     "fix008-gateway-kill.json",
     "p1-07-overhead.json",
     "p1-03-trace-guest-check.json",
-    "p2-02-resmgr-live.json",
+    "20261206T172625Z-e86f15ec/p1-03-trace-live.json",
+    "20261206T172625Z-e86f15ec/p2-02-resmgr-live.json",
+    "20261206T181053Z-8238f0b9/p1-04-ham-live.json",
+    "LLM_DIAGNOSTICS_RECEIPT.md",
+    "llm-diagnostics/citation-check.json",
 )
+# Receipt names that sanitize_document rewrites; every other receipt ships as is.
+SANITIZE_RULE_NAMES = frozenset({"p1-03-trace-guest-check.json", "qemu-c02.json"})
 
 ENV_LOCAL_LIMIT = 65_536
 HOME_NAME_EXCLUDE = {
@@ -659,6 +665,8 @@ def sanitize_document(
     name: str, data: bytes
 ) -> tuple[bytes, list[dict[str, str]]]:
     """Apply the documented field replacements for one receipt name."""
+    if name not in SANITIZE_RULE_NAMES:
+        return data, []
     document = _read_bytes_json(name, data)
     rules: list[dict[str, str]] = []
     if name == "p1-03-trace-guest-check.json":
@@ -711,7 +719,7 @@ def _evidence_plan(
     for name in RECEIPTS:
         source = root / BASELINE / name
         if source.is_file():
-            items.append((f"receipts/{name}", source, "receipt", True))
+            items.append((f"receipts/{Path(name).name}", source, "receipt", True))
     if (root / QEMU_C02).is_file():
         items.append(("receipts/qemu-c02.json", root / QEMU_C02, "qemu-receipt", True))
     for row in _live_rows(bundle.data):

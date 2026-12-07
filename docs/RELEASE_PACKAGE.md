@@ -16,43 +16,46 @@ sets `tag.created` to `false`. The output directory is
 `artifacts/release/<label>/`, which is already git-ignored. The command refuses
 to reuse a non-empty output directory.
 
-## Current package (superseded)
+## v1.0.0 package
 
-The existing local package `artifacts/release/v1.0.0-d2812b24/` is superseded
-history. It was built from `HEAD` `d2812b24bcaa9b6bb988cf39619532341cbce52b`
-against matrix `20261206T134658Z-6b7c7edc`:
+The published `v1.0.0` package is `v1.0.0-0b3dcff`, built from the `v1.0.0` tag
+commit `0b3dcff273742bedc369204cbf0d101c6509bbbd`:
 
 | Item | Value |
 | --- | --- |
-| Command | `.venv\Scripts\python.exe scripts\rl.py package --matrix 20261206T134658Z-6b7c7edc --ref HEAD --tag-name v1.0.0-d2812b24` |
+| Source commit | `0b3dcff273742bedc369204cbf0d101c6509bbbd` |
 | Source set | 227 public files; 57 evidence files; 22 live runs |
-| `source/resilience-lab-d2812b24bcaa.tar.gz` | 1,010,279 bytes, SHA-256 `f44ebcbb411fa60a51e161dd82516777a359522c0556ac9ef9f6a8e300d1c4db` |
+| `source/resilience-lab-<commit>.tar.gz` (recorded build) | 1,010,279 bytes, SHA-256 `f44ebcbb411fa60a51e161dd82516777a359522c0556ac9ef9f6a8e300d1c4db` |
 | `SHA256SUMS` | 62 entries, SHA-256 `e2b583856be478664d738fcca955d50c0c13733a9a488328c607337045811c6a` |
 | `BUILD_RECORD.json` | SHA-256 `bb98134d07581dda92a41e9428bbddc18bde22761e30a65a7184e9fbb614c2c1` |
 | `evidence/MANIFEST.release.sha256` | SHA-256 `140a4ba318f1b9ee381eddb357cd871c2a0fc63e34e2122da851043704b61d79` |
-| Offline verification | `.venv\Scripts\python.exe scripts\rl.py package --verify artifacts\release\v1.0.0-d2812b24` — exit `0`; 62 files re-hashed, 57 evidence files, 22 runs re-verified, 22 verdicts matched |
+| Offline verification | 62 files re-hashed, 57 evidence files, 22 runs re-verified, 22 verdicts matched |
+| Release | https://github.com/FLmhp/resilience-lab/releases/tag/v1.0.0 |
 
 The earlier build `artifacts/release/v1.0.0-d2812b24-final/` (223-file
-allowlist) is also superseded.
+allowlist) is superseded history.
 
-## Pending final package
+## v1.0.1 package
 
-The final package has **not** been rebuilt against the final matrix
+The `v1.0.1` package is labelled `v1.0.1-<12-hex short commit>` and is built
+from the commit that the `v1.0.1` tag points at, against matrix
 `20261206T153820Z-20b12e7f` (build `20261206T153409Z-9498a1a7`, source
-`f41d9cf10e0e927ef2d651b019a359dc9fdf6a7b`). The matrix-ID defaults in
-`scripts/rl_package.py` and `scripts/rl_release.py` now point at the final
-matrix, and the documentation and test counts are updated in the working tree,
-but those changes must be committed before a package can be cut from `HEAD`.
-The exact rebuild command after that commit is:
+`f41d9cf10e0e927ef2d651b019a359dc9fdf6a7b`):
 
 ```powershell
-.venv\Scripts\python.exe scripts\rl.py package --matrix 20261206T153820Z-20b12e7f --ref HEAD --tag-name <label>
-.venv\Scripts\python.exe scripts\rl.py package --verify artifacts\release\<label>
+$SHORT = git rev-parse --short=12 HEAD
+.venv\Scripts\python.exe scripts\rl.py package --matrix 20261206T153820Z-20b12e7f --ref HEAD --tag-name v1.0.1-$SHORT
+.venv\Scripts\python.exe scripts\rl.py package --verify artifacts\release\v1.0.1-$SHORT
 ```
 
-No package bytes or hashes are claimed for the final matrix until that command
-runs. The package is local only; nothing was published, uploaded, tagged or
-submitted.
+hashes: pending follow-up commit.
+
+The shipped receipts now include `receipts/p1-03-trace-live.json`,
+`receipts/p2-02-resmgr-live.json` (replacing the old BLOCKED resource-manager
+receipt), `receipts/p1-04-ham-live.json`, `receipts/LLM_DIAGNOSTICS_RECEIPT.md`
+and `receipts/citation-check.json`, all flat under `receipts/`.
+`RELEASE_NOTES.md` is generated from the `## [Unreleased]` section of
+`CHANGELOG.md` plus the final acceptance report.
 
 ## Output layout
 

@@ -155,6 +155,11 @@ def test_sanitize_document_replaces_fields_deterministically() -> None:
     assert qemu_rules[0]["pointer"] == "/release"
 
 
+def test_sanitize_document_passes_through_receipts_without_rules() -> None:
+    data = b"# text"
+    assert rl_package.sanitize_document("LLM_DIAGNOSTICS_RECEIPT.md", data) == (data, [])
+
+
 def test_manifest_check_rejects_hash_mismatch_and_path_escape(tmp_path: Path) -> None:
     base = tmp_path / "bundle"
     base.mkdir()

@@ -15,9 +15,9 @@ Stages
     python scripts/rl_demo.py compose
     python scripts/rl_demo.py verify
 
-This is the v2 cut.  It reuses the v1 live clips unchanged, writes its own
-voice, cards and measurements under ``artifacts/media/v2`` and its final files
-under ``artifacts/media/out/v2``.  The optional-feature cards are built from
+This is the v3 cut.  It reuses the v1 live clips and the v2 narration unchanged,
+writes its own voice, cards and measurements under ``artifacts/media/v3`` and
+its final files under ``artifacts/media/out/v3``.  The optional-feature cards are built from
 the retained QNX receipts and labelled ``STORED EVIDENCE``; they are not new
 live footage.
 
@@ -44,20 +44,21 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 MEDIA = ROOT / "artifacts" / "media"
-# v2 is the current cut.  It reuses the v1 live clips unchanged but keeps its
-# own voice, cards, work directory and outputs, so the v1 files stay intact.
-V2 = MEDIA / "v2"
-WORK = V2 / "work"
-CARDS = V2 / "cards"
-VOICE = V2 / "vo"
-OUT = MEDIA / "out" / "v2"
-MANIFEST_FILE = V2 / "manifest.json"
-VOICE_FILE = V2 / "voice.json"
+# v3 is the current cut.  It reuses the v1 live clips and the v2 narration
+# unchanged but keeps its own voice, cards, work directory and outputs, so the
+# v1 and v2 files stay intact.
+V3 = MEDIA / "v3"
+WORK = V3 / "work"
+CARDS = V3 / "cards"
+VOICE = V3 / "vo"
+OUT = MEDIA / "out" / "v3"
+MANIFEST_FILE = V3 / "manifest.json"
+VOICE_FILE = V3 / "voice.json"
 CAPTURES = MEDIA / "captures_v3"
 MATRIX = ROOT / "artifacts" / "matrix" / "20261206T153820Z-20b12e7f" / "matrix.json"
-FINAL_MP4 = OUT / "resiliencelab-demo-v2.mp4"
-FINAL_SRT = OUT / "resiliencelab-demo-v2.srt"
-ASS_FILE = OUT / "resiliencelab-demo-v2.ass"
+FINAL_MP4 = OUT / "resiliencelab-demo-v3.mp4"
+FINAL_SRT = OUT / "resiliencelab-demo-v3.srt"
+ASS_FILE = OUT / "resiliencelab-demo-v3.ass"
 RECEIPT_TRACE = ROOT / "artifacts/baseline/p0-g3/20261206T172625Z-e86f15ec/p1-03-trace-live.json"
 RECEIPT_RESMGR = ROOT / "artifacts/baseline/p0-g3/20261206T172625Z-e86f15ec/p2-02-resmgr-live.json"
 RECEIPT_HAM = ROOT / "artifacts/baseline/p0-g3/20261206T181053Z-8238f0b9/p1-04-ham-live.json"
@@ -77,8 +78,8 @@ TTS_VOICES = TTS_HOME / "voices-v1.0.bin"
 SPEECH_ENGINE = "Kokoro-82M v1.0 (kokoro-onnx, local ONNX, synthetic voice)"
 # af_sky is the softest/warmest of the five installed Kokoro English voices by
 # measured median F0 and spectral centroid (see docs/DEMO_PRODUCTION.md).  v2
-# keeps the same voice and a slightly quicker pace (1.00 rather than 0.94) so
-# the four corrected optional-feature claims fit inside the 3-minute rule.
+# and v3 keep the same voice and a slightly quicker pace (1.00 rather than 0.94)
+# so the four corrected optional-feature claims fit inside the 3-minute rule.
 SPEECH_VOICE = "af_sky"
 SPEECH_RATE = 1.0
 LEAD_S = 0.32
@@ -744,7 +745,7 @@ def _card_conclusion() -> str:
         ".\\scripts\\rl.ps1 release-check"
         "</div></div>"
         "<div class='card'><h3>What is pinned</h3>"
-        "<p>Frozen v1 configs and schemas · 73-case shared contract fixture · hash-locked "
+        "<p>Frozen v1 configs and schemas · 109-case shared contract fixture (73 v1 + 36 P1) · hash-locked "
         "Python wheels · npm lockfile · manifest SHA-256 for every evidence file.</p>"
         "<p style='margin-top:12px'>Replay is labelled <span class='mono'>data_mode=replay</span> and "
         "never contacts QNX. Raw logs stay local until reviewed.</p></div></div>"
@@ -975,7 +976,7 @@ def _card_end() -> str:
         "QEMU TCG target · 3 vCPU / 1 GiB · 10 of 10 protected C02 runs PASS on this build<br>"
         "Earlier heartbeat teardown race was root-caused and fixed in the target<br>"
         "Optional features need an operator-granted ability and are outside the default matrix<br>"
-        "Source: github.com/FLmhp/resilience-lab · Apache-2.0 · commands and evidence reproducible<br>"
+        "Source: github.com/FLmhp/resilience-lab · release v1.0.1 · Apache-2.0 · commands and evidence reproducible<br>"
         "No REPLAY segment or label."
         "</div>"
     )
@@ -995,9 +996,9 @@ def _measure_card(chrome: Path, html_path: Path) -> dict[str, Any]:
 
 
 def cards() -> int:
-    """Render the v2 cards at 1080p and measure every card for overflow."""
+    """Render the v3 cards at 1080p and measure every card for overflow."""
     CARDS.mkdir(parents=True, exist_ok=True)
-    measurements_dir = V2 / "measurements"
+    measurements_dir = V3 / "measurements"
     measurements_dir.mkdir(parents=True, exist_ok=True)
     chrome = _chrome()
     optional = _optional_values()
@@ -1269,7 +1270,7 @@ def _compose_scene(scene: dict[str, Any], spec: dict[str, Any]) -> Path:
         _segment(
             out,
             kind=item["type"],
-            source=(V2 / item["path"]) if not Path(item["path"]).is_absolute() else Path(item["path"]),
+            source=(V3 / item["path"]) if not Path(item["path"]).is_absolute() else Path(item["path"]),
             duration=duration,
             start=float(item.get("start", 0.0)),
             speed=float(item.get("speed", 1.0)),
@@ -1512,7 +1513,7 @@ def _sync_check(voice: dict[str, Any]) -> dict[str, Any]:
 
 
 def _overflow_check() -> dict[str, Any]:
-    cards_path = V2 / "measurements" / "cards.json"
+    cards_path = V3 / "measurements" / "cards.json"
     cards = json.loads(cards_path.read_text(encoding="utf-8"))
     timeline: list[dict[str, Any]] = []
     for path in sorted((CAPTURES / "measurements").glob("*.timeline.json")):
@@ -1573,7 +1574,7 @@ def _write_verification(receipt: dict[str, Any], claims: list[dict[str, Any]]) -
     receipt["claims"] = claims
     (OUT / "verification.json").write_text(json.dumps(receipt, indent=2), encoding="utf-8")
     lines = [
-        "# ResilienceLab demo v2 verification",
+        "# ResilienceLab demo v3 verification",
         "",
         f"Generated from the final file after composition: `{FINAL_MP4.relative_to(ROOT).as_posix()}`.",
         "",
@@ -1703,7 +1704,7 @@ def verify() -> int:
     problems += overflow["problems"] + sync["problems"] + unverified
 
     receipt = {
-        "kind": "demo-v2-verification",
+        "kind": "demo-v3-verification",
         "video": {
             "path": FINAL_MP4.relative_to(ROOT).as_posix(),
             "duration_s": round(duration, 6),

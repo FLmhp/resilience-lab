@@ -1,20 +1,31 @@
-# Three-minute demo storyboard (v2 current cut)
+# Three-minute demo storyboard (v3 current cut)
 
-This is the storyboard of the local recorded cut:
+This is the storyboard of the current recorded cut:
 
-`artifacts/media/out/v2/resiliencelab-demo-v2.mp4` — **176.967 s (2:57.0)**,
+`artifacts/media/out/v3/resiliencelab-demo-v3.mp4` — **176.967 s (2:57.0)**,
 1920x1080, H.264/AAC, burned English captions plus an SRT sidecar and an ASS
-caption file. The media is git-ignored and has not been uploaded. The source is
-public at <https://github.com/FLmhp/resilience-lab> under Apache-2.0; no YouTube
-upload, Devpost submission or release exists yet.
+caption file. The media is git-ignored and the cut is published at
+`https://youtu.be/kdrzzoQC0I4`. The source is public at
+<https://github.com/FLmhp/resilience-lab> under Apache-2.0, release `v1.0.1` is
+at <https://github.com/FLmhp/resilience-lab/releases/tag/v1.0.1>, and the
+project is submitted to Devpost as `1334576-resiliencelab`.
 
-The v1 cut (`artifacts/media/out/resiliencelab-demo.mp4`, 173.567 s) is
-**superseded and retained**. Its capabilities cue said kernel tracing and HAM
-were unsupported and the resource manager was disabled. Those statements were
-true for the default matrix but are now understated: with owner approval, those
-features ran live on QNX as optional, operator-granted capabilities. v2 replaces
-only that claim and its visuals, plus the stale diagnosis wording that implied
-no model existed. Every other v1 live claim and evidence number is retained.
+v3 differs from v2 **only** in two cards: the end card adds `release v1.0.1`,
+and the conclusion card says `109-case shared contract fixture (73 v1 + 36 P1)`
+instead of `73-case`. Narration audio, SRT cues and every clip are unchanged.
+
+The v2 cut (`artifacts/media/out/v2/resiliencelab-demo-v2.mp4`, 176.967 s) is
+**superseded and Unlisted** at <https://youtu.be/8C4u0ioQIxo>; it remains the
+source of v3's audio, captions and clips.
+
+The v1 cut (`artifacts/media/out/resiliencelab-demo.mp4`, 173.567 s,
+<https://youtu.be/5wkb4GwDWhM>) is **superseded, Unlisted and retained**. Its
+capabilities cue said kernel tracing and HAM were unsupported and the resource
+manager was disabled. Those statements were true for the default matrix but are
+now understated: with owner approval, those features ran live on QNX as
+optional, operator-granted capabilities. v2 replaced only that claim and its
+visuals, plus the stale diagnosis wording that implied no model existed. Every
+other v1 live claim and evidence number is retained.
 
 Production details, exact run IDs, hashes, tool versions and the human review
 checklist are in [DEMO_PRODUCTION.md](DEMO_PRODUCTION.md).
@@ -57,7 +68,7 @@ back as a new run. The optional-feature cards are stored evidence, not new runs.
 | 02:35.3-02:41.8 | Dependency graph and diagnosis for the live C02 run, citing real event IDs; rules cite their evidence | `LIVE · ANALYSIS` |
 | 02:41.8-02:57.0 | Reproducibility, limits, public-source/Apache-2.0 statement, final matrix/build/tested-tree IDs, QEMU 10-of-10 result and end card | `STORED · CARD` |
 
-## Optional feature evidence shown (v2)
+## Optional feature evidence shown (v3)
 
 These are stored receipts from real, bounded QNX sessions. They are not new runs
 in this video and are labelled `STORED EVIDENCE` on screen.
@@ -107,11 +118,11 @@ Read from
 
 - All live dashboard footage is the v1 footage at native 1920x1080, captured
   from a 1440x810 CSS viewport at device scale 1.3333. No clip is upscaled and
-  no live clip was re-recorded for v2.
-- The v2 narration was re-synthesized with the same local Kokoro **`af_sky`**
-  voice, now at rate **1.00** rather than 0.94, with 0.32 s lead-in, 0.18 s
-  between sentences and 0.30 s scene tail. That keeps the soft voice while
-  fitting the corrected optional-feature sentence inside 3:00.
+  no live clip was re-recorded for v2 or v3.
+- The v3 narration is v2's, unchanged: local Kokoro **`af_sky`** voice at rate
+  **1.00** rather than 0.94, with 0.32 s lead-in, 0.18 s between sentences and
+  0.30 s scene tail. It keeps the soft voice while fitting the corrected
+  optional-feature sentence inside 3:00.
 - Slow/fast views are unchanged: C01 report 1.55×, CPU/sensor reports 1.35×,
   QEMU PASS line 0.5×, benchmarks 1.6×, diagnosis 1.45×. The old capability
   clip is not used.
@@ -141,8 +152,20 @@ Read from
   fault-injection ability. No API key or `.env.local` content is shown.
 - The benchmark view is the stored P1-07 receipt from an earlier build, shown
   as stored evidence, not a new run.
-- This video has not been uploaded, and no release, YouTube URL or Devpost
-  submission exists yet. Uploading is a human action.
+- The v3 cut is public at `https://youtu.be/kdrzzoQC0I4`; release `v1.0.1` is published at
+  <https://github.com/FLmhp/resilience-lab/releases/tag/v1.0.1>, and the
+  project is submitted to Devpost as `1334576-resiliencelab`. Any further edit
+  or re-upload is a human action.
+
+## v2 history (superseded)
+
+The v2 cut (<https://youtu.be/8C4u0ioQIxo>, 176.967 s) is Unlisted and
+superseded by v3. It replaced the v1 capabilities cue with the optional-feature
+scene above and the "No model, no network." diagnosis cue with "The rules cite
+their evidence." Its files remain under `artifacts/media/out/v2/` and its
+audio, SRT cues and clips are the ones v3 uses unchanged. The only v3 changes
+are the end card (`release v1.0.1`) and the conclusion card (109-case fixture);
+the v2 disk hashes are retained in the v2 production record.
 
 ## v1 history (superseded)
 

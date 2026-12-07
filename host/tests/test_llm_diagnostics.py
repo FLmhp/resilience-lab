@@ -31,6 +31,12 @@ from resiliencelab.llm_diagnostics import (
     validate_output,
 )
 
+
+@pytest.fixture(autouse=True)
+def _clean_llm_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("RL_LLM_DIAGNOSTICS", raising=False)
+    monkeypatch.delenv("RL_DEEPSEEK_API_KEY", raising=False)
+
 _RUN_ID = "11111111-2222-4333-8444-555555555555"
 _KEY = "s" + "k-" + "test" * 8
 

@@ -7,18 +7,18 @@ fault, and verifies the raw event chain on the host. The protected policy keeps 
 valid, degraded output by falling back locally and restarting the failed service;
 the unprotected comparison does neither.
 
-**Status: the P0–P2 scope is closed with the PASS/BLOCKED results below; G4
-submission is `BLOCKED_HUMAN_REQUIRED`.** The final verified tree is formal matrix
+**Status: submitted to Devpost on 2026-12-07. The repository is public at
+<https://github.com/FLmhp/resilience-lab> under Apache-2.0, release `v1.0.1`,
+and the current demo is `https://youtu.be/kdrzzoQC0I4`.** The final verified tree is formal matrix
 `20261206T153820Z-20b12e7f` (build `20261206T153409Z-9498a1a7`; the manifest
 records `source_revision` `f41d9cf10e0e927ef2d651b019a359dc9fdf6a7b` and all 29
 hashed sources match that committed tree, including the FIX-011 Fusion teardown
 fix): all 24
 entries PASS, 22 of them live QNX runs. G0–G3 passed earlier on the same
-project-owned VMware QNX 8.0.0 x86_64 guest, and the local `baseline-p0-g3`
-tag records the committed P0 snapshot. See [current status](docs/STATUS.md), the
+project-owned VMware QNX 8.0.0 x86_64 guest. See
+[current status](docs/STATUS.md), the
 [P1](docs/P1_ACCEPTANCE_REPORT.md) and [P2](docs/P2_ACCEPTANCE_REPORT.md)
-acceptance reports, and [known limitations](#known-limitations). Nothing has
-been published.
+acceptance reports, and [known limitations](#known-limitations).
 
 ## Problem
 
@@ -294,9 +294,11 @@ IDs, commands and the parent gate reviews.
 ## Known limitations
 
 - **Privileged optional features:** kernel tracing, the native resource
-  manager and HAM work only when an operator grants the trace or path-space ability to
-  the project binary for a bounded run. Without it they report Unsupported or
-  Disabled with the real reason. Neither is part of the default matrix.
+  manager and HAM are supported optional features that work only when an
+  operator grants the trace or path-space ability (HAM needs a privileged
+  launch) to the project binary for a bounded run. Without it they report
+  Unsupported or Disabled with the real reason. None of them is part of the
+  default matrix.
 - **QEMU:** on a 3-vCPU TCG guest with a rebuilt 512.56 MiB `/data`, the final
   build passed deploy, smoke, 10/10 consecutive protected C02 attempts and each
   core row once (B01/B02/C01/D01/D02), all with independent verifier verdicts.
@@ -402,10 +404,11 @@ vitest, @vitejs/plugin-react (MIT); yaml (ISC); typescript (Apache-2.0);
   observability overhead benchmark, protocol and bootstrap comparison.
 - [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) - the QA-05 source and
   configuration security review and its accepted residual risks.
-- [Known limitations](#known-limitations) - what is blocked, VM-only or not yet
-  verified.
-- [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) - a three-minute demo storyboard
-  with exact commands and live/replay labels (nothing is recorded here).
+- [Known limitations](#known-limitations) - what is optional, VM-only or not
+  yet verified.
+- [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) - the published three-minute demo
+  storyboard with exact commands and live/replay labels, plus its
+  [production record](docs/DEMO_PRODUCTION.md).
 - [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md) - Devpost and
   rules checklist with human-required items and the internal deadline.
 - [docs/PUBLIC_FILE_LIST.md](docs/PUBLIC_FILE_LIST.md) - what ships and what

@@ -1,6 +1,6 @@
 # ResilienceLab status
 
-Scope: approved post-G3 engineering. Historical **G0: PASS**; earlier run sections retain their original source provenance. Project licence: pending. No `LICENSE` was added and nothing has been published.
+Scope: approved post-G3 engineering. Historical **G0: PASS**; earlier run sections retain their original source provenance. Project licence: Apache-2.0 (`LICENSE` and `NOTICE`). The project is published at <https://github.com/FLmhp/resilience-lab> and submitted to Devpost.
 
 ## S0 — Committed P0 baseline
 
@@ -175,9 +175,9 @@ Scope: approved post-G3 engineering. Historical **G0: PASS**; earlier run sectio
 - Environment: 2 vCPU / 2048 MiB VM, no nested virtualization, SCHED_FIFO 10 granted, host CPU median 14.6%. VM timing is not a hard real-time guarantee and not physical hardware evidence.
 - Failures kept: pilot problems (N01 token reuse, E01 model dump, B02 startup rule) and a verifier ordering defect found in a single crash run (`239fcc67-...`, INVALID `CHAIN_ORDER` caused by comparing against a pre-fault warmup fallback) were fixed with a regression test before the formal run; `t08-e2e` failed twice on the gateway-kill case before a fix (sessions `20261205T171620Z-d46b10b3`, `20261205T171928Z-ce81f4dc`).
 
-## T11 - Local release materials and checks
+## T11 - Local release materials and checks (historical 2026-12-05/06)
 
-- State: release preparation **DONE**; **G4: BLOCKED_HUMAN_REQUIRED.** Nothing was committed, tagged, pushed, published, recorded or uploaded. Source revision remains `UNBORN`; no `LICENSE` file was created.
+- Historical (2026-12-05/06): release preparation **DONE**; **G4: BLOCKED_HUMAN_REQUIRED.** Nothing was committed, tagged, pushed, published, recorded or uploaded. Source revision remains `UNBORN`; no `LICENSE` file was created.
 - A. Public tree: `docs/PUBLIC_FILE_LIST.md` lists the 142-file public set and every local-only path with the reason. The machine-derived set is `git ls-files --cached --others --exclude-standard`; `release-check` audits it. Sanitisation: the `.env.example` comment no longer names a candidate guest account; `_tmp_*` was added to `.gitignore` for one-off local helpers; the scan found no profile name, user-home path, non-loopback IPv4 literal, private key, host key or token. Remaining absolute paths are standard VMware install locations and one deliberate invalid-path test. Frozen contracts, schemas, experiments, fixtures and recorded evidence were not changed.
 - B. `README.md`: English problem statement, the QNX mechanisms with source references, a mermaid architecture diagram, the Windows quickstart (`doctor`, `target-build`, `target-deploy`, the integration cases, `matrix`, `serve`, `host-test`, `ui-test`, `release-check`), the formal matrix results table, safety boundaries, the limitations copied from this file, requirements, "licence pending" and a third-party licence table. The README table is machine-compared with the matrix `SUMMARY.md` by `release-check`.
 - C. `docs/TUTORIAL.md`: QNX 8.0 tutorial built on this repository's code and real observations: explicit `ChannelCreate`/`name_attach` ownership, `_NTO_CHF_UNBLOCK` omitted, `TimerTimeout(CLOCK_MONOTONIC, SEND|REPLY)`, `ETIMEDOUT` at 3,351 us for a 3,000 us timeout, late `MsgReply`/`ESRCH`, absolute `clock_nanosleep` deadlines, the pure fallback, `posix_spawn`/`waitpid`, 100 ms restart backoff, three-restart budget, generation handoff and bounded telemetry. Reproduction uses the same commands as the README.
@@ -192,7 +192,7 @@ Scope: approved post-G3 engineering. Historical **G0: PASS**; earlier run sectio
 
 ## T09 — Dashboard and real-API verification
 
-- State: DONE for this slice. The Vite/React/TypeScript dashboard in `ui/` reads the frozen Host REST/SSE API and never computes a verdict. Verification below used the real Host API and real stored runs; G4 is not claimed and nothing was published.
+- State: DONE for this slice. The Vite/React/TypeScript dashboard in `ui/` reads the frozen Host REST/SSE API and never computes a verdict. Verification below used the real Host API and real stored runs. Historical (2026-12-06): G4 was not claimed and nothing was published.
 - Runner: `scripts/rl.ps1 ui-test` is now an allowlisted action in `scripts/rl.py` (removed from the not-implemented set). It runs `npm ci` only when `ui/node_modules` is missing, then `npm run typecheck`, `npm test` and `npm run build`, records each step, and labels the whole check `HOST_ONLY`.
   - `scripts/rl.ps1 ui-test` -> exit `0` (first run session `20261205T173159Z-0c404921`, final rerun `20261205T173955Z-654aa0b5`); `ci=SKIPPED` (dependencies present), `typecheck=0`, `test=0` (8 files / 19 tests), `build=0`. Evidence: `artifacts/env/20261205T173955Z-654aa0b5/0001-t09-ui-typecheck.log`, `0002-t09-ui-test.log`, `0003-t09-ui-build.log`, `0004-t09-ui-test-result.log` (same layout in the first session).
 - Real Host API: `scripts/rl.ps1 serve --port 8000` bound `127.0.0.1:8000`; `GET /api/v1/health` returned `data_mode=live`, target `CONNECTED` over the pinned SSH forward. The UI dev server (`npm run dev`) bound `127.0.0.1:5173` and used the default API base. The HOST_ONLY mock server was not used.
@@ -245,7 +245,7 @@ Scope: approved post-G3 engineering. Historical **G0: PASS**; earlier run sectio
 - **FIX-010: FIXED (LIVE_QNX).** Build `20261206T134007Z-6ce91bd9`; only `rl-gateway` and `rl-contract-check` changed plus the new `contract-p1.ndjson`. `t03-contract` PASS 109 cases (session `20261206T134138Z-fff579eb`), `t06-gateway` PASS (session `20261206T134147Z-42d08c30`), live Host API/CLI cpu-load `9d7c5a90-de1b-435b-a684-83f7c4f5553d` and sensor-fault `c9fd644b-4b7e-426b-9e60-127bec152c8b` both `COMPLETED`/`PASS`/`LIVE`. The first Host-path attempt `b1c4fd61-458a-4e7a-a097-2cada6e46a41` was `INVALID` (Host re-encoded `measured_percent` as a string); it is retained and the encoder is fixed. Receipt `artifacts/baseline/p0-g3/fix010-host-path.json`.
 - **FIX-011: FIXED (LIVE_QNX + QEMU).** Fusion stopped its 50 ms heartbeat at the common close and then did teardown work; under QEMU/TCG that work could exceed the supervisor's unchanged 150 ms heartbeat-miss window, so the supervisor killed generation 2 before its summary and `run_finalize` returned `run-incomplete`. `target/workloads/fusion.cpp` now stops and joins the heartbeat only after `report_summary`; no threshold, preset or verifier rule changed. Build `20261206T153409Z-9498a1a7` (committed HEAD) differs from `20261206T134007Z-6ce91bd9` only in `rl-fusion`. QEMU: after rebuilding the data image to 512.56 MiB, deploy `20261206T160405Z-7ce286c4` PASS, smoke `20261206T160422Z-32f18ee6` PASS (P00-P07), 10/10 consecutive protected C02 PASS (recovery n=10, min 189.737, median 229.441, max 231.535 ms against the 500 ms limit), and B01/B02/C01/D01/D02 each PASS once. The earlier 64 MiB image series and the three pre-fix `run-incomplete` sessions are retained as history and are not presented as TCG flakiness.
 - **QA-01: PASS.** Scripts tests 106 passed (69 subtests), host tests 443 passed, UI typecheck/test/build and 26 tests passed, `release-check` 11/11 automated checks.
-- Known limits: VMware timings are not hardware real-time results. Kernel tracing and the resource manager are BLOCKED by guest privilege; HAM is absent from the SDK. QEMU validation is a 3-vCPU TCG result on the same final build: 10/10 protected C02 plus each core row once; 2 vCPU was not retested. See `docs/QEMU_TARGET.md`.
+- Known limits: VMware timings are not hardware real-time results. Kernel tracing, the resource manager and HAM are optional; without an operator-granted ability they report Unsupported or Disabled, and none is in the default matrix (all three later ran live; see "Post-submission additions"). QEMU validation is a 3-vCPU TCG result on the same final build: 10/10 protected C02 plus each core row once; 2 vCPU was not retested. See `docs/QEMU_TARGET.md`.
 
 ## QA-06 competition rules and QEMU (2026-12-06)
 
@@ -263,14 +263,14 @@ Scope: approved post-G3 engineering. Historical **G0: PASS**; earlier run sectio
 - Offline verification `.venv\Scripts\python.exe scripts\rl.py package --verify artifacts\release\v1.0.0-d2812b24` exited `0`: 62 files re-hashed from `SHA256SUMS`, 57 from the evidence manifest, 22 matrix manifest entries, 22 runs re-verified, 22 verdicts matched. No guest, network or SDK was used. The privacy scan found no remaining private category; two receipts carried documented field substitutions and the 22 raw logs were shipped unaltered.
 - `docs/PUBLIC_FILE_LIST.md` now enumerates the four demo-production files added by `d2812b24` (`docs/DEMO_PRODUCTION.md`, `scripts/rl_demo.py`, `scripts/rl_demo_capture.py`, `scripts/rl_demo_tts.py`), so the build record reports 227 listed/shipped and zero tracked-unlisted files. The earlier `artifacts/release/v1.0.0-d2812b24-final/` (223-file allowlist) is kept as the superseded comparison.
 - `docs/RELEASE_AUTHORIZATION.md` was refreshed as one pending-approval sheet with the package commit, tested commit `2e5876b683fd00e4a885fa168c83ace6d6c7327c` and manifest-parent explanation, tag, licence, video, Devpost copy, category, tutorial bonus, AI-use disclosure, QEMU/VMware status and the owner's personal eligibility statements.
-- Nothing was published, uploaded, tagged or submitted. The package is git-ignored and local only.
+- Historical (2026-12-06): nothing was published, uploaded, tagged or submitted. The package is git-ignored and local only.
 
 ## REL-04 - final matrix package status (2026-12-06)
 
 - The package `artifacts/release/v1.0.0-d2812b24/` is superseded: it was built from `d2812b24` against matrix `20261206T134658Z-6b7c7edc`.
-- `scripts/rl_package.py` `DEFAULT_MATRIX` and `scripts/rl_release.py` `MATRIX_ID` now point at `20261206T153820Z-20b12e7f`. The final package has **not** been rebuilt because the documentation and constant changes are uncommitted; `package --ref HEAD` would archive the previous docs. After the lead commits the working tree, run `.venv\Scripts\python.exe scripts/rl.py package --matrix 20261206T153820Z-20b12e7f --ref HEAD --tag-name <label>` and verify it, as in `docs/RELEASE_PACKAGE.md`.
+- `scripts/rl_package.py` `DEFAULT_MATRIX` and `scripts/rl_release.py` `MATRIX_ID` now point at `20261206T153820Z-20b12e7f`. The final package has **not** been rebuilt at this point because the documentation and constant changes are uncommitted (superseded by REL-05: it was rebuilt from the committed docs); `package --ref HEAD` would archive the previous docs. After the lead commits the working tree, run `.venv\Scripts\python.exe scripts\rl.py package --matrix 20261206T153820Z-20b12e7f --ref HEAD --tag-name <label>` and verify it, as in `docs/RELEASE_PACKAGE.md`.
 - `release-check` session `20261206T161420Z-8a113396` exited `0` against the final matrix: 11/11 automated checks, 11 human-required items not counted. The README results table matches `20261206T153820Z-20b12e7f/SUMMARY.md`.
-- Nothing was published, uploaded, tagged or submitted.
+- Historical (2026-12-06): nothing was published, uploaded, tagged or submitted.
 
 ## Post-submission additions (2026-12-07)
 
@@ -282,3 +282,13 @@ Scope: approved post-G3 engineering. Historical **G0: PASS**; earlier run sectio
 - **LLM diagnostics (P2-01b), LIVE_LLM:** DeepSeek `deepseek-flash`, opt-in. Three real runs, 58 citations verified, 0 unknown. Receipt `artifacts/baseline/p0-g3/LLM_DIAGNOSTICS_RECEIPT.md`.
 - **YouTube:** manual English captions from `artifacts/media/out/resiliencelab-demo.srt` published through YouTube Studio.
 - Tests after the last edit: see the commit message.
+
+## REL-05 - v1.0.1 and submission update (2026-12-07)
+
+- Devpost: project `1334576-resiliencelab` was submitted on 2026-12-07.
+- Release: `v1.0.1` is tagged and published at <https://github.com/FLmhp/resilience-lab/releases/tag/v1.0.1>, built from the documentation commit; `v1.0.0` remains at tag `0b3dcff`.
+- Demo: v3 is published at `https://youtu.be/kdrzzoQC0I4` (`artifacts/media/out/v3/resiliencelab-demo-v3.mp4`, 176.967 s). It differs from v2 only in the end card (`release v1.0.1`) and the conclusion card (109-case shared contract fixture, 73 v1 + 36 P1); narration audio, SRT cues and clips are unchanged.
+- YouTube housekeeping: the earlier public v2 <https://youtu.be/8C4u0ioQIxo> was set Unlisted and is superseded; v1 <https://youtu.be/5wkb4GwDWhM> was already Unlisted.
+- Package: `v1.0.1-<12-hex short commit>`; hashes: pending follow-up commit.
+- Capabilities `kernel_trace`, `ham` and `resource_manager` report `supported` with the operator-granted ability and default-matrix exclusion in the reason. The package ships `receipts/p1-03-trace-live.json`, `receipts/p2-02-resmgr-live.json`, `receipts/p1-04-ham-live.json`, `receipts/LLM_DIAGNOSTICS_RECEIPT.md` and `receipts/citation-check.json`.
+- **G4: PASS (submitted)**

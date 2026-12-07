@@ -384,7 +384,10 @@ Everything in sections 5-7 needs all of the following:
 The SDK, VM images and VMware products are not redistributed. Nothing in this
 repository grants a licence to them.
 
-## 10. What is NOT_RUN or not claimed
+## 10. What is NOT_RUN, optional or not claimed
+
+Optional features need an operator-granted ability for a bounded run; none is
+part of the default matrix.
 
 - **VMware only.** The live evidence is a VMware QNX 8.0.0 x86_64 guest.
 - **QEMU: PASS on the final build, not matrix evidence.** Image build, boot,
@@ -398,10 +401,23 @@ repository grants a licence to them.
   live matrix evidence. See [`docs/QEMU_TARGET.md`](QEMU_TARGET.md).
 - **Physical hardware: NOT_RUN.** No board was purchased, booted, deployed to
   or measured. See [`docs/HARDWARE_PORTABILITY.md`](HARDWARE_PORTABILITY.md).
-- **Kernel tracing: BLOCKED.** `tracelogger -s 1` was not permitted for the
-  unprivileged runner. No kernel trace is claimed.
-- **HAM: BLOCKED/unsupported.** No HAM component exists in the SDK target tree
-  or guest.
+- **Kernel tracing: LIVE_QNX, optional.** With an operator-granted
+  `PROCMGR_AID_TRACE` launch, a bounded 75 s capture recorded 1,389,790 parsed
+  events with 0 dropped. The unprivileged runner alone is still denied, and a
+  kernel trace is not application event evidence. Receipt
+  `artifacts/baseline/p0-g3/20261206T172625Z-e86f15ec/p1-03-trace-live.json`
+  (shipped as `receipts/p1-03-trace-live.json`).
+- **Native resource manager: LIVE_QNX, optional.** With an operator-granted
+  `PROCMGR_AID_PATHSPACE` launch, 9/9 client checks passed and the node was
+  removed on `SIGTERM` and `SIGKILL`. Receipt
+  `artifacts/baseline/p0-g3/20261206T172625Z-e86f15ec/p2-02-resmgr-live.json`
+  (shipped as `receipts/p2-02-resmgr-live.json`).
+- **HAM: LIVE_QNX, optional and privileged.** One bounded root session
+  restarted HAM's own probe 604 us after death; the supervisor path measured
+  103,738 us including its 100 ms backoff. The two measure different events;
+  no HAM-versus-supervisor benchmark is claimed. Receipt
+  `artifacts/baseline/p0-g3/20261206T181053Z-8238f0b9/p1-04-ham-live.json`
+  (shipped as `receipts/p1-04-ham-live.json`).
 - **Hard real-time guarantee: none.** VMware timing is not a worst-case bound.
 - **Fresh controlled telemetry overflow: NOT_RUN.** A preserved overflow run
   was reverified `INVALID`; the controlled rerun is still unrun.

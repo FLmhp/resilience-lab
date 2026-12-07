@@ -1,50 +1,54 @@
 # Demo video production record
 
-## v2 current cut
+## v3 current cut
 
 Local, English, **176.967 s (2:57.0)** demo of ResilienceLab built from real
 runs on the project-owned VMware QNX 8.0 guest plus one real QEMU TCG segment.
 The source repository is public at <https://github.com/FLmhp/resilience-lab>
-under Apache-2.0; this video itself has not been uploaded and no release,
-YouTube upload or Devpost submission exists yet.
+under Apache-2.0, release `v1.0.1` is published at
+<https://github.com/FLmhp/resilience-lab/releases/tag/v1.0.1>, the video is
+public at `https://youtu.be/kdrzzoQC0I4`, and the project is submitted to Devpost as
+`1334576-resiliencelab`.
 
-### Why v2 exists
+### Why v3 exists
 
-The submitted v1 cut said, in its capabilities cue, that kernel tracing and HAM
-were unsupported and the resource manager was disabled. Those statements were
-true for the default matrix but are now understated: with owner approval, all
-three ran live on QNX as optional features, and the opt-in DeepSeek diagnosis
-has real citation-checked runs. v2 replaces **only** that obsolete claim and
-its visuals, plus the old diagnosis sentence "No model, no network." All other
-v1 live claims, footage and numbers are retained unchanged. No new guest run
-was performed for v2; the optional-feature visuals are static cards built from
+v3 differs from v2 **only** in two cards: the end card adds `release v1.0.1`,
+and the conclusion card says `109-case shared contract fixture (73 v1 + 36 P1)`
+instead of `73-case`. Narration audio, SRT cues and every clip are unchanged
+from v2. No new guest, QEMU or host run was performed for v3.
+
+v2 had replaced the v1 capabilities cue, which said kernel tracing and HAM were
+unsupported and the resource manager was disabled. Those statements were true
+for the default matrix but were understated: with owner approval, all three ran
+live on QNX as optional features, and the opt-in DeepSeek diagnosis had real
+citation-checked runs. The optional-feature visuals are static cards built from
 the retained receipts and are labelled `STORED EVIDENCE`.
 
-### v1 Final outputs
+### v3 Final outputs
 
 | File | Value |
 | --- | --- |
-| Video | `artifacts/media/out/v2/resiliencelab-demo-v2.mp4` (git-ignored) |
-| Captions (sidecar) | `artifacts/media/out/v2/resiliencelab-demo-v2.srt` (git-ignored) |
-| Burned captions | `artifacts/media/out/v2/resiliencelab-demo-v2.ass` (git-ignored) |
-| Verification receipt | `artifacts/media/out/v2/verification.json` and `artifacts/media/out/v2/VERIFICATION.md` (git-ignored) |
-| Contact sheet | `artifacts/media/out/v2/sheet.png` (16 frames, git-ignored) |
+| Video | `artifacts/media/out/v3/resiliencelab-demo-v3.mp4` (git-ignored) |
+| Captions (sidecar) | `artifacts/media/out/v3/resiliencelab-demo-v3.srt` (git-ignored) |
+| Burned captions | `artifacts/media/out/v3/resiliencelab-demo-v3.ass` (git-ignored) |
+| Verification receipt | `artifacts/media/out/v3/verification.json` and `artifacts/media/out/v3/VERIFICATION.md` (git-ignored) |
+| Contact sheet | `artifacts/media/out/v3/sheet.png` (16 frames, git-ignored) |
 | Duration | **176.967 s** (2:57.0), target 2:50-2:58 and under the 180 s hard limit |
-| Video | H.264 High, level 5.0, 1920x1080, 30 fps, yuv420p, 631 kbit/s; source clips are native 1920x1080 and are **not** upscaled |
-| Audio | AAC-LC, 48 kHz, mono, 146 kbit/s; `loudnorm` to **-16.7 LUFS** integrated, LRA 2.1 LU, true peak -1.4 dBFS |
-| Size | 17,382,575 bytes |
-| `sha256` MP4 | `e125a83e4aa8b0cc440c039db3efa0f827be125ed5aa4073f1ef2d134b44cfa7` |
+| Video | H.264, 1920x1080, 30 fps (unchanged from v2; source clips are native 1920x1080 and are **not** upscaled) |
+| Audio | AAC, 48 kHz, mono (unchanged from v2) |
+| `sha256` MP4 | `176a9e44dc91f87b1983322a826efc13e995c7b7f2246587fa6aaa318b352183` |
 | `sha256` SRT | `1983ec825708284e5ff95b103d0dcc07d9edd11923ca50a0e461916d94053593` |
 | `sha256` ASS | `acbd2699ae54e3d8f628f761500e850ac2a8d6e45a493102adbb792768578f0d` |
 
 The v1 cut remains untouched at `artifacts/media/out/resiliencelab-demo.mp4`
 (173.567 s, sha256
-`1165ab96340a55d5535203c97c9b8ef287c2e586847b3c9a2c9f540e1773f876`) and is
-recorded below as superseded history. v2 uses its own `artifacts/media/v2/`
-voice, cards, measurements and work directory, and its own
-`artifacts/media/out/v2/` outputs.
+`1165ab96340a55d5535203c97c9b8ef287c2e586847b3c9a2c9f540e1773f876`), and the
+v2 cut remains untouched at `artifacts/media/out/v2/resiliencelab-demo-v2.mp4`,
+both recorded below as superseded history. v3 uses its own
+`artifacts/media/v3/` voice, cards, measurements and work directory, and its
+own `artifacts/media/out/v3/` outputs.
 
-### Optional features in v2
+### Optional features in v3
 
 These are real, bounded QNX sessions recorded before v2. They are not live
 footage in this video; each card is labelled `STORED EVIDENCE` and is built
@@ -71,23 +75,25 @@ benchmark against the supervisor". No API key, `.env.local`, token, prompt or
 private path is shown. Only stored receipts and the existing public repository
 material appear.
 
-### v2 voice and visuals
+### v3 voice and visuals
 
 - Voice: local Kokoro-82M v1.0 `af_sky`, speed **1.00** (v1 used 0.94), 0.32 s
-  lead-in, 0.18 s between sentences, 0.30 s scene tail. Same soft synthetic
-  voice, slightly quicker so the corrected claims fit under 3:00. English only.
+  lead-in, 0.18 s between sentences, 0.30 s scene tail. v3 reuses v2's narration
+  audio unchanged. English only.
 - 38 narration cues; 176.969 s of narration; no third-party music or logos.
 - Reused v1 footage: C02/C01 starts and reports, timeline, CPU/sensor reports,
   QEMU bring-up/PASS/receipt/stop, benchmark view, diagnosis view, and the
   matrix/conclusion/end cards. The obsolete `capabilities_v3.mp4` clip is not
   used.
-- New v2 cards: `optional_overview.png`, `optional_trace.png`,
-  `optional_resmgr.png`, `optional_ham_llm.png`. They are rendered at
-  1920x1080 from the receipt values and measured for overflow.
+- Cards: `optional_overview.png`, `optional_trace.png`, `optional_resmgr.png`,
+  `optional_ham_llm.png`, the end card and the conclusion card. They are
+  rendered at 1920x1080 from the receipt values and measured for overflow. v3
+  regenerates all cards; only the end card (`release v1.0.1`) and the
+  conclusion card (109-case fixture) differ from v2.
 - Captions: burned ASS, Segoe UI Semibold 42 px, outline-only; SRT sidecar has
   the same 38 cues. Longest visual caption line is 64 characters.
 
-### v2 verification actually run
+### v3 verification actually run
 
 Commands:
 
@@ -101,25 +107,25 @@ Commands:
 
 ```text
 duration: 176.967 s
-video: h264 1920x1080 @ 30/1 High yuv420p
+video: h264 1920x1080 @ 30/1
 audio: aac 48000 Hz 1 ch
-sha256 mp4: e125a83e4aa8b0cc440c039db3efa0f827be125ed5aa4073f1ef2d134b44cfa7
+sha256 mp4: 176a9e44dc91f87b1983322a826efc13e995c7b7f2246587fa6aaa318b352183
 sha256 srt: 1983ec825708284e5ff95b103d0dcc07d9edd11923ca50a0e461916d94053593
 sha256 ass: acbd2699ae54e3d8f628f761500e850ac2a8d6e45a493102adbb792768578f0d
-stills: artifacts\media\v2\work\stills (16 frames)
-contact sheet: artifacts\media\out\v2\sheet.png
+stills: artifacts\media\v3\work\stills (16 frames)
+contact sheet: artifacts\media\out\v3\sheet.png
 CHECK PASS: duration, resolution, codecs, overflow, SRT/audio sync, claims
 ```
 
 Actual checks in `verification.json`:
 
 - Duration 176.967 s, under 180 s and inside the 2:50-2:58 target.
-- H.264 High/5.0, yuv420p, 30/1, 1920x1080; AAC-LC 48 kHz mono.
-- Card overflow: all **10** rendered cards PASS; 9-55 descendants checked per
-  card, **0** outside the 1920x1080 page.
+- H.264, 1920x1080, 30/1; AAC 48 kHz mono.
+- Card overflow: all **10** rendered cards PASS; **0** descendants outside the
+  1920x1080 page.
 - Timeline overflow: the v1 measurement JSON is retained and still PASS for
   `c02_timeline_v3` and `c02_diagnosis_v3` (1,303 descendants, 0 violations at
-  ±0.5 px); v2 reuses those clips unchanged.
+  ±0.5 px); v2 and v3 reuse those clips unchanged.
 - SRT/audio sync: **38** cues compared with the 48 kHz narration WAV; every SRT
   start/end matches the voice timing within 2 ms, speech is present in every
   cue window, no speech leaks into the gaps, and no speech continues after the
@@ -128,17 +134,16 @@ Actual checks in `verification.json`:
   `VERIFICATION.md`; **0** unverified.
 - Caption width: 54 visual lines checked, longest 64 characters; no overflow.
 
-`ffprobe` stream detail: H.264 High/5.0, yuv420p, 30/1, 631 kbit/s video;
-AAC-LC 48 kHz mono 146 kbit/s. Loudness from `ffmpeg -af ebur128=peak=true`:
-**-16.7 LUFS** integrated, 2.1 LU range, true peak **-1.4 dBFS**.
+The v3 encode reuses v2's unchanged ffmpeg settings and the same narration WAV.
+The media is git-ignored; the hashes above are the recorded v3 values.
 
 The contact sheet is 4x4 at 480x270 per frame: one frame per scene plus the
 three additional optional-feature cards (trace, resource manager, HAM/LLM).
-Full-size stills are in `artifacts/media/v2/work/stills/`. The optional-card
+Full-size stills are in `artifacts/media/v3/work/stills/`. The optional-card
 footers were raised above the burned-caption band after a first compose showed
 the caption covering the receipt paths; the final frames have no overlap.
 
-### v2 human review checklist
+### v3 human review checklist
 
 - [ ] Watch the whole file once with sound; confirm the `af_sky` voice and
       outline-only captions are intelligible.
@@ -154,17 +159,21 @@ the caption covering the receipt paths; the final frames have no overlap.
       and shows no key, token, prompt or `.env.local` content.
 - [ ] Confirm the diagnosis narration says only "The rules cite their evidence"
       and no longer says "No model, no network."
+- [ ] Confirm the end card adds `release v1.0.1` and the conclusion card says
+      `109-case shared contract fixture (73 v1 + 36 P1)`.
+- [ ] Confirm the rest of the cut matches v2 frame for frame apart from those
+      two cards: audio, SRT cues and clips are unchanged.
 - [ ] Confirm all other v1 live numbers and run IDs are unchanged.
 - [ ] Confirm every frame has no browser chrome, window title, username, guest
       IP, token or unrelated window.
 - [ ] Confirm the end card still states the public source, Apache-2.0, the
       tested tree, 10 of 10 QEMU C02 runs and no REPLAY label.
 
-### v2 known limitations
+### v3 known limitations
 
-- No new QNX or QEMU run was performed for v2. The optional-feature visuals are
-  stored-evidence cards, not dashboard footage; the v1 live clips are reused
-  unchanged.
+- No new QNX or QEMU run was performed for v2 or v3. The optional-feature
+  visuals are stored-evidence cards, not dashboard footage; the v1 live clips
+  are reused unchanged.
 - The kernel trace is one 75 s capture during one protected C02 run. The
   dropped-event detector was proven separately at 4,850 dropped on a 60 s
   diagnostic capture; that is detection, not a zero-drop claim for all runs.
@@ -178,20 +187,41 @@ the caption covering the receipt paths; the final frames have no overlap.
 - The VMware guest is 2 vCPU / 2,048 MiB; no hardware real-time guarantee is
   made.
 
+## v2 history (superseded)
+
+The v2 cut was published at <https://youtu.be/8C4u0ioQIxo> and is now
+**Unlisted and superseded** by v3. Its narration audio, SRT cues and clips are
+the ones v3 uses unchanged; v3 differs only in the end card and the conclusion
+card.
+
+| File | Value |
+| --- | --- |
+| Video | `artifacts/media/out/v2/resiliencelab-demo-v2.mp4` (git-ignored) |
+| Captions (sidecar) | `artifacts/media/out/v2/resiliencelab-demo-v2.srt` (git-ignored) |
+| Burned captions | `artifacts/media/out/v2/resiliencelab-demo-v2.ass` (git-ignored) |
+| Verification receipt | `artifacts/media/out/v2/verification.json` and `artifacts/media/out/v2/VERIFICATION.md` (git-ignored) |
+| Duration | **176.967 s** (2:57.0) |
+| `sha256` MP4 | `e125a83e4aa8b0cc440c039db3efa0f827be125ed5aa4073f1ef2d134b44cfa7` |
+| `sha256` SRT | `1983ec825708284e5ff95b103d0dcc07d9edd11923ca50a0e461916d94053593` |
+| `sha256` ASS | `acbd2699ae54e3d8f628f761500e850ac2a8d6e45a493102adbb792768578f0d` |
+
 ---
 
 # v1 record (superseded)
 
 > **This section is retained as history and does not describe the current
 > video.** It records the 173.567 s v1 cut, including the now-obsolete
-> capability status. The current file is the v2 cut above. v1 is not used by
-> v2.
+> capability status. The current file is the v3 cut above. v1 is not used by
+> v2 or v3.
 
-Local, English, 2:53.6 demo of ResilienceLab built from real runs on the
-project-owned VMware QNX 8.0 guest plus one real QEMU TCG segment. The source
-repository is public at <https://github.com/FLmhp/resilience-lab> under
-Apache-2.0; this video itself has not been uploaded and no release, YouTube
-upload or Devpost submission exists yet.
+Local, English, 173.567 s (2:53.6) demo of ResilienceLab built from real runs
+on the project-owned VMware QNX 8.0 guest plus one real QEMU TCG segment. This
+v1 duration is historical; the current v3 cut is 176.967 s (2:57.0). The
+source repository is public at <https://github.com/FLmhp/resilience-lab> under
+Apache-2.0. Historical (2026-12-06): at production time this video had not been
+uploaded, and no release, YouTube upload or Devpost submission existed. It was
+later published as <https://youtu.be/5wkb4GwDWhM> and is now Unlisted; the
+current cut is v3 above.
 
 ## v1 Final outputs
 
